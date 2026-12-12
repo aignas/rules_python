@@ -758,6 +758,48 @@ def expect_installed(env, graph, name):
             installed(graph, name, platform),
         )
 
+def expect_exact_member_closures(env, graph, closures, packages):
+    """Expect that the closures of the members bring what an installer would.
+
+    The packages of a group that a package of the group brings on a platform
+    are the package and the members in the closures of its locked extras, or
+    of the package without extras, whose markers match on the platform and
+    that are locked for it.
+
+    Args:
+        env: the test env.
+        graph: the value returned by `build_graph`.
+        closures: {type}`dict[str, list[str]]` the closures of the nodes of
+            the group, see {obj}`member_closures`.
+        packages: {type}`list[str]` the packages of the group.
+    """
+    for name in packages:
+        for platform, locked in graph.locked.items():
+            if name not in locked:
+                continue
+            nodes = [
+                "{}[{}]".format(name, extra)
+                for extra in locked[name].extras
+            ] or [name]
+            got = {name: None}
+            for node in nodes:
+                for member in closures.get(node, []):
+                    member, _, marker = member.partition("; ")
+                    member = member.partition("[")[0]
+                    if member not in locked:
+                        continue
+                    if marker and not evaluate(marker, env = PLATFORMS[platform].env):
+                        continue
+                    got[member] = None
+            env.expect.where(
+                package = name,
+                platform = platform,
+            ).that_collection(sorted(got)).contains_exactly([
+                p
+                for p in installed(graph, name, platform)
+                if p in packages
+            ])
+
 def expect_contains_installed(env, graph, name):
     """Expect that the `pkg` target brings at least what an installer would.
 
