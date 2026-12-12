@@ -113,6 +113,7 @@ def hub_builder(
                 whl_map = subjects.dict,
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
+                sdists = subjects.dict,
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -217,6 +218,52 @@ def _test_uv_lock_conflicting_versions(env):
     pypi.whl_libraries().contains_exactly({})
 
 _tests.append(_test_uv_lock_conflicting_versions)
+
+def _test_uv_lock_sdists(env):
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": """{"package":[
+{"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"1.0","sdist":{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-1.0.tar.gz"},"wheels":[{"hash":"sha256:deadbaaf","url":"https://files.pythonhosted.org/packages/foo-1.0-py3-none-any.whl"}]},
+{"name":"bar","source":{"registry":"https://pypi.org/simple"},"version":"1.0","sdist":{"hash":"sha256:deadb00f","url":"https://files.pythonhosted.org/packages/bar-1.0.tar.gz"}},
+{"name":"baz","source":{"registry":"https://pypi.org/simple"},"version":"1.0","wheels":[{"hash":"sha256:deadb11f","url":"https://files.pythonhosted.org/packages/baz-1.0-py3-none-any.whl"}]}
+]}""",
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.whl_libraries().keys().contains_exactly([
+        "pypi_315_bar_sdist_deadb00f",
+        "pypi_315_baz_py3_none_any_deadb11f",
+        "pypi_315_foo_py3_none_any_deadbaaf",
+        # The files for the `:sdist` targets, also for the packages that
+        # use a wheel
+        "pypi_bar_sdist_deadb00f_file",
+        "pypi_foo_sdist_deadbeef_file",
+    ])
+    pypi.whl_libraries().get("pypi_foo_sdist_deadbeef_file", factory = subjects.dict).contains_exactly({
+        "filename": "foo-1.0.tar.gz",
+        "index_url": "https://pypi.org/simple/foo",
+        "integrity": "sha256-3q2+7w==",
+        "sdist_file": True,
+        "urls": ["https://files.pythonhosted.org/packages/foo-1.0.tar.gz"],
+    })
+    pypi.sdists().contains_exactly({
+        "bar": {"3.15": "@pypi_bar_sdist_deadb00f_file//:bar-1.0.tar.gz"},
+        "foo": {"3.15": "@pypi_foo_sdist_deadbeef_file//:foo-1.0.tar.gz"},
+    })
+
+_tests.append(_test_uv_lock_sdists)
 
 def _test_target_platforms_all(env):
     builder = hub_builder(env)

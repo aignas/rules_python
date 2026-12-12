@@ -71,7 +71,7 @@ def lock_entry(
         direct_requirement = direct_requirement,
     )
 
-def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
+def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None, sdists = None):
     """Select the distributions of the locked packages for each platform.
 
     Args:
@@ -82,6 +82,11 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
         logger: {type}`struct` A logger for diagnostic messages.
         extra_pip_args: {type}`list[str] | None` Extra pip arguments to pass
             through.
+        sdists: {type}`dict[str, struct | None] | None` if set, the `sdist`
+            ({obj}`lock_dist`) and the `index_url` of each normalized package
+            name that is used on a platform is added to it, or `None` if it is
+            ambiguous. Only the sdists that have a URL and a file name are
+            added.
 
     Returns:
         {type}`list[struct]` The same format as `parse_requirements`.
@@ -145,6 +150,16 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
                     dist = lock_dist(filename = "", url = "", digest = ""),
                     requirement_line = direct_prefix + entry.direct_requirement,
                 )
+
+        # Only record the sdists of the entries that are used on a platform,
+        # an ambiguous sdist is left out.
+        if sdists != None and plat_to_src and entry.sdist and entry.sdist.url and entry.sdist.filename:
+            dist = struct(sdist = entry.sdist, index_url = entry.index_url)
+            if sdists.get(norm_name, dist) != dist:
+                logger.warn(lambda: "The lock file has more than one sdist for '{}', the ':sdist' target is not created".format(name))
+                sdists[norm_name] = None
+            elif norm_name not in sdists:
+                sdists[norm_name] = dist
 
         # Group platforms by resolved source
         src_to_plats = {}

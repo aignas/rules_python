@@ -44,6 +44,8 @@ Note that the hub repo contains the following targets for each package:
   extracted from the whl file.
 * `@pypi//numpy:whl` - the {obj}`filegroup` that is the `.whl` file itself, which includes all
   transitive dependencies via the {attr}`filegroup.data` attribute.
+* `@pypi//numpy:sdist` - the sdist file of the package, see
+  [the sdist targets](#pypi-sdist-targets).
 
 :::{versionadded} 1.6.0
 
@@ -56,6 +58,24 @@ If you would like to access [entry points][whl_ep], see the `py_console_script_b
 which can help you create a `py_binary` target for a particular console script exposed by a package.
 
 [whl_ep]: https://packaging.python.org/specifications/entry-points/
+
+(pypi-sdist-targets)=
+## The sdist targets
+
+The hub has an `sdist` target, e.g. `@pypi//foo:sdist`, for the packages that
+have an sdist in the {attr}`pip.parse.uv_lock` and that are used on at least
+one platform. The file is downloaded only when the target is used, also for
+the packages that use wheels. A package with different sdists on different
+platforms does not get the target and the unified `@pypi` hub does not have
+the targets.
+
+`rules_python` does not build the sdists in build actions, they are built with
+`pip` when the repositories are fetched. The `sdist` target lets another
+ruleset build the wheel in a build action; there is no extension point yet
+that would do it for all of the packages of a hub.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
 
 ## 'Extras' dependencies
 

@@ -47,6 +47,7 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
+        sdists = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -70,6 +71,9 @@ def parse_requirements(
             If provided, the function will use the uv.lock file as the primary
             source for package metadata and perform a consistency check against
             requirements files if both are provided.
+        sdists: {type}`dict[str, struct | None] | None` if set, the sdists
+            in the lock files are added to it by the normalized package name,
+            see `lock_requirements`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -106,6 +110,7 @@ def parse_requirements(
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             logger = logger,
+            sdists = sdists,
         )
         logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
         return ret
