@@ -170,7 +170,7 @@ def _test_cycle_spanning_user_groups(env):
         "other": ["d"],
     })
     env.expect.that_collection(got.warnings).contains_exactly([
-        "The groups 'one', 'two' of 'experimental_requirement_cycles' are merged into 'one', because the uv.lock file has a dependency cycle between their packages: a, b, c",
+        "The groups 'one', 'two' of 'circular_dependencies' are merged into 'one', because the uv.lock file has a dependency cycle between their packages: a, b, c",
     ])
 
 _tests.append(_test_cycle_spanning_user_groups)

@@ -15,6 +15,7 @@ load(":parse_requirements.bzl", "parse_requirements")
 load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement", "strip_extras")
+load(":pip_repository_attrs.bzl", "circular_dependencies")
 load(":python_tag.bzl", "python_tag")
 load(":requirements_files_by_platform.bzl", "requirements_files_by_platform")
 load(":whl_config_setting.bzl", "whl_config_setting")
@@ -252,7 +253,15 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
         target_platforms = pip_attr.target_platforms or ["{os}_{arch}"],
     )
     self._lock_kinds["uv_lock" if pip_attr.uv_lock else "requirements"] = None
-    _add_group_map(self, pip_attr.experimental_requirement_cycles)
+    groups = circular_dependencies(
+        pip_attr,
+        context = "pip.parse(hub_name = '{}')".format(self.name),
+        warn = lambda msg: self._logger.warn(lambda: msg),
+        error = lambda msg: self._logger.fail(lambda: msg),
+    )
+    if groups == None:
+        return
+    _add_group_map(self, groups)
     _add_extra_aliases(self, pip_attr.extra_hub_aliases)
     _create_whl_repos(
         self,
@@ -310,7 +319,7 @@ def _add_group_map(self, group_map):
         existing = self._group_map.get(name)
         if existing != None and sorted(existing) != sorted(members):
             self._logger.fail(lambda name = name, existing = existing, members = members: (
-                "The group '{}' of 'experimental_requirement_cycles' has different members " +
+                "The group '{}' of 'circular_dependencies' has different members " +
                 "in the 'pip.parse' calls of the hub '{}': {} and {}"
             ).format(name, self.name, sorted(existing), sorted(members)))
             return

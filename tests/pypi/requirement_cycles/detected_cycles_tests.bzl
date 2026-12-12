@@ -152,7 +152,7 @@ def _test_detected_cycle_across_extras_of_two_packages(env):
         # TODO: in the vendored `requirements.bzl` the `whl` target of `user`
         # does not have the wheel of `b`, because the `_whl[x]` target of
         # `a` does not include the group, which is the same with the groups
-        # of `experimental_requirement_cycles`.
+        # of `circular_dependencies`.
         legacy = False,
     )
 
@@ -289,7 +289,7 @@ def _test_detected_user_groups_merged(env):
         groups = {"one": ["a"], "two": ["b"]},
         want = {"one": ["a", "b"]},
         warnings = [
-            "The groups 'one', 'two' of 'experimental_requirement_cycles' are merged into 'one', because the uv.lock file has a dependency cycle between their packages: a, b",
+            "The groups 'one', 'two' of 'circular_dependencies' are merged into 'one', because the uv.lock file has a dependency cycle between their packages: a, b",
         ],
     )
 

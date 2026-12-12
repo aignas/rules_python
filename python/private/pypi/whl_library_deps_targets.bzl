@@ -438,7 +438,7 @@ def whl_library_deps_targets(
     for dep in sorted(unlisted_extras):
         rules.warn((
             "WARNING: {hub}: {} requires {dep}, but only the members of the group " +
-            "'{group}' of 'experimental_requirement_cycles' are used for the " +
+            "'{group}' of 'circular_dependencies' are used for the " +
             "packages of the group, so the dependencies of the extra " +
             "'{extra}' would be missing; add '{dep}' to the group"
         ).format(

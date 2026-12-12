@@ -209,6 +209,7 @@ bzl_library(
         ":pep508_env",
         ":pep508_evaluate",
         ":pep508_requirement",
+        ":pip_repository_attrs",
         ":python_tag",
         ":requirements_files_by_platform",
         ":whl_config_setting",
