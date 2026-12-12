@@ -1,0 +1,3 @@
+load(":poetry_lock_tests.bzl", "poetry_lock_test_suite")
+
+poetry_lock_test_suite(name = "poetry_lock_tests")

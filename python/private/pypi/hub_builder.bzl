@@ -636,7 +636,7 @@ def _create_whl_repos(
             requirements_windows = pip_attr.requirements_windows,
             # Either of the lock files can be used without the requirements
             # files.
-            uv_lock = pip_attr.uv_lock or pip_attr.pylock or pip_attr.pdm_lock,
+            uv_lock = pip_attr.uv_lock or pip_attr.pylock or pip_attr.pdm_lock or pip_attr.poetry_lock,
             extra_pip_args = pip_attr.extra_pip_args,
             platforms = sorted(platforms),  # here we only need keys
             python_version = full_python_version,
@@ -647,6 +647,8 @@ def _create_whl_repos(
         pylock_select = pip_attr.pylock_select,
         pdm_lock = pip_attr.pdm_lock,
         pdm_lock_select = pip_attr.pdm_lock_select,
+        poetry_lock = pip_attr.poetry_lock,
+        poetry_lock_select = pip_attr.poetry_lock_select,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -706,7 +708,7 @@ def _create_whl_repos(
             )
 
 # The lock files that can be used instead of the requirements files.
-_LOCK_ATTRS = ["uv_lock", "pylock", "pdm_lock"]
+_LOCK_ATTRS = ["uv_lock", "pylock", "pdm_lock", "poetry_lock"]
 
 def _has_requirements_files(pip_attr):
     return bool(

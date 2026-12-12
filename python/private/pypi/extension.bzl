@@ -934,8 +934,7 @@ A `pdm.lock` lock file to use instead of the requirements files, see
 The `default` group of the lock file is selected, use {attr}`pdm_lock_select`
 for the other groups. The files that the lock file records without a URL
 are found on the index, see {attr}`experimental_index_url`. It cannot be used
-together with the {attr}`uv_lock`, the {attr}`pylock` or the requirements
-files.
+together with the other lock files or the requirements files.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::""",
@@ -947,6 +946,31 @@ group, with the syntax of {attr}`pylock_select`. PDM writes the extras of
 the project as groups too, so `"optional:<name>"` and `"group:<name>"` both
 select the group `<name>` from the `groups` of the lock file and `"*"`,
 `"group:*"` and `"optional:*"` select all of them.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
+        "poetry_lock": attr.label(
+            allow_single_file = True,
+            doc = """\
+A `poetry.lock` lock file to use instead of the requirements files, see
+{ref}`poetry-lock`.
+
+The `main` group of the lock file is selected, use
+{attr}`poetry_lock_select` for the other groups and the extras. The files
+are found on the index, see {attr}`experimental_index_url`. It cannot be
+used together with the other lock files or the requirements files.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
+        "poetry_lock_select": attr.string_list(
+            doc = """\
+The groups and the extras of the {attr}`poetry_lock` to install in addition
+to its `main` group, with the syntax of {attr}`pylock_select`:
+`"group:<name>"` selects a group from the `groups` of the packages and
+`"optional:<name>"` an extra of the project from the `extras` table of the
+lock file.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::""",

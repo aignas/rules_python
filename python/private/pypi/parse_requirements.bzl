@@ -36,6 +36,7 @@ load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pdm_lock.bzl", "pdm_lock_entries")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
+load(":poetry_lock.bzl", "poetry_lock_entries")
 load(":pylock.bzl", "pylock_entries")
 load(":select_whl.bzl", "select_whl")
 load(":uv_lock.bzl", "uv_lock_entries")
@@ -53,6 +54,8 @@ def parse_requirements(
         pylock_select = [],
         pdm_lock = None,
         pdm_lock_select = [],
+        poetry_lock = None,
+        poetry_lock_select = [],
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -84,6 +87,11 @@ def parse_requirements(
             pdm.lock file, which is used instead of the requirements files.
         pdm_lock_select: {type}`list[str]` the groups of the `pdm_lock` to
             select, see {attr}`pip.parse.pdm_lock_select`.
+        poetry_lock: {type}`str | None` an optional label/file path to the
+            poetry.lock file, which is used instead of the requirements files.
+        poetry_lock_select: {type}`list[str]` the groups and the extras of
+            the `poetry_lock` to select, see
+            {attr}`pip.parse.poetry_lock_select`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -104,6 +112,7 @@ def parse_requirements(
     for lock_file, lock_name, read_entries, select in [
         (pylock, "pylock.toml", pylock_entries, pylock_select),
         (pdm_lock, "pdm.lock", pdm_lock_entries, pdm_lock_select),
+        (poetry_lock, "poetry.lock", poetry_lock_entries, poetry_lock_select),
     ]:
         if lock_file:
             return _parse_lock(
@@ -186,6 +195,7 @@ def _parse_lock(
         lock.entries,
         get_index_urls = get_index_urls,
         lock_name = lock_name,
+        index_urls = getattr(lock, "index_urls", {}),
         _fail = _fail,
     )
     if entries == None:

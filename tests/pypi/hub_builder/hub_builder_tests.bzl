@@ -1896,6 +1896,63 @@ def _test_pdm_lock(env):
 
 _tests.append(_test_pdm_lock)
 
+def _test_poetry_lock(env):
+    def mock_simpleapi_download(*_, attr, **_kwargs):
+        # The package from a legacy source is looked up on its index
+        env.expect.that_str(attr.index_url).equals("https://example.org/simple")
+        env.expect.that_dict(attr.sources).contains_exactly({"private": ["0.0.1"]})
+        return {
+            "private": struct(
+                whls = {
+                    "sha256:deadbeef": struct(
+                        yanked = None,
+                        filename = "private-0.0.1-py3-none-any.whl",
+                        digest = "sha256:deadbeef",
+                        url = "https://example.org/files/private-0.0.1-py3-none-any.whl",
+                    ),
+                },
+                sdists = {},
+                hashes_by_version = {},
+                index_url = "https://example.org/simple/private/",
+            ),
+        }
+
+    builder = hub_builder(env, simpleapi_download_fn = mock_simpleapi_download)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "poetry.lock": """{"metadata":{"lock-version":"2.1","python-versions":">=3.9"},"package":[
+{"name":"private","version":"0.0.1","groups":["main"],"files":[{"file":"private-0.0.1-py3-none-any.whl","hash":"sha256:deadbeef"}],"source":{"type":"legacy","url":"https://example.org/simple","reference":"private"}},
+{"name":"dev-only","version":"0.0.1","groups":["dev"],"files":[{"file":"dev_only-0.0.1-py3-none-any.whl","hash":"sha256:deadbaaf"}]}
+]}""",
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            poetry_lock = "poetry.lock",
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.exposed_packages().contains_exactly(["private"])
+    pypi.whl_libraries().contains_exactly({
+        "pypi_315_private_py3_none_any_deadbeef": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "private-0.0.1-py3-none-any.whl",
+            "index_url": "https://example.org/simple/private/",
+            "integrity": "sha256-3q2+7w==",
+            "requirement": "private==0.0.1",
+            "urls": ["https://example.org/files/private-0.0.1-py3-none-any.whl"],
+        },
+    })
+
+_tests.append(_test_poetry_lock)
+
 def _test_err_several_lock_files(env):
     logs = {}
     for kwargs in [
@@ -1916,7 +1973,7 @@ def _test_err_several_lock_files(env):
         )
 
     env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
-        "Only one of the [\"uv_lock\", \"pylock\", \"pdm_lock\"] can be used, got: [\"pylock\", \"pdm_lock\"]",
+        "Only one of the [\"uv_lock\", \"pylock\", \"pdm_lock\", \"poetry_lock\"] can be used, got: [\"pylock\", \"pdm_lock\"]",
         "The 'pdm_lock' cannot be used with the requirements files",
     ])
 

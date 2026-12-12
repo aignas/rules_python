@@ -9,9 +9,10 @@ formats. Generating `uv.lock` with {obj}`lock` and consuming it to install packa
 {attr}`pip.parse.uv_lock` or {attr}`pip_parse.uv_lock` is supported under
 both `bzlmod` and `WORKSPACE`.
 
-`pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.pylock`
-and `pdm.lock` files with {attr}`pip.parse.pdm_lock` under `bzlmod`, see
-[pylock.toml](#pylock-toml) and [pdm.lock](#pdm-lock).
+`pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.pylock`,
+`pdm.lock` files with {attr}`pip.parse.pdm_lock` and `poetry.lock` files with
+{attr}`pip.parse.poetry_lock` under `bzlmod`, see [pylock.toml](#pylock-toml),
+[pdm.lock](#pdm-lock) and [poetry.lock](#poetry-lock).
 :::
 
 ## requirements.txt
@@ -372,6 +373,43 @@ pip.parse(
 * The VCS packages (`git`, `hg`, `svn`, `bzr`) are downloaded and built by
   `pip` from their URL and `revision` when the repositories are fetched, and
   the local `path` packages, e.g. the project itself, are ignored.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
+
+(poetry-lock)=
+## poetry.lock
+
+A `poetry.lock` file of [Poetry](https://python-poetry.org) can be used
+instead of the requirements files with {attr}`pip.parse.poetry_lock`:
+
+```starlark
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.13",
+    poetry_lock = "//:poetry.lock",
+    poetry_lock_select = ["group:dev", "optional:socks"],
+)
+```
+
+* The `lock-version` 2.1 and newer 2.x lock files are supported,
+  because they record the `groups` and the `markers` of each package.
+* The `main` group of the lock file is installed. Use
+  {attr}`pip.parse.poetry_lock_select` to also install the other groups of
+  the packages and the extras of the project from the `extras` table of the
+  lock file.
+* A package is used on the platforms where one of its `groups` is selected
+  and the `markers` of that group are true. The markers of the optional
+  packages name the extras of the project that need them.
+* Each platform needs to match the `python-versions` of the lock file.
+* Poetry records only the file names and the hashes, the files are found on
+  the index by the file name, see {attr}`pip.parse.experimental_index_url`.
+  The packages from a `legacy` source are looked up on the URL of the
+  source. It fails if a file is not on the index with the same hash or the
+  index is disabled with {attr}`pip.parse.simpleapi_skip`.
+* The `url` sources that are wheels are downloaded from their URL, the other
+  `url` sources and the `git` sources are downloaded and built by `pip`, and
+  the local `directory` and `file` sources are ignored.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::
