@@ -29,8 +29,7 @@ use_repo(
 
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
-    download_only = True,
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "sphinx": [
             "sphinx",
             "sphinxcontrib-serializinghtml",
@@ -40,6 +39,7 @@ pip.parse(
             "sphinxcontrib-applehelp",
         ],
     },
+    download_only = True,
     hub_name = "pypi",
     # We need to use the same version here as in the `python.toolchain` call.
     python_version = "3.14.0",

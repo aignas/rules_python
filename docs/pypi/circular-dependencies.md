@@ -43,7 +43,7 @@ members get the extras and the environment markers described in
 [Extras and platforms](#extras-and-platforms), so that the group brings the
 packages of the cycle only on the platforms where they depend on each other.
 
-The groups of the `experimental_requirement_cycles` attribute below are
+The groups of the `circular_dependencies` attribute below are
 combined with the detected ones:
 
 * A detected cycle that shares a package with a group of the attribute is
@@ -60,7 +60,7 @@ targets can bring more packages of the group than an installer would install.
 
 ## Groups of packages
 
-The `experimental_requirement_cycles` attribute specifies the groups of
+The `circular_dependencies` attribute specifies the groups of
 packages which form cycles for the hubs made from requirements files, which
 do not have the dependency graph. It can also bundle packages that do not form
 a cycle with the `uv.lock` hubs. `pip_parse` will transparently fix the cycles
@@ -68,7 +68,7 @@ for you and provide the cyclic dependencies simultaneously.
 
 ```starlark
     ...
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "sphinx": [
             "sphinx",
             "sphinxcontrib-serializinghtml",
@@ -84,7 +84,7 @@ be a part of the `airflow` cycle. For instance:
 
 ```starlark
     ...
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "airflow": [
             "apache-airflow",
             "apache-airflow-providers-common-sql",
@@ -103,7 +103,7 @@ package, optionally with extras and with an environment marker.
 
 ```starlark
     ...
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "foo": [
             "foo",
             "foo[bar]; sys_platform == 'linux'",
@@ -138,7 +138,7 @@ give `baz` the marker of the platforms where the other members depend on it:
 
 ```starlark
     ...
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "foo": [
             "foo",
             "baz; sys_platform == 'linux'",
@@ -189,4 +189,10 @@ perhaps `apache-airflow-providers-common-sql`.
 :::{versionadded} VERSION_NEXT_FEATURE
 Support for the extras and the environment markers of the members of the
 groups, and the cycles of the `uv.lock` files are detected automatically.
+:::
+
+:::{versionadded} VERSION_NEXT_FEATURE
+The `circular_dependencies` attribute. It replaces
+`experimental_requirement_cycles`, which is a deprecated alias that will be
+removed in rules_python 3.0.
 :::
