@@ -294,8 +294,8 @@ bzl_library(
     srcs = ["patch_whl.bzl"],
     deps = [
         ":parse_whl_name",
+        ":version_eq",
         "//python/private:repo_utils",
-        "@pypackaging.bzl//:pypackaging",
     ],
 )
 
@@ -711,6 +711,12 @@ bzl_library(
     name = "labels",
     srcs = ["labels.bzl"],
     deps = ["//python/private:normalize_name"],
+)
+
+bzl_library(
+    name = "version_eq",
+    srcs = ["version_eq.bzl"],
+    deps = ["@pypackaging.bzl//:pypackaging"],
 )
 
 bzl_library(

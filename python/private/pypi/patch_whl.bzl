@@ -20,9 +20,9 @@ the RECORD file natively in Starlark and repack using Bazel's zipper
 (falling back to system zip when paths cannot be passed to zipper).
 """
 
-load("@pypackaging.bzl", "pypackaging")
 load("//python/private:repo_utils.bzl", "repo_utils")
 load(":parse_whl_name.bzl", "parse_whl_name")
+load(":version_eq.bzl", "version_eq")
 
 _DUMMY_SHA256 = "sha256=0"
 
@@ -87,38 +87,9 @@ def get_whl_patches(whl_patches, filename):
 
         if whl_version == None:
             whl_version = parse_whl_name(filename).version
-        if "*" in versions or _matches_any_version(whl_version, versions):
+        if "*" in versions or [v for v in versions if version_eq(whl_version, v)]:
             patches[patch_file] = patch_dst["patch_strip"]
     return patches
-
-def _matches_any_version(version, wanted):
-    """Compare a version with the PEP 440 `==` semantics.
-
-    Args:
-        version: {type}`str` the version of a wheel.
-        wanted: {type}`list[str]` the versions to match, the local version
-            segment of the wheel is ignored if they do not have one.
-
-    Returns:
-        {type}`bool` whether the version is equal to any of the wanted ones.
-    """
-    parsed = pypackaging.version.try_parse(version)
-    for want in wanted:
-        if want == version:
-            return True
-
-        parsed_want = pypackaging.version.try_parse(want)
-        if not parsed or not parsed_want:
-            continue
-
-        if parsed_want.local == None:
-            key = pypackaging.version.get_public_key(parsed)
-        else:
-            key = parsed.key
-        if key == parsed_want.key:
-            return True
-
-    return False
 
 def patch_whl(rctx, *, whl_path, patches):
     """Patch a whl file and repack it natively.
