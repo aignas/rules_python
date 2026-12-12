@@ -16,7 +16,9 @@
 
 load(":patch_whl.bzl", "get_whl_patches", "patched_whl_name")
 load(":pip_archive.bzl", "pip_archive", "pip_archive_attrs")
+load(":replaced_whl_repo.bzl", "replaced_whl_repo")
 load(":whl_archive.bzl", "whl_archive", "whl_archive_attrs")
+load(":whl_deps_repo.bzl", "whl_deps_attrs", "whl_deps_repo")
 load(":whl_file_repo.bzl", "whl_file_repo", "whl_file_repo_attrs")
 
 def _filter(kwargs, subset, debug = False):
@@ -32,6 +34,34 @@ def _filter(kwargs, subset, debug = False):
         print("Ignored args: {}".format(dropped))  # buildifier: disable=print
 
     return filtered
+
+def _replaced_whl_library(name, replace_with, kwargs):
+    """Create the repositories of a package that the user targets provide.
+
+    Args:
+        name: {type}`str` The name of the repo.
+        replace_with: {type}`str` the canonical label of the target that
+            replaces the package.
+        kwargs: {type}`dict[str, object]` the other args of the `whl_library`.
+    """
+    replaced_whl_repo(
+        name = name + "_srcs",
+        target = replace_with,
+        whl = kwargs.pop("replace_with_whl", ""),
+        dist_info = kwargs.pop("replace_with_dist_info", ""),
+    )
+    kwargs.setdefault("dep_template", "@{}{{name}}//:{{target}}".format(kwargs.pop("repo_prefix", "")))
+    whl_deps_repo(
+        name = name,
+        repo = "@{}_srcs//:BUILD.bazel".format(name),
+        metadata = json.encode({
+            "name": kwargs.pop("metadata_name"),
+            "provides_extra": kwargs.pop("provides_extra", []),
+            "requires_dist": [],
+            "version": kwargs.pop("metadata_version", "0"),
+        }),
+        **_filter(kwargs, whl_deps_attrs)
+    )
 
 def whl_library(name, repo = None, **kwargs):
     """Create a whl_library.
@@ -55,6 +85,11 @@ def whl_library(name, repo = None, **kwargs):
         the repo metadata.
     """
     _ = repo  # buildifier: disable=unused-variable
+
+    replace_with = kwargs.pop("replace_with", None)
+    if replace_with:
+        _replaced_whl_library(name, replace_with, kwargs)
+        return
 
     whl_file = kwargs.get("whl_file")
     urls = kwargs.get("urls", [])

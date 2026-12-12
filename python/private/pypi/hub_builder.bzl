@@ -38,6 +38,7 @@ def hub_builder(
         package_settings = {},
         build_mode = _auto_build_mode,
         cycle_graphs = [],
+        replacements = {},
         minor_mapping,
         available_interpreters,
         simpleapi_download_fn,
@@ -57,6 +58,9 @@ def hub_builder(
         cycle_graphs: {type}`list[dict[str, list[str]]]` - the dependency
             graphs to group the dependency cycles automatically, see
             {attr}`pip.parse.experimental_automatic_requirement_cycles`.
+        replacements: {type}`dict[str, struct]` - the packages that are
+            replaced by the user targets, see
+            {attr}`pip.override.replace_with`.
         minor_mapping: {type}`dict[str, str]` the mapping between minor and full versions.
         available_interpreters: {type}`dict[str, Label]` The dictionary of available
             interpreters that have been registered using the `python` bzlmod extension.
@@ -118,8 +122,10 @@ def hub_builder(
         _config = config,
         _whl_overrides = whl_overrides,
         _package_settings = package_settings,
-        _build_mode = build_mode,
+        # The replaced packages are not built.
+        _build_mode = lambda name: "" if name in replacements else build_mode(name),
         _cycle_graphs = cycle_graphs,
+        _replacements = replacements,
         _logger = logger,
         _minor_mapping = minor_mapping,
         _available_interpreters = available_interpreters,
@@ -666,6 +672,17 @@ def _create_whl_repos(
             whl = whl,
             whl_modifications = whl_modifications,
         )
+        replacement = self._replacements.get(whl.name)
+        if replacement:
+            _add_replaced_whl_library(
+                self,
+                python_version = python_version,
+                whl = whl,
+                whl_library_args = whl_library_args,
+                replacement = replacement,
+            )
+            continue
+
         build_mode = self._build_mode(whl.name)
         if build_mode == "always" and pip_attr.download_only:
             logger.fail(lambda: "The package '{}' has 'build_mode = \"always\"', which cannot be used with 'download_only = True'".format(whl.name))
@@ -721,6 +738,59 @@ def _create_whl_repos(
                 "so it is not available on them"
             ).format(whl.name, sorted(dropped_platforms)))
             self._exposed_packages.pop(whl.name, None)
+
+def _add_replaced_whl_library(self, *, python_version, whl, whl_library_args, replacement):
+    """Add the repository of a package that the user targets provide.
+
+    The package is the same on all of the platforms and the requested extras
+    are the package itself, because its `Requires-Dist` are not known.
+
+    Args:
+        self: implicitly added.
+        python_version: {type}`str` the Python version of the `pip.parse`.
+        whl: {type}`struct` the package from `parse_requirements`.
+        whl_library_args: {type}`dict[str, object]` the common args of the
+            `whl_library` repositories of the package.
+        replacement: {type}`struct` the labels from
+            {attr}`pip.override.replace_with`.
+    """
+    extras = {}
+    versions = {}
+    for src in whl.srcs:
+        for extra in requirement(src.requirement_line).extras:
+            extras[extra] = None
+
+        # The lock files pin the versions with `==`, the direct references
+        # do not have one.
+        _, _, pinned = src.requirement_line.partition("==")
+        version = pinned.partition(";")[0].partition(" ")[0].strip()
+        if version:
+            versions[version] = None
+
+    args = whl_library_args | {
+        "metadata_name": whl.name,
+        "metadata_version": versions.keys()[0] if len(versions) == 1 else "0",
+        "provides_extra": sorted(extras),
+        "replace_with": replacement.replace_with,
+    }
+    if replacement.replace_with_whl:
+        args["replace_with_whl"] = replacement.replace_with_whl
+    if replacement.replace_with_dist_info:
+        args["replace_with_dist_info"] = replacement.replace_with_dist_info
+
+    _add_whl_library(
+        self,
+        python_version = python_version,
+        whl = whl,
+        repo = struct(
+            repo_name = "{}_replaced".format(whl.name),
+            args = args,
+            config_setting = whl_config_setting(
+                version = _major_minor_version(python_version),
+                extras = sorted(extras) or None,
+            ),
+        ),
+    )
 
 def _has_requirements_files(pip_attr):
     return bool(
