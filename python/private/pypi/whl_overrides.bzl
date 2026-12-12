@@ -1,7 +1,8 @@
-"""Parse the `pip.override` tags into the patches for each hub."""
+"""Parse the `pip.override` tags into the patches and the settings for each hub."""
 
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":parse_whl_name.bzl", "parse_whl_name")
+load(":pep508_requirement.bzl", "requirement")
 
 # The characters that are not a part of a `<name>` or a `<name>@<version>`,
 # e.g. the ones of a requirement specifier.
@@ -29,6 +30,7 @@ def parse_whl_overrides(modules, *, _fail = fail):
     """
     files = {}
     packages = {}
+    settings = {}
     seen_files = {}
     seen_packages = {}
     for module in modules:
@@ -45,7 +47,7 @@ def parse_whl_overrides(modules, *, _fail = fail):
             if attr.file:
                 _add_file_override(files, seen_files, attr, _fail = _fail)
             else:
-                _add_package_override(packages, seen_packages, attr, _fail = _fail)
+                _add_package_override(packages, settings, seen_packages, attr, _fail = _fail)
 
     return struct(
         # dict[str, dict[Label, struct]]: the patches by the normalized name
@@ -55,9 +57,22 @@ def parse_whl_overrides(modules, *, _fail = fail):
         # name (an empty string for all hubs) and the normalized name of the
         # package, which apply to the versions of the package.
         packages = packages,
+        # dict[str, dict[str, struct]]: the settings by the hub name (an
+        # empty string for all hubs) and the normalized name of the package,
+        # with the `ignore_dependencies`, `extra_dependencies` and
+        # `extra_tags` lists of strings.
+        settings = settings,
     )
 
 def _add_file_override(files, seen_files, attr, *, _fail):
+    if attr.ignore_dependencies or attr.extra_dependencies or attr.tags:
+        _fail("pip.override(file = '{}') only supports 'patches', use 'package' for the other settings".format(attr.file))
+        return
+
+    if not attr.patches:
+        _fail("pip.override(file = '{}') needs 'patches'".format(attr.file))
+        return
+
     if attr.hub_name:
         _fail("pip.override(file = '{}') applies to all hubs and does not support 'hub_name'".format(attr.file))
         return
@@ -76,7 +91,7 @@ def _add_file_override(files, seen_files, attr, *, _fail):
         patches = files.setdefault(whl_name, {})
         patches.setdefault(patch, _patch_args(attr.patch_strip)).whls.append(attr.file)
 
-def _add_package_override(packages, seen_packages, attr, *, _fail):
+def _add_package_override(packages, settings, seen_packages, attr, *, _fail):
     name, sep, version = attr.package.partition("@")
     has_invalid_chars = bool([
         c
@@ -97,6 +112,31 @@ def _add_package_override(packages, seen_packages, attr, *, _fail):
         return
     seen_packages[key] = None
 
+    if attr.ignore_dependencies or attr.extra_dependencies or attr.tags:
+        if version:
+            _fail("pip.override(package = '{}') cannot set 'ignore_dependencies', 'extra_dependencies' or 'tags' for a single version".format(attr.package))
+            return
+
+        # Only the names are accepted, so that e.g. `bar[x]` does not
+        # silently ignore nothing.
+        bad = [
+            dep
+            for dep in attr.ignore_dependencies
+            if requirement(dep).name_ != normalize_name(dep) or normalize_name(dep) == whl_name
+        ]
+        if bad:
+            _fail("pip.override(package = '{}').ignore_dependencies needs the names of other packages, got: {}".format(attr.package, bad))
+            return
+
+        settings.setdefault(attr.hub_name, {})[whl_name] = struct(
+            ignore_dependencies = attr.ignore_dependencies,
+            extra_dependencies = attr.extra_dependencies,
+            extra_tags = attr.tags,
+        )
+    elif not attr.patches:
+        _fail("pip.override(package = '{}') does not set anything".format(attr.package))
+        return
+
     patches = packages.setdefault(attr.hub_name, {}).setdefault(whl_name, {})
     for patch in attr.patches:
         args = patches.setdefault(patch, _patch_args(attr.patch_strip))
@@ -104,6 +144,38 @@ def _add_package_override(packages, seen_packages, attr, *, _fail):
             _fail("The patch '{}' for package '{}' is used with different 'patch_strip' values, use a copy of the patch file".format(patch, attr.package))
             continue
         args.versions.append(version or "*")
+
+def package_settings_for_hub(overrides, hub_name):
+    """Get the settings of the packages in a hub.
+
+    The settings for the hub are added to the settings for all hubs.
+
+    Args:
+        overrides: {type}`struct` the result of {obj}`parse_whl_overrides`.
+        hub_name: {type}`str` the name of the hub.
+
+    Returns:
+        {type}`dict[str, dict[str, list[str]]]` the `ignore_dependencies`,
+        `extra_dependencies` and `extra_tags` args of the `whl_library` for
+        each package name.
+    """
+    ret = {}
+    for key in ["", hub_name]:
+        for whl_name, setting in overrides.settings.get(key, {}).items():
+            args = ret.setdefault(whl_name, {
+                "extra_dependencies": [],
+                "extra_tags": [],
+                "ignore_dependencies": [],
+            })
+            _extend_unique(args["extra_dependencies"], setting.extra_dependencies)
+            _extend_unique(args["extra_tags"], setting.extra_tags)
+            _extend_unique(args["ignore_dependencies"], setting.ignore_dependencies)
+    return ret
+
+def _extend_unique(values, extra):
+    for value in extra:
+        if value not in values:
+            values.append(value)
 
 def whl_overrides_for_hub(overrides, hub_name, *, _fail = fail):
     """Get the patches of the packages in a hub.
@@ -189,4 +261,37 @@ def unmatched_whl_overrides(overrides, hub_packages):
                     " in hub '{}'".format(hub_name) if hub_name else "",
                 ))
 
+    for hub_name, packages in sorted(overrides.settings.items()):
+        hubs = [hub_name] if hub_name else hub_packages.keys()
+        for whl_name, setting in sorted(packages.items()):
+            for h in hubs:
+                if h not in hub_packages or whl_name not in hub_packages[h]:
+                    continue
+                errors.extend(_unknown_deps(
+                    whl_name,
+                    "ignore_dependencies",
+                    setting.ignore_dependencies,
+                    hub_name = h,
+                    packages = hub_packages[h],
+                ))
+                errors.extend(_unknown_deps(
+                    whl_name,
+                    "extra_dependencies",
+                    setting.extra_dependencies,
+                    hub_name = h,
+                    packages = hub_packages[h],
+                ))
+
     return errors
+
+def _unknown_deps(whl_name, field, values, *, hub_name, packages):
+    return [
+        "pip.override(package = '{}').{} refers to '{}', which is not in hub '{}'".format(
+            whl_name,
+            field,
+            requirement(value).name_,
+            hub_name,
+        )
+        for value in values
+        if requirement(value).name_ not in packages
+    ]

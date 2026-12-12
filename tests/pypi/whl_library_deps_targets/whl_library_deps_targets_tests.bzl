@@ -304,6 +304,43 @@ def _test_unknown_extras_in_hub_no_deps(env):
 
 _tests.append(_test_unknown_extras_in_hub_no_deps)
 
+def _test_extra_dependency_with_missing_extra(env):
+    # `pip.override.extra_dependencies` adds `Requires-Dist` lines, which can
+    # ask for an extra that is not in the lock file.
+    py_library_calls = []
+    warnings = []
+
+    whl_library_deps_targets(
+        name = "foo-1.0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = ["bar[socks]", "baz[socks]"],
+        include = {"bar": ["socks"], "baz": [], "foo": []},
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = warnings.append,
+        ),
+    )
+
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("pkg", ["srcs", "@pypi//bar:[socks]", "@pypi//baz:pkg"]),
+    ])
+    env.expect.that_collection(warnings).contains_exactly([
+        "WARNING: foo requires baz[socks], but the extra 'socks' is not in the lock file; add baz[socks] to the requirements or the lock file",
+    ])
+
+_tests.append(_test_extra_dependency_with_missing_extra)
+
 def _test_requested_extras(env):
     alias_calls = []
     py_library_calls = []
