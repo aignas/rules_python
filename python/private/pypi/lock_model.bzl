@@ -9,6 +9,10 @@ distribution for each target platform and returns the same structs as
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":select_whl.bzl", "select_whl")
 
+def _auto_build_mode(_name):
+    """The build mode of the packages when it is not set."""
+    return ""
+
 def lock_dist(*, filename, url, digest, file = ""):
     """A distribution file (a wheel or an sdist) of a locked package.
 
@@ -74,7 +78,14 @@ def lock_entry(
         direct_requirement = direct_requirement,
     )
 
-def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
+def lock_requirements(
+        entries,
+        *,
+        all_platforms,
+        platforms,
+        logger,
+        extra_pip_args = None,
+        build_mode = _auto_build_mode):
     """Select the distributions of the locked packages for each platform.
 
     Args:
@@ -85,6 +96,8 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
         logger: {type}`struct` A logger for diagnostic messages.
         extra_pip_args: {type}`list[str] | None` Extra pip arguments to pass
             through.
+        build_mode: {type}`callable` returns the build mode of a normalized
+            package name, `always` ignores the wheels.
 
     Returns:
         {type}`list[struct]` The same format as `parse_requirements`.
@@ -102,6 +115,11 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
             info["versions"][version] = None
         info["index_url"] = entry.index_url
 
+        build_from_sdist = build_mode(norm_name) == "always"
+        if build_from_sdist and not entry.sdist and not entry.direct_requirement:
+            logger.fail(lambda: "The package '{}' has 'build_mode = \"always\"', but there is no sdist in the lock file".format(name))
+            continue
+
         extra_str = "[{}]".format(",".join(entry.extras)) if entry.extras else ""
         pinned = "{name}{extras}=={version}".format(
             name = name,
@@ -117,7 +135,7 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
 
             best_wheel = None
             for whls in [entry.local_wheels, entry.wheels]:
-                if best_wheel or not whls:
+                if best_wheel or not whls or build_from_sdist:
                     continue
                 best_wheel = select_whl(
                     whls = whls,
