@@ -13,13 +13,13 @@ def pdm_lock_entries(
         *,
         all_platforms,
         platforms,
-        select = [],
+        dependency_groups = None,
         logger,
         _fail = fail):
     """Translate the pdm.lock contents into the lock model.
 
-    The `default` group of the lock file is selected, see `select` for the
-    other groups. A package is used on the platforms where one of its
+    The `default` group of the lock file is selected unless the
+    `dependency_groups` are configured. A package is used on the platforms where one of its
     `groups` is selected and its `marker` is true, which PDM records with
     the `inherit_metadata` lock strategy. The lock files without it can only
     be used with all of their groups and their packages are used on all
@@ -35,8 +35,10 @@ def pdm_lock_entries(
         all_platforms: {type}`list[str]` The list of all platform names.
         platforms: {type}`dict[str, struct]` A dict of platform name to
             platform info (containing `.env` with PEP 508 marker environment).
-        select: {type}`list[str]` the groups to select in addition to the
-            `default` group, see {attr}`pip.parse.pdm_lock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups of the lock file instead of its `default` group, see
+            `lock_select`.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -54,10 +56,9 @@ def pdm_lock_entries(
     # select from the same names.
     groups = metadata.get("groups", ["default"])
     selected = lock_select(
-        select,
+        dependency_groups,
         available = {"group": groups, "optional": groups},
         default = {"group": [g for g in groups if g == "default"]},
-        attr = "pdm_lock_select",
         lock_name = "pdm.lock",
         _fail = _fail,
     )
@@ -67,7 +68,7 @@ def pdm_lock_entries(
 
     has_groups = "inherit_metadata" in metadata.get("strategy", [])
     if not has_groups and sorted(selected) != sorted(groups):
-        _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pdm_lock_select = [\"*\"]', it has: {}".format(groups))
+        _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: {}".format(groups))
         return None
     if not has_groups:
         logger.warn(lambda: "The pdm.lock does not record the groups and the markers of its packages, all of them are used on all platforms; lock it again with 'pdm lock --strategy inherit_metadata'")

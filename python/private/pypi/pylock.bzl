@@ -11,13 +11,13 @@ def pylock_entries(
         *,
         all_platforms,
         platforms,
-        select = [],
+        dependency_groups = None,
         logger,
         _fail = fail):
     """Translate the pylock.toml contents into the lock model.
 
-    The `default-groups` of the lock file are selected, see `select` for the
-    other groups and the extras. A package is used on the platforms where its
+    The `default-groups` of the lock file are selected unless the
+    `dependency_groups` are configured. A package is used on the platforms where its
     `marker` is true; the dependency graph is not used, as the standard
     requires. The `vcs` sources and the `archive` sources that are not wheels
     are built by pip from their URL, the `archive` wheels are used like the
@@ -29,10 +29,11 @@ def pylock_entries(
         all_platforms: {type}`list[str]` The list of all platform names.
         platforms: {type}`dict[str, struct]` A dict of platform name to platform info
             (containing `.env` with PEP 508 marker environment).
-        select: {type}`list[str]` the extras (`optional:<name>`) and the
-            dependency groups (`group:<name>`) of the lock file to select in
-            addition to its `default-groups`, see
-            {attr}`pip.parse.pylock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the extras (`optional:<name>`) and the dependency groups
+            (`group:<name>`) of the lock file instead of its
+            `default-groups`, see `lock_select`.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -47,7 +48,7 @@ def pylock_entries(
     if lock_version != "1.0":
         logger.warn(lambda: "The pylock.toml 'lock-version' {} is newer than the supported 1.0".format(lock_version))
 
-    selection = _selection(pylock, select, _fail = _fail)
+    selection = _selection(pylock, dependency_groups, _fail = _fail)
     if selection == None:
         return None
 
@@ -63,6 +64,7 @@ def pylock_entries(
         return None
 
     entries = []
+    index_urls = {}
     for pkg in pylock.get("packages", []):
         name = pkg["name"]
         version = pkg.get("version", "")
@@ -104,11 +106,9 @@ def pylock_entries(
         wheels = pkg.get("wheels", [])
         if archive_whl:
             wheels = wheels + [archive_whl]
-        if [d for d in wheels + ([sdist] if sdist else []) if "url" not in d]:
-            logger.warn(lambda: "The pylock.toml package '{}' has files without a 'url', which are ignored".format(name))
-
         index_url = ""
         if pkg.get("index"):
+            index_urls[normalize_name(name)] = pkg["index"]
             index_url = "{}/{}".format(
                 pkg["index"].rstrip("/"),
                 normalize_name(name).replace("_", "-"),
@@ -118,8 +118,8 @@ def pylock_entries(
             version = version,
             target_platforms = target_platforms,
             index_url = index_url,
-            wheels = [_dist(wheel) for wheel in wheels if "url" in wheel],
-            sdist = _dist(sdist) if sdist and "url" in sdist else None,
+            wheels = [_dist(wheel) for wheel in wheels],
+            sdist = _dist(sdist) if sdist else None,
             direct_requirement = direct_requirement,
         ))
 
@@ -128,29 +128,20 @@ def pylock_entries(
         entries = entries,
         # list[str]: the platforms that match the lock file.
         platforms = sorted(envs),
+        # dict[str, str]: the `index` of the packages, see `lock_find_files`.
+        index_urls = index_urls,
     )
 
-def _selection(pylock, select, *, _fail):
-    """Get the extras and the dependency groups to install.
-
-    Args:
-        pylock: {type}`dict` The decoded pylock.toml contents.
-        select: {type}`list[str]` see {attr}`pip.parse.pylock_select`.
-        _fail: {type}`callable` the function to call on errors.
-
-    Returns:
-        {type}`struct | None` with the `extras` and the `dependency_groups`
-        lists of names, or `None` on errors.
-    """
+def _selection(pylock, dependency_groups, *, _fail):
+    """Get the extras and the dependency groups to install, see `lock_select`."""
     selected = lock_select(
-        select,
+        dependency_groups,
         available = {
             "group": pylock.get("dependency-groups", []),
             "optional": pylock.get("extras", []),
         },
         # The groups that the installers select by default.
         default = {"group": pylock.get("default-groups", [])},
-        attr = "pylock_select",
         lock_name = "pylock.toml",
         _fail = _fail,
     )
@@ -254,8 +245,13 @@ def _requires_python(specifiers, env):
     )
 
 def _dist(dist):
-    url = dist["url"]
-    path, _, _ = url.partition("#")
+    """Get the `lock_dist` of a file, the `url` is empty for a file without it.
+
+    Such a file, e.g. one with only a `path`, is found on the index by its
+    name, see `lock_find_files`.
+    """
+    url = dist.get("url", "")
+    path, _, _ = (url or dist.get("path", "")).partition("#")
     path, _, _ = path.partition("?")
     _, _, filename = path.rpartition("/")
     return lock_dist(

@@ -1,7 +1,7 @@
 """Tests for the lock model."""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:lock_model.bzl", "lock_dist", "lock_entry", "lock_find_files", "lock_requirements")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:lock_model.bzl", "lock_dist", "lock_entry", "lock_find_files", "lock_format", "lock_requirements")  # buildifier: disable=bzl-visibility
 
 _tests = []
 
@@ -99,6 +99,20 @@ def _test_local_project_without_version(env):
     ])
 
 _tests.append(_test_local_project_without_version)
+
+def _test_lock_format(env):
+    for lock, want in {
+        "//:pdm.lock": "pdm",
+        "//:poetry.lock.toml": None,
+        "//:uv.lock": "uv",
+        "//foo:pylock.toml": "pylock",
+        "pylock..toml": None,
+        "pylock.dev.toml": "pylock",
+        "requirements.txt": None,
+    }.items():
+        env.expect.where(lock = lock).that_bool(lock_format(lock) == want).equals(True)
+
+_tests.append(_test_lock_format)
 
 def _index_dist(filename, digest):
     return struct(

@@ -104,18 +104,74 @@ def lock_dep(*, name, extras = [], marker = "", extra = ""):
         extra = extra,
     )
 
-def lock_select(select, *, available, default, attr, lock_name, _fail = fail):
+# The file names of the lock files by their format, see `lock_format`.
+LOCK_FILE_NAMES = ["uv.lock", "pylock.toml", "pylock.<name>.toml", "pdm.lock"]
+
+def lock_format(lock):
+    """Get the format of a lock file from its file name.
+
+    Args:
+        lock: {type}`Label | str` the lock file.
+
+    Returns:
+        {type}`str | None` `uv` for `uv.lock`, `pylock` for `pylock.toml` and
+        `pylock.<name>.toml` (PEP 751), `pdm` for `pdm.lock` or `None` for
+        the other names.
+    """
+    name = str(lock).rpartition("/")[2].rpartition(":")[2]
+    if name == "uv.lock":
+        return "uv"
+    if name == "pdm.lock":
+        return "pdm"
+    if name == "pylock.toml" or (name.startswith("pylock.") and name.endswith(".toml") and len(name) > len("pylock..toml")):
+        return "pylock"
+    return None
+
+def lock_file(attrs, *, _fail = fail):
+    """Get the lock file of `pip.parse` and its format.
+
+    Args:
+        attrs: {type}`struct` the `pip.parse` attributes with the `lock` and
+            its deprecated alias `uv_lock`.
+        _fail: {type}`callable` the function to call on errors, for tests.
+
+    Returns:
+        {type}`struct | None` with the `file` (`None` if there is no lock
+        file) and the `format` (see `lock_format`, empty without a lock
+        file), or `None` on errors.
+    """
+    if attrs.lock and attrs.uv_lock:
+        _fail("Only one of the 'lock' and its deprecated alias 'uv_lock' can be set")
+        return None
+
+    lock = attrs.lock or attrs.uv_lock
+    if not lock:
+        return struct(file = None, format = "")
+
+    lock_fmt = lock_format(lock)
+    if not lock_fmt:
+        _fail("The 'lock' file name must be one of {}, got: '{}'".format(LOCK_FILE_NAMES, lock))
+        return None
+    return struct(file = lock, format = lock_fmt)
+
+def lock_select(dependency_groups, *, available, default, lock_name, _fail = fail):
     """Select the dependency groups and the extras of a lock file.
 
     Args:
-        select: {type}`list[str]` the values of the `attr` attribute:
-            `group:<name>`, `optional:<name>`, `group:*`, `optional:*` or
-            `*`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, `None` if
+            they are not configured. A list replaces the default selection:
+            * `"default"`: the `default` names of the lock file.
+            * `"group:<name>"` or `"optional:<name>"`: the dependency group
+              or the extra `<name>`.
+            * `"group:*"`, `"optional:*"` or `"*"`: all of them.
+            * `"<name>"`: the group `<name>` if the lock file has it,
+              otherwise the extra `<name>`.
+            * `"transitive"` only changes what the hub exposes.
         available: {type}`dict[str, list[str]]` the names of the `group` and
             the `optional` kinds that the lock file has.
         default: {type}`dict[str, list[str]]` the names of each kind that
-            are selected without the `select` values.
-        attr: {type}`str` the name of the attribute for the messages.
+            are selected by default.
         lock_name: {type}`str` the name of the lock file for the messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -123,16 +179,35 @@ def lock_select(select, *, available, default, attr, lock_name, _fail = fail):
         {type}`dict[str, list[str]] | None` the selected names of each kind
         as they are written in the lock file, or `None` on errors.
     """
-    selected = {kind: list(default.get(kind, [])) for kind in available}
-    for spec in select:
+    if dependency_groups == None:
+        return {kind: list(default.get(kind, [])) for kind in available}
+
+    selected = {kind: [] for kind in available}
+    for spec in dependency_groups:
+        if spec == "transitive":
+            continue
+        if spec == "default":
+            for kind, names in default.items():
+                for n in names:
+                    if n not in selected[kind]:
+                        selected[kind].append(n)
+            continue
+
         if spec == "*":
             kinds = ["group", "optional"]
             name = "*"
-        else:
+        elif ":" in spec:
             kind, _, name = spec.partition(":")
             kinds = [kind]
+        else:
+            name = spec
+            kinds = [
+                kind
+                for kind in ["group", "optional"]
+                if normalize_name(name) in [normalize_name(n) for n in available.get(kind, [])]
+            ][:1] or ["group"]
         if not name or [k for k in kinds if k not in available]:
-            _fail("Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in '{}', got: '{}'".format(attr, spec))
+            _fail("Expected 'default', 'group:<name>', 'optional:<name>', 'group:*', 'optional:*', '*' or '<name>' in the 'pip.configure' 'dependency_groups', got: '{}'".format(spec))
             return None
 
         for kind in kinds:
@@ -142,11 +217,10 @@ def lock_select(select, *, available, default, attr, lock_name, _fail = fail):
             elif normalize_name(name) in names:
                 wanted = [names[normalize_name(name)]]
             else:
-                _fail("The {} does not have '{}' from '{}', it has: {}".format(
+                _fail("The {} does not have '{}' from the 'pip.configure' 'dependency_groups', it has: {}".format(
                     lock_name,
                     spec,
-                    attr,
-                    sorted(["{}:{}".format(kind, n) for n in available[kind]]),
+                    sorted(["{}:{}".format(k, n) for k in available for n in available[k]]),
                 ))
                 return None
 

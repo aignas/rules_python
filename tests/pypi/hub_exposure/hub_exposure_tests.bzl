@@ -3,6 +3,7 @@
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load(
     "//python/private/pypi:hub_exposure.bzl",
+    "configured_dependency_groups",
     "hub_exposure",
 )  # buildifier: disable=bzl-visibility
 load("//tests/support/mocks:mocks.bzl", "mocks")
@@ -18,11 +19,12 @@ dev = ["other-pkg"]
 test = ["simple", "not-in-hub"]
 """
 
-def _hub(*, module_name = "root", pyproject = None):
+def _hub(*, module_name = "root", pyproject = None, selects_from_lock = False):
     return struct(
         module_name = module_name,
         pyproject = pyproject,
         packages = ["other_pkg", "simple", "transitive_pkg"],
+        selects_from_lock = selects_from_lock,
     )
 
 def _configure(
@@ -60,6 +62,46 @@ def _test_not_configured(env):
     env.expect.that_dict(got).contains_exactly({})
 
 _tests.append(_test_not_configured)
+
+def _test_selects_from_lock(env):
+    # The lock file has selected the packages, so a hub without a
+    # pyproject.toml exposes all of them.
+    got, failures = _exposure(
+        _module(configure = [_configure(dependency_groups = ["group:dev"])]),
+        hubs = {"hub": _hub(selects_from_lock = True)},
+    )
+    env.expect.that_collection(failures).contains_exactly([])
+    env.expect.that_dict(got).contains_exactly({})
+
+_tests.append(_test_selects_from_lock)
+
+def _test_configured_dependency_groups(env):
+    root = _module(configure = [
+        _configure(dependency_groups = ["group:dev"]),
+        _configure(dependency_groups = ["default", "group:dev"]),
+        _configure(hub_name = "other", dependency_groups = ["*"]),
+    ])
+    owner = _module(name = "owner", is_root = False, configure = [
+        _configure(hub_name = "owned", dependency_groups = ["optional:socks"]),
+        _configure(hub_name = "hub", dependency_groups = ["group:test"]),
+    ])
+    other = _module(name = "other", is_root = False, configure = [
+        _configure(hub_name = "owned", dependency_groups = ["group:docs"]),
+    ])
+    for hub_name, module_name, want in [
+        # The root module wins and the tags are combined
+        ("hub", "owner", ["group:dev", "default"]),
+        # Only the module that created the hub can configure it
+        ("owned", "owner", ["optional:socks"]),
+        ("not_configured", "owner", None),
+    ]:
+        env.expect.where(hub = hub_name).that_bool(configured_dependency_groups(
+            [root, owner, other],
+            hub_name = hub_name,
+            module_name = module_name,
+        ) == want).equals(True)
+
+_tests.append(_test_configured_dependency_groups)
 
 def _test_configure(env):
     for groups, want in [

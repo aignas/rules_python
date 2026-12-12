@@ -116,7 +116,7 @@ def _test_pdm_4_5(env):
         ("tomli", sorted(_PLATFORMS)),
     ])
 
-    lock = _entries(_PDM_4_5, failures, select = ["group:test"])
+    lock = _entries(_PDM_4_5, failures, dependency_groups = ["group:test"])
     env.expect.that_collection(failures).contains_exactly([])
     env.expect.that_collection([e.name for e in lock.entries if e.target_platforms]).contains_exactly([
         "colorama",
@@ -195,11 +195,11 @@ def _test_pdm_4_3(env):
     lock = _entries(_PDM_4_3, failures)
     env.expect.that_bool(lock == None).equals(True)
     env.expect.that_collection(failures).contains_exactly([
-        "The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pdm_lock_select = [\"*\"]', it has: [\"default\", \"dev\", \"docs\"]",
+        "The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: [\"default\", \"dev\", \"docs\"]",
     ])
 
     failures = []
-    lock = _entries(_PDM_4_3, failures, select = ["*"])
+    lock = _entries(_PDM_4_3, failures, dependency_groups = ["*"])
     env.expect.that_collection(failures).contains_exactly([
         "The pdm.lock does not record the groups and the markers of its packages, all of them are used on all platforms; lock it again with 'pdm lock --strategy inherit_metadata'",
     ])
@@ -277,7 +277,7 @@ subdirectory = "python"
 
 def _test_pdm_4_6(env):
     failures = []
-    lock = _entries(_PDM_4_6, failures, select = ["optional:socks", "group:dev"])
+    lock = _entries(_PDM_4_6, failures, dependency_groups = ["default", "optional:socks", "group:dev"])
     env.expect.that_collection(failures).contains_exactly([])
 
     # The local project is ignored
@@ -318,14 +318,14 @@ _tests.append(_test_pdm_4_6)
 
 def _test_errors(env):
     for contents, select, want in [
-        ('[metadata]\nlock_version = "3.0"', [], "Only the pdm.lock 'lock_version' 4.x is supported, got: '3.0'"),
-        ('[metadata]\nlock_version = "4.5.0"\ngroups = ["default"]', ["group:dev"], "The pdm.lock does not have 'group:dev' from 'pdm_lock_select', it has: [\"group:default\"]"),
-        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"', [], "The pdm.lock package 'foo' has no 'version'"),
-        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"\nversion = "1.0"', [], "The pdm.lock package 'foo' has no 'files'"),
-        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"\nversion = "1.0"\ngit = "https://example.org/foo.git"', [], "The pdm.lock package 'foo' from 'git' has no 'revision'"),
+        ('[metadata]\nlock_version = "3.0"', None, "Only the pdm.lock 'lock_version' 4.x is supported, got: '3.0'"),
+        ('[metadata]\nlock_version = "4.5.0"\ngroups = ["default"]', ["group:dev"], "The pdm.lock does not have 'group:dev' from the 'pip.configure' 'dependency_groups', it has: [\"group:default\", \"optional:default\"]"),
+        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"', None, "The pdm.lock package 'foo' has no 'version'"),
+        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"\nversion = "1.0"', None, "The pdm.lock package 'foo' has no 'files'"),
+        ('[metadata]\nlock_version = "4.5.0"\nstrategy = ["inherit_metadata"]\n[[package]]\nname = "foo"\nversion = "1.0"\ngit = "https://example.org/foo.git"', None, "The pdm.lock package 'foo' from 'git' has no 'revision'"),
     ]:
         failures = []
-        _entries(contents, failures, select = select)
+        _entries(contents, failures, dependency_groups = select)
         env.expect.where(contents = contents).that_collection(failures).contains_exactly([want])
 
     # The platforms that do not match the targets are ignored
