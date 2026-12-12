@@ -1,16 +1,18 @@
 :::{default-domain} bzl
 :::
 
+(lock-files)=
 # Lock
 
 :::{note}
 `rules_python` supports `requirements.txt`, `uv.lock` and `pylock.toml`
-formats. Generating `uv.lock` with {obj}`lock` and consuming it to install packages via
-{attr}`pip.parse.uv_lock` or {attr}`pip_parse.uv_lock` is supported under
-both `bzlmod` and `WORKSPACE`.
+formats. Generating `uv.lock` with {obj}`lock` and consuming it to install
+packages via {attr}`pip.parse.lock` or {attr}`pip_parse.uv_lock` is supported
+under both `bzlmod` and `WORKSPACE`.
 
-`pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.pylock`
-under `bzlmod`, see [pylock.toml](#pylock-toml).
+`pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.lock`
+under `bzlmod`, see [pylock.toml](#pylock-toml). The format of the
+{attr}`pip.parse.lock` file is detected from its name.
 :::
 
 ## requirements.txt
@@ -259,14 +261,14 @@ lock(
 ```
 
 Run `bazel run //:uv_lock.update` to generate or update `uv.lock`, then pass it
-to {obj}`pip.parse` in `MODULE.bazel` via {attr}`pip.parse.uv_lock`:
+to {obj}`pip.parse` in `MODULE.bazel` via {attr}`pip.parse.lock`:
 
 ```starlark
 pip = use_extension("@rules_python//python/extensions:pip.bzl", "pip")
 pip.parse(
     hub_name = "my_deps",
     python_version = "3.13",
-    uv_lock = "//:uv.lock",
+    lock = "//:uv.lock",
 )
 use_repo(pip, "my_deps")
 ```
@@ -300,25 +302,51 @@ the same way as described in the `uv pip compile` section above.
 
 For more documentation see {obj}`lock`.
 
+(lock-select)=
+## Selecting the groups and the extras
+
+The {attr}`pip.configure.dependency_groups` of a hub select the dependency
+groups and the extras of its {attr}`pip.parse.lock` file when the lock file
+records them. The configured list replaces the default selection of the lock
+file; add `"default"` to keep it:
+
+| Lock file | Nothing configured | `"default"` | `group:<name>` | `optional:<name>` |
+|---|---|---|---|---|
+| `pylock.toml` | the `default-groups` | the `default-groups` | the `dependency-groups` | the `extras` |
+| `uv.lock` | all groups and extras | - | - | - |
+
+`"group:*"`, `"optional:*"` and `"*"` select all of the groups, the extras or
+both and `"<name>"` selects the group `<name>` if the lock file has it,
+otherwise the extra `<name>`. A name that the lock file does not have fails.
+
+The `uv.lock` files always install all of their groups and extras, there the
+dependency groups only limit what the hub exposes, which needs a
+`pyproject.toml`. A hub with the other lock files and without a
+`pyproject.toml` exposes all of the selected packages.
+
 (pylock-toml)=
 ## pylock.toml
 
-A `pylock.toml` (PEP 751) file, e.g. exported with
+A `pylock.toml` or `pylock.<name>.toml` (PEP 751) file, e.g. exported with
 `uv export --format pylock.toml`, `pdm export -f pylock` or `pip lock`, can be
-used instead of the requirements files with {attr}`pip.parse.pylock`:
+used instead of the requirements files with {attr}`pip.parse.lock`:
 
 ```starlark
 pip.parse(
     hub_name = "pypi",
     python_version = "3.13",
-    pylock = "//:pylock.toml",
-    pylock_select = ["optional:socks", "group:dev"],
+    lock = "//:pylock.toml",
+)
+pip.configure(
+    hub_name = "pypi",
+    dependency_groups = ["default", "optional:socks", "group:dev"],
 )
 ```
 
 * The `default-groups` of the lock file are installed, as the standard asks
-  the installers to do. Use {attr}`pip.parse.pylock_select` to also install
-  the other `dependency-groups` and the `extras` that the lock file lists.
+  the installers to do, unless {attr}`pip.configure.dependency_groups`
+  selects the `dependency-groups` and the `extras` of the lock file, see
+  [the selection](#lock-select).
 * A package is used on the platforms where its `marker` is true and it fails
   if its `requires-python` does not match such a platform. The recorded
   dependencies of the packages are not used to select them.

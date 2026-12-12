@@ -1254,6 +1254,55 @@ def _test_not_configured_exposes_all(env):
 
 _tests.append(_test_not_configured_exposes_all)
 
+def _test_configure_lock(env):
+    # The configured dependency groups select the packages of the lock file
+    # instead of its defaults, the hub without a pyproject.toml exposes them.
+    pypi = _parse_modules(
+        env,
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [_parse(
+                    hub_name = "pypi_a",
+                    python_version = "3.15",
+                    requirements_lock = None,
+                    lock = "pylock.toml",
+                )],
+                configure = [_configure(hub_name = "pypi_a", dependency_groups = ["group:dev"])],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {
+                "pylock.toml": """\
+lock-version = "1.0"
+default-groups = ["default"]
+dependency-groups = ["default", "dev"]
+
+[[packages]]
+name = "simple"
+version = "0.0.1"
+marker = "'default' in dependency_groups"
+wheels = [{ url = "https://example.org/simple-0.0.1-py3-none-any.whl", hashes = { sha256 = "deadbeef" } }]
+
+[[packages]]
+name = "other-pkg"
+version = "0.0.1"
+marker = "'dev' in dependency_groups"
+wheels = [{ url = "https://example.org/other_pkg-0.0.1-py3-none-any.whl", hashes = { sha256 = "deadbaaf" } }]
+""",
+            },
+        ),
+        available_interpreters = {
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.15": "3.15.19"},
+    )
+
+    pypi.exposed_packages().contains_exactly({"pypi_a": ["other_pkg"]})
+    pypi.configured_hubs().contains_exactly({})
+
+_tests.append(_test_configure_lock)
+
 def extension_test_suite(name):
     """Create the test suite.
 

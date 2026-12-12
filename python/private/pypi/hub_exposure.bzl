@@ -3,6 +3,37 @@
 load("//python/private:pyproject_utils.bzl", "read_pyproject")
 load(":dependency_groups.bzl", "select_dependency_groups")
 
+def configured_dependency_groups(modules, *, hub_name, module_name):
+    """Get the dependency groups that `pip.configure` selects for a hub.
+
+    The same tags as in `hub_exposure` are used: the ones of the root module
+    win over the ones of the module that created the hub and the tags of the
+    other modules are ignored.
+
+    Args:
+        modules: {type}`list[module]` the modules of the extension.
+        hub_name: {type}`str` the name of the hub.
+        module_name: {type}`str` the module that created the hub.
+
+    Returns:
+        {type}`list[str] | None` the combined `dependency_groups` of the tags
+        or `None` if none of them selects any.
+    """
+    for want_root in [True, False]:
+        groups = []
+        for mod in modules:
+            if mod.is_root != want_root or (not want_root and mod.name != module_name):
+                continue
+            for tag in mod.tags.configure:
+                if tag.hub_name != hub_name:
+                    continue
+                for group in tag.dependency_groups:
+                    if group not in groups:
+                        groups.append(group)
+        if groups:
+            return groups
+    return None
+
 def hub_exposure(module_ctx, *, hubs, default_pyproject = None, _fail = fail):
     """Compute the packages exposed by the hubs configured with `pip.configure`.
 
@@ -13,6 +44,9 @@ def hub_exposure(module_ctx, *, hubs, default_pyproject = None, _fail = fail):
             * `pyproject`: {type}`Label | None` from `pip.parse`.
             * `packages`: {type}`list[str]` the normalized names of all
               packages in the hub.
+            * `selects_from_lock`: {type}`bool` the `dependency_groups`
+              select the packages from the lock file of the hub, so a hub
+              without a `pyproject.toml` exposes all of them.
         default_pyproject: {type}`Label | None` from `pip.default`, only used
             for the hubs of the root module.
         _fail: {type}`callable` the failure function, mainly for testing.
@@ -65,6 +99,10 @@ def hub_exposure(module_ctx, *, hubs, default_pyproject = None, _fail = fail):
             pyproject = last_pyproject.get(hub) or info.pyproject
             if not pyproject and info.module_name == root_name:
                 pyproject = default_pyproject
+            if not pyproject and getattr(info, "selects_from_lock", False):
+                # The lock file reader has already selected the packages.
+                exposes_all[hub] = None
+                continue
             if not pyproject:
                 _fail("pip.configure() for hub '{}' selects the dependency groups {}, which need a pyproject.toml, set `pyproject_toml` on this or an earlier `pip.configure` or on `pip.parse`".format(
                     hub,

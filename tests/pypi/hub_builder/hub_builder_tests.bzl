@@ -54,9 +54,11 @@ def hub_builder(
         whl_overrides = {},
         simpleapi_download_fn = None,
         log_printer = None,
-        available_interpreters = {}):
+        available_interpreters = {},
+        dependency_groups = None):
     builder = _hub_builder(
         name = "pypi",
+        dependency_groups = dependency_groups,
         module_name = "unit_test",
         config = config or struct(
             # no need to evaluate the markers with the interpreter
@@ -171,7 +173,7 @@ def _test_uv_lock_only(env):
             hub_name = "pypi",
             python_version = "3.15",
             requirements_lock = None,
-            uv_lock = "uv.lock",
+            lock = "uv.lock",
         ),
     )
     pypi = builder.build()
@@ -1811,7 +1813,7 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
 _tests.append(_test_pipstar_platforms_limit)
 
 def _test_pylock(env):
-    builder = hub_builder(env)
+    builder = hub_builder(env, dependency_groups = ["default", "group:dev"])
     builder.pip_parse(
         _mock_mctx(
             os_name = "osx",
@@ -1827,8 +1829,7 @@ def _test_pylock(env):
             hub_name = "pypi",
             python_version = "3.15",
             requirements_lock = None,
-            pylock = "pylock.toml",
-            pylock_select = ["group:dev"],
+            lock = "pylock.toml",
         ),
     )
     pypi = builder.build()
@@ -1840,6 +1841,29 @@ def _test_pylock(env):
     ])
 
 _tests.append(_test_pylock)
+
+def _test_err_lock_files(env):
+    for kwargs, want in [
+        (dict(lock = "pylock.toml", uv_lock = "uv.lock"), "Only one of the 'lock' and its deprecated alias 'uv_lock' can be set"),
+        (dict(lock = "requirements.lock"), "The 'lock' file name must be one of [\"uv.lock\", \"pylock.toml\", \"pylock.<name>.toml\"], got: 'requirements.lock'"),
+        (dict(lock = "pylock.toml", requirements_lock = "requirements.txt"), "The pylock.toml 'lock' cannot be used with the requirements files"),
+    ]:
+        logs = {}
+        builder = hub_builder(
+            env,
+            log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message),
+        )
+        builder.pip_parse(
+            _mock_mctx(os_name = "osx", arch_name = "aarch64"),
+            _parse(
+                hub_name = "pypi",
+                python_version = "3.15",
+                **({"requirements_lock": None} | kwargs)
+            ),
+        )
+        env.expect.where(kwargs = kwargs).that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([want])
+
+_tests.append(_test_err_lock_files)
 
 def _test_err_duplicate_repos(env):
     logs = {}

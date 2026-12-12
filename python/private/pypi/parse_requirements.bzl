@@ -49,7 +49,7 @@ def parse_requirements(
         extract_url_srcs = True,
         uv_lock = None,
         pylock = None,
-        pylock_select = [],
+        dependency_groups = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -75,8 +75,10 @@ def parse_requirements(
             requirements files if both are provided.
         pylock: {type}`str | None` an optional label/file path to the
             pylock.toml file, which is used instead of the requirements files.
-        pylock_select: {type}`list[str]` the extras and the dependency groups
-            of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups and the extras of the `pylock`, `None` for its
+            defaults.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -98,7 +100,7 @@ def parse_requirements(
         return _parse_pylock(
             ctx,
             pylock = pylock,
-            pylock_select = pylock_select,
+            dependency_groups = dependency_groups,
             uv_lock = uv_lock,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
@@ -143,7 +145,7 @@ def _parse_pylock(
         ctx,
         *,
         pylock,
-        pylock_select,
+        dependency_groups,
         uv_lock,
         platforms,
         extra_pip_args,
@@ -151,17 +153,17 @@ def _parse_pylock(
         logger):
     """Get the requirements from a pylock.toml file, see `parse_requirements`."""
     if uv_lock:
-        logger.fail(lambda: "Only one of the 'pylock' and 'uv_lock' can be used")
+        logger.fail(lambda: "BUG: only one of the 'pylock' and 'uv_lock' can be used")
         return []
     if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the 'pylock'")
+        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the pylock.toml")
         return []
 
     lock = pylock_entries(
         toml_decode(ctx.read(pylock)),
         all_platforms = sorted(platforms.keys()),
         platforms = platforms,
-        select = pylock_select,
+        dependency_groups = dependency_groups,
         logger = logger,
         _fail = lambda msg: logger.fail(lambda: msg),
     )
