@@ -16,6 +16,7 @@
 """
 
 load("//python/private:normalize_name.bzl", "normalize_name")
+load(":labels.bzl", "group_member")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 
@@ -25,28 +26,46 @@ def deps(
         requires_dist,
         extras = [],
         excludes = [],
-        include = []):
+        include = [],
+        keep_extras = False,
+        available_extras = None):
     """Parse the RequiresDist from wheel METADATA
 
     Args:
         name: {type}`str` the name of the wheel.
         requires_dist: {type}`list[str]` the list of RequiresDist lines from the
             METADATA file.
-        excludes: {type}`list[str]` what packages should we exclude.
+        excludes: {type}`list[str]` what dependencies should we exclude, e.g.
+            `foo` or `foo[bar]`, in the same format as the returned values.
         include: {type}`list[str]` what packages should we exclude. If it is not
             specified, then we will include all deps from `requires_dist`.
         extras: {type}`list[str]` the requested extras to generate targets for.
+        keep_extras: {type}`bool` keep the extras of the dependencies, if
+            `True`, the dependencies with extras are returned as `foo[bar]`.
+        available_extras: {type}`dict[str, list[str]] | None` the extras that
+            are available for each package. A dependency on an extra that is
+            not available is returned as a dependency on the package without
+            that extra. All of the extras are available if it is `None`. Only
+            used if `keep_extras` is set.
 
     Returns:
         A struct with attributes:
         * deps: {type}`list[str]` dependencies to include unconditionally.
         * deps_select: {type}`dict[str, list[str]]` dependencies to include on particular
               subset of target platforms.
+        * missing_extras: {type}`list[str]` dependencies on the extras that are
+              not available, e.g. `foo[bar]`.
+
+        The dependencies are normalized names, e.g. `foo`, or normalized names
+        with a single extra, e.g. `foo[bar]`, if the dependency is requested
+        with extras and `keep_extras` is set. A dependency with multiple
+        extras, e.g. `foo[bar,baz]`, is returned as `foo[bar]` and `foo[baz]`.
     """
     if not requires_dist:
         return struct(
             deps = [],
             deps_select = {},
+            missing_extras = [],
         )
 
     reqs = sorted(
@@ -58,26 +77,40 @@ def deps(
     name = normalize_name(name)
     want_extras = _resolve_extras(name, reqs, extras)
     include = [normalize_name(n) for n in include]
+    excludes = {group_member(x): None for x in excludes}
 
-    # drop self edges
-    excludes = [name] + [normalize_name(x) for x in excludes]
-
-    reqs_by_name = {}
+    reqs_by_dep = {}
+    missing_extras = {}
 
     for req in reqs:
-        if req.name_ in excludes:
+        # drop self edges
+        if req.name_ == name:
             continue
 
         if include and req.name_ not in include:
             continue
 
-        reqs_by_name.setdefault(req.name, []).append(req)
+        dep_names = []
+        available = (available_extras or {}).get(req.name_)
+        for e in req.extras if keep_extras else []:
+            dep = "{}[{}]".format(req.name_, e)
+            if available == None or e in available:
+                dep_names.append(dep)
+            else:
+                missing_extras[dep] = None
 
-    for name, reqs in reqs_by_name.items():
+        # Without any extras that can be used, depend on the package itself.
+        dep_names = dep_names or [req.name_]
+
+        for dep in dep_names:
+            if dep not in excludes:
+                reqs_by_dep.setdefault(dep, []).append(req)
+
+    for dep, reqs in reqs_by_dep.items():
         _add_reqs(
             deps,
             deps_select,
-            normalize_name(name),
+            dep,
             reqs,
             extras = want_extras,
         )
@@ -88,11 +121,10 @@ def deps(
             d: markers
             for d, markers in sorted(deps_select.items())
         },
+        missing_extras = sorted(missing_extras),
     )
 
 def _add(deps, deps_select, dep, markers = None):
-    dep = normalize_name(dep)
-
     if not markers:
         deps[dep] = True
     elif len(markers) == 1:
@@ -127,7 +159,7 @@ def _resolve_extras(self_name, reqs, extras):
 
     self_reqs = []
     for req in reqs:
-        if req.name != self_name:
+        if req.name_ != self_name:
             continue
 
         if req.marker == None:
@@ -168,7 +200,10 @@ def _resolve_extras(self_name, reqs, extras):
 
 def _evaluate_any(req, extras):
     for extra in extras:
-        if evaluate(req.marker, env = {"extra": extra}):
+        # Only the `extra` is known here, so the rest of the marker (e.g.
+        # `python_version >= "3.10"`) is left unevaluated. The extras are not
+        # resolved per platform, so such a requirement counts as needed.
+        if evaluate(req.marker, env = {"extra": extra}, strict = False) != False:
             return True
 
     return False

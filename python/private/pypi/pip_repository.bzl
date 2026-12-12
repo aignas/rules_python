@@ -22,8 +22,10 @@ load("//python/private:repo_utils.bzl", "REPO_DEBUG_ENV_VAR", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load(":default_platforms.bzl", "default_platforms")
 load(":hash.bzl", "hash")
+load(":labels.bzl", "group_member", "group_name_by_package")
 load(":parse_requirements.bzl", "host_platform", "parse_requirements", "select_requirement")
 load(":pep508_env.bzl", "env")
+load(":pep508_requirement.bzl", parse_requirement = "requirement")
 load(":pip_repository_attrs.bzl", "ATTRS")
 load(":pypi_repo_utils.bzl", "pypi_repo_utils")
 load(":render_pkg_aliases.bzl", "render_pkg_aliases")
@@ -155,6 +157,7 @@ def _pip_repository_impl(rctx):
         logger = logger,
     )
     selected_requirements = {}
+    selected_extras = {}
     selected_srcs = {}
     options = None
     repository_platform = host_platform(rctx)
@@ -166,7 +169,12 @@ def _pip_repository_impl(rctx):
         if not requirement:
             continue
         options = options or requirement.extra_pip_args
+
+        # The extras are kept in the requirement, so that the `pkg` targets of
+        # the whl repositories include them when `requirements.bzl` is vendored
+        # and there is no hub to select the extras.
         selected_requirements[whl.name] = requirement.requirement_line
+        selected_extras[whl.name] = parse_requirement(requirement.requirement_line).extras
 
         if not requirement.url:
             continue
@@ -201,17 +209,9 @@ def _pip_repository_impl(rctx):
         for name, deps in rctx.attr.experimental_requirement_cycles.items()
     }
 
-    # Check for conflicts between cycles _before_ we normalize package names so
-    # that reported errors use the names the user specified
-    for i in range(len(requirement_cycles)):
-        left_group = requirement_cycles.keys()[i]
-        left_deps = requirement_cycles.values()[i]
-        for j in range(len(requirement_cycles) - (i + 1)):
-            right_deps = requirement_cycles.values()[1 + i + j]
-            right_group = requirement_cycles.keys()[1 + i + j]
-            for d in left_deps:
-                if d in right_deps:
-                    fail("Error: Requirement %s cannot be repeated between cycles %s and %s; please merge the cycles." % (d, left_group, right_group))
+    # Check for conflicts between cycles, a package and its extras can only be
+    # in a single cycle.
+    group_name_by_package(requirement_cycles)
 
     # And normalize the names as used in the cycle specs
     #
@@ -221,7 +221,11 @@ def _pip_repository_impl(rctx):
     # label referencing a package which may not be installed on the current
     # platform.
     requirement_cycles = {
-        normalize_name(name): sorted([normalize_name(d) for d in group if normalize_name(d) in bzl_packages])
+        normalize_name(name): sorted([
+            group_member(d)
+            for d in group
+            if group_member(d).partition("[")[0] in bzl_packages
+        ])
         for name, group in requirement_cycles.items()
     }
 
@@ -266,6 +270,7 @@ def _pip_repository_impl(rctx):
             for pkg in bzl_packages
         },
         extra_hub_aliases = rctx.attr.extra_hub_aliases,
+        extras = selected_extras,
         requirement_cycles = requirement_cycles,
     )
     for path, contents in aliases.items():
@@ -277,10 +282,13 @@ def _pip_repository_impl(rctx):
             "config.bzl",
             rctx.attr._config_template,
             substitutions = {
+                # The available extras of each package for the spoke
+                # repositories to check if the extras of their dependencies
+                # are available.
                 "%%PACKAGES%%": render.dict({
-                    pkg: None
+                    pkg: sorted(selected_extras.get(pkg, []))
                     for pkg in bzl_packages
-                }, value_repr = lambda x: "None"),
+                }, value_repr = render.list),
             },
         )
         config_repo_template = repr(rctx.attr.name)

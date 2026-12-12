@@ -140,6 +140,49 @@ def test_self_extras_chain_is_fully_resolved(env):
 
 _tests.append(test_self_extras_chain_is_fully_resolved)
 
+def test_self_extras_are_resolved_for_multi_word_names(env):
+    # The name of the package and the names in its own requirements may be
+    # spelled differently.
+    for name in ["foo-bar", "foo_bar", "Foo.Bar"]:
+        got = deps(
+            name,
+            requires_dist = [
+                "bar",
+                "foo-bar[b]; extra == 'all'",
+                "Foo_Bar[c]; extra == 'b'",
+                # Without a marker the extra is always required
+                "foo.bar[d]",
+                "b_dep; extra == 'b'",
+                "c_dep; extra == 'c'",
+                "d_dep; extra == 'd'",
+            ],
+            extras = ["all"],
+        )
+
+        env.expect.where(name = name).that_collection(got.deps).contains_exactly(["bar", "b_dep", "c_dep", "d_dep"])
+        env.expect.where(name = name).that_dict(got.deps_select).contains_exactly({})
+
+_tests.append(test_self_extras_are_resolved_for_multi_word_names)
+
+def test_self_extras_with_platform_markers(env):
+    # The markers of the requirements on the package itself may have more
+    # than the `extra` in them.
+    got = deps(
+        "foo",
+        requires_dist = [
+            "foo[b]; extra == 'all' and python_version >= '3.10'",
+            "foo[c]; extra == 'other' and python_version >= '3.10'",
+            "b_dep; extra == 'b'",
+            "c_dep; extra == 'c'",
+        ],
+        extras = ["all"],
+    )
+
+    env.expect.that_collection(got.deps).contains_exactly(["b_dep"])
+    env.expect.that_dict(got.deps_select).contains_exactly({})
+
+_tests.append(test_self_extras_with_platform_markers)
+
 def test_self_extras_chain_with_multiple_requested_extras(env):
     # Two requested extras, and the first round discovers exactly two new ones
     # ('a' and 'b'), so the count of newly found extras again matches the number
@@ -319,6 +362,68 @@ def test_extras_with_hyphens_are_normalized(env):
     env.expect.that_dict(got.deps_select).contains_exactly({})
 
 _tests.append(test_extras_with_hyphens_are_normalized)
+
+def test_deps_with_extras(env):
+    got = deps(
+        "foo",
+        requires_dist = [
+            "bar[Socks]",
+            "baz[a,b]; sys_platform == 'linux'",
+            "qux",
+            "qux[c]; extra == 'feat'",
+        ],
+        extras = ["feat"],
+        keep_extras = True,
+    )
+
+    # The extras of the dependencies are kept so that the targets with the
+    # extras can be used.
+    env.expect.that_collection(got.deps).contains_exactly(["bar[socks]", "qux", "qux[c]"])
+    env.expect.that_dict(got.deps_select).contains_exactly({
+        "baz[a]": "sys_platform == \"linux\"",
+        "baz[b]": "sys_platform == \"linux\"",
+    })
+
+_tests.append(test_deps_with_extras)
+
+def test_deps_with_extras_excludes_and_includes(env):
+    got = deps(
+        "foo",
+        requires_dist = ["bar", "bar[socks]", "baz[a]", "baz[b]", "qux[b]"],
+        # The excludes are dependencies and the includes are packages
+        excludes = ["Bar", "baz[A]"],
+        include = ["bar", "baz"],
+        keep_extras = True,
+    )
+
+    env.expect.that_collection(got.deps).contains_exactly(["bar[socks]", "baz[b]"])
+
+_tests.append(test_deps_with_extras_excludes_and_includes)
+
+def test_deps_with_missing_extras(env):
+    got = deps(
+        "foo",
+        requires_dist = [
+            "bar[socks]",
+            "baz[a,gone]; sys_platform == 'linux'",
+            "qux",
+            "qux[gone]; sys_platform == 'linux'",
+            "quux[gone]",
+            "unknown[any]",
+        ],
+        keep_extras = True,
+        available_extras = {"bar": ["socks"], "baz": ["a"], "quux": [], "qux": []},
+    )
+
+    # The extras that are not available are dropped and the package itself is
+    # used if there are no other extras.
+    env.expect.that_collection(got.deps).contains_exactly(["bar[socks]", "quux", "qux", "unknown[any]"])
+    env.expect.that_dict(got.deps_select).contains_exactly({
+        "baz[a]": "sys_platform == \"linux\"",
+    })
+    env.expect.that_collection(got.missing_extras).contains_exactly(["baz[gone]", "quux[gone]", "qux[gone]"])
+
+_tests.append(test_deps_with_missing_extras)
 
 def deps_test_suite(name):  # buildifier: disable=function-docstring
     test_suite(

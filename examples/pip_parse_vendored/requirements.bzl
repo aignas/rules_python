@@ -79,7 +79,16 @@ _config = {
 _annotations = {}
 
 def requirement(name):
-    return "@my_project_pip_deps_vendored_{}//:{}".format(pip_utils.normalize_name(name), "pkg")
+    """Return the label for the package.
+
+    Args:
+        name: The name of the package with at most one extra, e.g. `foo`,
+            `foo[]` or `foo[bar]`.
+
+    Returns:
+        The label of the package.
+    """
+    return pip_utils.requirement_label("@my_project_pip_deps_vendored_{}//:{}", name)
 
 def whl_requirement(name):
     return "@my_project_pip_deps_vendored_{}//:{}".format(pip_utils.normalize_name(name), "whl")
@@ -107,8 +116,9 @@ def install_deps(**whl_library_kwargs):
     # Set up the requirement groups
     all_requirement_groups = {}
 
+    # A member may be an extra of a package, e.g. `foo[bar]`.
     requirement_group_mapping = {
-        requirement: group_name
+        requirement.partition("[")[0]: group_name
         for group_name, group_requirements in all_requirement_groups.items()
         for requirement in group_requirements
     }
