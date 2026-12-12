@@ -8,6 +8,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
+load(":cycles.bzl", "add_graph", "requirement_cycles", "uv_lock_graph")
 load(":hash.bzl", "hash")
 load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
@@ -85,6 +86,10 @@ def hub_builder(
         # `uv_lock` or `requirements`. Dict acting as set.
         # dict[str kind, None]
         _lock_kinds = {},  # modified by _pip_parse
+        # The dependency graph of the `uv.lock` files of the hub, see
+        # `uv_lock_graph`.
+        # dict[str node, dict[str dep, dict[str marker, None]]]
+        _lock_graph = {},  # modified by _create_whl_repos
 
         # Internal
 
@@ -133,6 +138,12 @@ def _build(self):
         for setting, repo in settings.items():
             whl_map.setdefault(key, {}).setdefault(repo, []).append(setting)
 
+    deps_without_extras = self._lock_kinds.keys() == ["uv_lock"]
+    if self._lock_graph:
+        _add_detected_groups(self, deps_without_extras)
+        if self._logger.failed():
+            return ret
+
     # The groups of all of the `pip.parse` calls of the hub are used for all
     # of the whl repositories, because the hub has a single set of the group
     # libraries. Otherwise the whl repositories of a call without the groups
@@ -157,7 +168,7 @@ def _build(self):
         # extras of each package, which `pip` installs for all of the
         # dependents, so the dependencies need all of them.
         # bool
-        deps_without_extras = self._lock_kinds.keys() == ["uv_lock"],
+        deps_without_extras = deps_without_extras,
         # Maps a wheel to a list of groups
         # dict[str group_name, list[str]]
         group_map = self._group_map,
@@ -311,6 +322,31 @@ def _add_group_map(self, group_map):
     )
     if group_name_by_whl == None:
         return
+    self._group_name_by_whl.clear()
+    self._group_name_by_whl.update(group_name_by_whl)
+
+def _add_detected_groups(self, deps_without_extras):
+    """Add the groups of the dependency cycles of the `uv.lock` files.
+
+    Args:
+        self: implicitly added.
+        deps_without_extras: {type}`bool` see {obj}`requirement_cycles`.
+    """
+    cycles = requirement_cycles(
+        self._lock_graph,
+        self._group_map,
+        deps_without_extras = deps_without_extras,
+    )
+    for warning in cycles.warnings:
+        self._logger.warn(lambda warning = warning: "{} (the hub '{}')".format(warning, self.name))
+    group_name_by_whl = group_name_by_package(
+        cycles.groups,
+        _fail = lambda msg: self._logger.fail(lambda: msg),
+    )
+    if group_name_by_whl == None:
+        return
+    self._group_map.clear()
+    self._group_map.update(cycles.groups)
     self._group_name_by_whl.clear()
     self._group_name_by_whl.update(group_name_by_whl)
 
@@ -597,6 +633,13 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
+    toml_decode = getattr(self._config, "toml_decode", None)
+    if pip_attr.uv_lock and toml_decode:
+        # The lock file is decoded once for the requirements and for the
+        # dependency graph, because decoding a large lock file is slow.
+        uv_lock = toml_decode(module_ctx.read(pip_attr.uv_lock))
+        add_graph(self._lock_graph, uv_lock_graph(uv_lock))
+        toml_decode = lambda _: uv_lock
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -615,7 +658,7 @@ def _create_whl_repos(
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
-        toml_decode = getattr(self._config, "toml_decode", None),
+        toml_decode = toml_decode,
         logger = logger,
     )
 

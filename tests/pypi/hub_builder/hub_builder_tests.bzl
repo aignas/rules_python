@@ -2008,6 +2008,69 @@ other==0.0.1 --hash=sha256:deadbaaf
 
 _tests.append(_test_groups_with_extras)
 
+def _test_groups_of_uv_lock_cycles(env):
+    logs = []
+    builder = hub_builder(env, log_printer = logs.append)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": json.encode({"package": [
+                    {
+                        "dependencies": [{"marker": "sys_platform == 'linux'", "name": "Other"}],
+                        "name": "simple",
+                        "source": {"registry": "https://pypi.org/simple"},
+                        "version": "0.0.1",
+                        "wheels": [{"hash": "sha256:deadbeef", "url": "https://example.org/simple-0.0.1-py3-none-any.whl"}],
+                    },
+                    {
+                        "dependencies": [{"name": "simple"}, {"name": "third"}],
+                        "name": "other",
+                        "source": {"registry": "https://pypi.org/simple"},
+                        "version": "0.0.1",
+                        "wheels": [{"hash": "sha256:deadbaaf", "url": "https://example.org/other-0.0.1-py3-none-any.whl"}],
+                    },
+                    {
+                        "dependencies": [{"name": "other"}],
+                        "name": "third",
+                        "source": {"registry": "https://pypi.org/simple"},
+                        "version": "0.0.1",
+                        "wheels": [{"hash": "sha256:deadb00f", "url": "https://example.org/third-0.0.1-py3-none-any.whl"}],
+                    },
+                ]}),
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+            # The cycle of `third` is merged into the group of the user.
+            experimental_requirement_cycles = {"mine": ["third"]},
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.group_map().contains_exactly({
+        "mine": ["third", "other", "simple"],
+    })
+    pypi.whl_libraries().contains_at_least({
+        "pypi_315_simple_py3_none_any_deadbeef": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "simple-0.0.1-py3-none-any.whl",
+            "group_deps": ["third", "other", "simple"],
+            "group_name": "mine",
+            "index_url": "https://pypi.org/simple/simple",
+            "integrity": "sha256-3q2+7w==",
+            "urls": ["https://example.org/simple-0.0.1-py3-none-any.whl"],
+        },
+    })
+    env.expect.that_collection(logs).contains_exactly([])
+
+_tests.append(_test_groups_of_uv_lock_cycles)
+
 def _test_groups_of_all_pip_parse_calls(env):
     builder = hub_builder(
         env,

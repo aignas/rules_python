@@ -20,6 +20,7 @@ load("@toml.bzl", "toml")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load("//python/private:repo_utils.bzl", "REPO_DEBUG_ENV_VAR", "repo_utils")
 load("//python/private:text_util.bzl", "render")
+load(":cycles.bzl", "uv_lock_graph", requirement_cycles_from_lock = "requirement_cycles")
 load(":default_platforms.bzl", "default_platforms")
 load(":hash.bzl", "hash")
 load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
@@ -125,6 +126,12 @@ def _pip_repository_impl(rctx):
     marker_env = env(os = rctx.os.name, arch = rctx.os.arch, python_version = python_version)
     parsed_python_version = pypackaging.version.parse(python_version)
     platform_defaults = default_platforms()
+
+    # The lock file is decoded once for the requirements and for the
+    # dependency graph, because decoding a large lock file is slow.
+    uv_lock = None
+    if rctx.attr.uv_lock:
+        uv_lock = toml.decode(rctx.read(rctx.attr.uv_lock))
     requirements_by_platform = parse_requirements(
         rctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -155,7 +162,7 @@ def _pip_repository_impl(rctx):
         },
         extract_url_srcs = False,
         uv_lock = rctx.attr.uv_lock,
-        toml_decode = toml.decode,
+        toml_decode = lambda _: uv_lock,
         logger = logger,
     )
     selected_requirements = {}
@@ -214,6 +221,17 @@ def _pip_repository_impl(rctx):
     # Check for conflicts between cycles, a package and its extras can only be
     # in a single cycle.
     group_name_by_package(requirement_cycles)
+
+    # The dependency cycles of the `uv.lock` file are grouped automatically.
+    if uv_lock:
+        cycles = requirement_cycles_from_lock(
+            uv_lock_graph(uv_lock),
+            requirement_cycles,
+            deps_without_extras = True,
+        )
+        for warning in cycles.warnings:
+            logger.warn(lambda warning = warning: warning)
+        requirement_cycles = cycles.groups
 
     # And normalize the names as used in the cycle specs
     #

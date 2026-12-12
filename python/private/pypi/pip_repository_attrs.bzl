@@ -89,8 +89,13 @@ A requirement can also have an environment marker, e.g.
 platforms that the marker matches, see the
 [circular dependencies](/pypi/circular-dependencies) docs.
 
+The cycles of a `uv_lock` file are detected and grouped automatically, the
+groups here are combined with them, see the
+[circular dependencies](/pypi/circular-dependencies) docs.
+
 :::{versionchanged} VERSION_NEXT_FEATURE
-The requirements can have extras and environment markers.
+The requirements can have extras and environment markers, and the cycles of
+the `uv_lock` files are detected automatically.
 :::
 """,
     ),
