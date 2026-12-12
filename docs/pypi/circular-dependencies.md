@@ -31,10 +31,40 @@ ERROR: .../external/pypi_sphinxcontrib_serializinghtml/BUILD.bazel:44:6: in alia
 `-- @pypi_sphinxcontrib_serializinghtml//:pkg (...)
 ```
 
-The `experimental_requirement_cycles` attribute allows you to work around these
-issues by specifying groups of packages which form cycles. `pip_parse` will
-transparently fix the cycles for you and provide the cyclic dependencies
-simultaneously.
+## Detected cycles
+
+The cycles are detected automatically from the dependency graph of the
+`uv.lock` files of {attr}`pip.parse.uv_lock` and `pip_parse`. The packages of
+each cycle are put into a group, which is named after the alphabetically first
+package of the cycle, e.g. `sphinx`, or `sphinx_2` if the name is taken. The
+cycles that go through extras, e.g. `foo[bar]`, and the ones that only exist
+on some platforms or for some Python versions are detected too, and their
+members get the extras and the environment markers described in
+[Extras and platforms](#extras-and-platforms), so that the group brings the
+packages of the cycle only on the platforms where they depend on each other.
+
+The groups of the `experimental_requirement_cycles` attribute below are
+combined with the detected ones:
+
+* A detected cycle that shares a package with a group of the attribute is
+  added to that group.
+* The groups of the attribute that a detected cycle spans are merged into the
+  one with the alphabetically first name and a warning is printed.
+* The groups of the attribute without detected cycles are used as they are.
+
+All of the targets of the packages of a group include the library of the
+group, so a package that depends on a package of a group through other
+packages is added to the group too. The library is shared by the packages of
+the group, so on a platform where a package is not a part of the cycle, its
+targets can bring more packages of the group than an installer would install.
+
+## Groups of packages
+
+The `experimental_requirement_cycles` attribute specifies the groups of
+packages which form cycles for the hubs made from requirements files, which
+do not have the dependency graph. It can also bundle packages that do not form
+a cycle with the `uv.lock` hubs. `pip_parse` will transparently fix the cycles
+for you and provide the cyclic dependencies simultaneously.
 
 ```starlark
     ...
@@ -65,6 +95,7 @@ be a part of the `airflow` cycle. For instance:
 )
 ```
 
+(extras-and-platforms)=
 ## Extras and platforms
 
 The members of a group are written like requirements: the name of the
@@ -157,5 +188,5 @@ perhaps `apache-airflow-providers-common-sql`.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 Support for the extras and the environment markers of the members of the
-groups.
+groups, and the cycles of the `uv.lock` files are detected automatically.
 :::
