@@ -9,12 +9,15 @@ load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
 load(":hash.bzl", "hash")
+load(":metadata_graph.bzl", "metadata_fact", "metadata_graph")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":parse_whl_name.bzl", "parse_whl_name")
 load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":python_tag.bzl", "python_tag")
 load(":requirements_files_by_platform.bzl", "requirements_files_by_platform")
+load(":simpleapi_download.bzl", "download_metadata")
+load(":urllib.bzl", "urllib")
 load(":whl_config_setting.bzl", "whl_config_setting")
 load(":whl_overrides.bzl", "encode_whl_patches")
 load(":whl_repo_name.bzl", "pypi_repo_name", "whl_repo_name")
@@ -33,7 +36,8 @@ def hub_builder(
         available_interpreters,
         simpleapi_download_fn,
         logger,
-        simpleapi_cache):
+        simpleapi_cache,
+        metadata_download_fn = download_metadata):
     """Return a hub builder instance
 
     Args:
@@ -49,6 +53,8 @@ def hub_builder(
         simpleapi_download_fn: the function used to download from SimpleAPI.
         simpleapi_cache: the cache for the download results.
         logger: the logger for this builder.
+        metadata_download_fn: the function used to download the wheel
+            METADATA files, see {obj}`download_metadata`.
     """
 
     # buildifier: disable=uninitialized
@@ -102,6 +108,28 @@ def hub_builder(
         # dict[str python_version, dict[str package_name, bool use_downloader]]
         _use_downloader = {},
         _simpleapi_cache = simpleapi_cache,
+        # The Simple API results of each Python version.
+        # dict[str python_version, dict[str package_name, struct]]
+        _index_dists = {},
+        # The download attributes (auth and envsubst) of each Python version.
+        # dict[str python_version, struct]
+        _index_attrs = {},
+        # The parsed METADATA files of the selected wheels by their sha256.
+        # dict[str sha256, dict]
+        _metadata = {},
+        # The METADATA sha256 values of the selected wheels of each package.
+        # The nested dict is a dict acting as a set.
+        # dict[str package_name, dict[str sha256, None]]
+        _metadata_by_pkg = {},
+        # The packages with a selected distribution without a METADATA file,
+        # e.g. an sdist. Dict acting as a set.
+        # dict[str package_name, None]
+        _metadata_missing = {},
+        # The METADATA files that could not be downloaded or parsed, so that
+        # they are not downloaded again for another Python version.
+        # Dict acting as a set.
+        # dict[str sha256, None]
+        _metadata_failed = {},
 
         # Instance constants passed in by callers
         _config = config,
@@ -110,6 +138,7 @@ def hub_builder(
         _minor_mapping = minor_mapping,
         _available_interpreters = available_interpreters,
         _simpleapi_download_fn = simpleapi_download_fn,
+        _metadata_download_fn = metadata_download_fn,
     )
 
     # buildifier: enable=uninitialized
@@ -126,6 +155,7 @@ def _build(self):
         whl_libraries = {},
         whl_versions = {},
         is_partial = True,
+        metadata_graph = {},
     )
     if self._logger.failed():
         return ret
@@ -166,6 +196,11 @@ def _build(self):
         # a host interpreter, so that the hub may have more packages.
         # bool
         is_partial = bool(self._skipped_python_versions),
+        # The dependency graph from the METADATA files of the selected
+        # wheels, see `metadata_graph`. It is empty if the hub does not use
+        # the Simple API, e.g. for the `uv.lock` hubs.
+        # dict[str node, dict[str node, str marker]]
+        metadata_graph = _metadata_graph(self),
     )
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
@@ -465,7 +500,13 @@ def _set_get_index_urls(self, mctx, pip_attr, default_envsubst, python_version):
         normalize_name(s): False
         for s in pip_attr.simpleapi_skip
     })
-    self._get_index_urls[python_version] = lambda ctx, distributions, *, index_url = None, extra_index_urls = None: self._simpleapi_download_fn(
+    self._index_attrs[python_version] = struct(
+        envsubst = combined_envsubst,
+        netrc = self._config.netrc or pip_attr.netrc,
+        auth_patterns = self._config.auth_patterns or pip_attr.auth_patterns,
+    )
+
+    download = lambda ctx, distributions, *, index_url = None, extra_index_urls = None: self._simpleapi_download_fn(
         ctx,
         attr = struct(
             index_url = envsubst(
@@ -491,6 +532,15 @@ def _set_get_index_urls(self, mctx, pip_attr, default_envsubst, python_version):
         cache = self._simpleapi_cache,
         parallel_download = pip_attr.parallel_download,
     )
+
+    def _get_index_urls(ctx, distributions, **kwargs):
+        result = download(ctx, distributions, **kwargs)
+
+        # Keep the results to find the METADATA files of the selected wheels.
+        self._index_dists.setdefault(python_version, {}).update(result)
+        return result
+
+    self._get_index_urls[python_version] = _get_index_urls
 
 def _select_default_index(index, default):
     # We will use the value from the requirements file by default
@@ -640,6 +690,12 @@ def _create_whl_repos(
         toml_decode = getattr(self._config, "toml_decode", None),
         logger = logger,
     )
+    _fetch_metadata(
+        self,
+        module_ctx,
+        python_version = python_version,
+        requirements = requirements_by_platform,
+    )
 
     _add_exposed_packages(self, {
         whl.name: None
@@ -691,6 +747,113 @@ def _create_whl_repos(
                 whl = whl,
                 repo = repo,
             )
+
+def _is_sha256(value):
+    if len(value) != 64:
+        return False
+    for c in value.elems():
+        if c not in "0123456789abcdef":
+            return False
+    return True
+
+def _fetch_metadata(self, module_ctx, *, python_version, requirements):
+    """Get the parsed METADATA files of the selected wheels.
+
+    The METADATA files that are not in the cache or the facts are downloaded
+    in parallel, each of them once.
+
+    Args:
+        self: the builder.
+        module_ctx: {type}`module_ctx`.
+        python_version: {type}`str` the python version of the requirements.
+        requirements: {type}`list[struct]` the result of `parse_requirements`.
+    """
+    index_dists = self._index_dists.get(python_version)
+    if not index_dists:
+        # The Simple API is not used, e.g. for the `uv.lock` hubs.
+        return
+
+    to_fetch = {}
+    pkgs_by_sha256 = {}
+    for whl in requirements:
+        pkg_dists = index_dists.get(whl.name)
+        for src in whl.srcs:
+            dist = None
+            if pkg_dists and src.url and src.filename.endswith(".whl"):
+                dist = pkg_dists.whls.get(src.digest)
+            if (not dist or not _is_sha256(dist.metadata_sha256) or
+                dist.metadata_sha256 in self._metadata_failed):
+                # An sdist, a direct URL or an index without the METADATA
+                # files, the edges are only known in the wheel repository.
+                self._metadata_missing[whl.name] = None
+                continue
+
+            sha256 = dist.metadata_sha256
+            self._metadata_by_pkg.setdefault(whl.name, {})[sha256] = None
+            if sha256 in self._metadata:
+                continue
+
+            cached = self._simpleapi_cache.get_metadata(sha256)
+            if cached != None:
+                self._metadata[sha256] = cached
+                continue
+
+            pkgs_by_sha256.setdefault(sha256, {})[whl.name] = None
+            to_fetch[sha256] = urllib.absolute_url(
+                pkg_dists.index_url,
+                dist.metadata_url,
+            )
+
+    contents = self._metadata_download_fn(
+        module_ctx,
+        attr = self._index_attrs[python_version],
+        sources = to_fetch,
+    )
+    for sha256, pkgs in pkgs_by_sha256.items():
+        fact = metadata_fact(contents[sha256]) if sha256 in contents else None
+        if fact == None:
+            self._metadata_failed[sha256] = None
+            for pkg in pkgs:
+                self._metadata_by_pkg[pkg].pop(sha256)
+                self._metadata_missing[pkg] = None
+            continue
+
+        self._metadata[sha256] = self._simpleapi_cache.setdefault_metadata(sha256, fact)
+
+def _metadata_graph(self):
+    """Get the dependency graph of the hub from the METADATA files.
+
+    Args:
+        self: the builder.
+
+    Returns:
+        {type}`dict[str, dict[str, str]]` see {obj}`metadata_graph`.
+    """
+    if not self._index_dists:
+        return {}
+
+    facts = []
+    for pkg in sorted(self._metadata_by_pkg):
+        for sha256 in sorted(self._metadata_by_pkg[pkg]):
+            facts.append(self._metadata[sha256])
+    graph = metadata_graph(facts, packages = self._whl_map)
+
+    missing = sorted([
+        pkg
+        for pkg in self._whl_map
+        if pkg in self._metadata_missing or not self._metadata_by_pkg.get(pkg)
+    ])
+    if missing:
+        self._logger.info(lambda: (
+            "The dependency graph of the hub '{hub}' does not have the " +
+            "dependencies of the following packages, because the index " +
+            "does not have the METADATA files of their wheels or they are " +
+            "built from sdists: {pkgs}"
+        ).format(
+            hub = self.name,
+            pkgs = ", ".join(missing),
+        ))
+    return graph
 
 def _common_args(self, module_ctx, *, pip_attr):
     # Construct args separately so that the lock file can be smaller and does not include unused

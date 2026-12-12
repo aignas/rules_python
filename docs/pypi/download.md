@@ -434,6 +434,14 @@ advertised by the index can be matched, not only `sha256`). If hashes are not
 present in the requirements file, we will fall back to matching by version
 specified in the lock file.
 
+The wheel `METADATA` files of the selected wheels (the `.metadata` files of
+[PEP 658]) are downloaded as well, each one once and in parallel, to know the
+dependencies of the packages during the extension evaluation. The index
+results and the parsed `METADATA` files are recorded as facts in the
+`MODULE.bazel.lock` file, so they are not fetched again while the lock file
+has them. The packages without a `.metadata` file on the index, e.g. the
+sdists, are listed in an info message.
+
 Fetching the distribution information from the PyPI allows `rules_python` to
 know which `whl` should be used on which target platform and it will determine
 that by parsing the `whl` filename based on [PEP600], [PEP656] standards. This
@@ -444,6 +452,7 @@ available flags:
 [bazel_downloader]: https://bazel.build/rules/lib/builtins/repository_ctx#download
 [pep600]: https://peps.python.org/pep-0600/
 [pep656]: https://peps.python.org/pep-0656/
+[pep 658]: https://peps.python.org/pep-0658/
 
 ## Internal dependencies and private repositories
 

@@ -130,6 +130,61 @@ def simpleapi_download(
 
     return contents
 
+def download_metadata(ctx, *, attr, sources, get_auth = None):
+    """Download the wheel METADATA files (PEP 658) in parallel.
+
+    Each file is downloaded once with its sha256, so it is verified and it
+    comes from the repository cache afterwards.
+
+    Args:
+        ctx: The module_ctx.
+        attr: Contains the parameters for the download. It must have the
+            attributes:
+           * envsubst: list[str], the envsubst vars for performing
+             substitution in the URLs.
+           * netrc: The netrc parameter for ctx.download, see http_file for
+             docs.
+           * auth_patterns: The auth_patterns parameter for ctx.download, see
+             http_file for docs.
+        sources: {type}`dict[str, str]` the absolute URL of each METADATA
+            file by its sha256. The URLs may have the `envsubst` variables.
+        get_auth: A function to get auth information. Used in tests.
+
+    Returns:
+        {type}`dict[str, str]` the contents of each METADATA file by its
+        sha256. The files that could not be downloaded are not included.
+    """
+    if not sources:
+        return {}
+
+    get_auth = get_auth or _get_auth
+    ctx.report_progress("Fetch the wheel METADATA files from PyPI index")
+
+    downloads = {}
+    for sha256, url in sorted(sources.items()):
+        real_url = _normalize_url(envsubst(url, attr.envsubst, ctx.getenv))
+        output = ctx.path("pypi_metadata/{}.METADATA".format(sha256))
+        downloads[sha256] = struct(
+            output = output,
+            download = ctx.download(
+                url = [real_url],
+                output = output,
+                sha256 = sha256,
+                auth = get_auth(ctx, [real_url], ctx_attr = attr),
+                # A missing METADATA file is not an error, the package just
+                # has no edges in the dependency graph of the hub.
+                allow_fail = True,
+                block = False,
+            ),
+        )
+
+    contents = {}
+    for sha256, d in downloads.items():
+        if d.download.wait().success:
+            contents[sha256] = ctx.read(d.output)
+
+    return contents
+
 def _get_dist_urls(ctx, *, default_index, index_urls, index_url_overrides, sources, read_simpleapi, attr, block, _fail = fail, **kwargs):
     # Ensure the value is not frozen
     index_urls = [] + (index_urls or [])

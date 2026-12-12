@@ -896,6 +896,8 @@ def _test_default_index_setting(env):
             "simple": struct(
                 whls = {
                     digest_in_lock_file: struct(
+                        metadata_sha256 = "",
+                        metadata_url = "",
                         yanked = None,
                         filename = "simple-0.0.1-py3-none-any.whl",
                         digest = digest_in_lock_file,
