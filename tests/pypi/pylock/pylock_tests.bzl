@@ -80,7 +80,8 @@ def _test_default_groups(env):
     )
     env.expect.that_collection(failures).contains_exactly([])
 
-    # Only the `default-groups` are selected and no extras
+    # Only the `default-groups` are selected and no extras without the
+    # `pip.configure` dependency groups
     env.expect.that_collection([(e.name, e.target_platforms) for e in lock.entries]).contains_exactly([
         ("requests", ["linux_x86_64", "osx_aarch64"]),
         ("pysocks", []),
@@ -89,17 +90,20 @@ def _test_default_groups(env):
         ("attrs", ["linux_x86_64", "osx_aarch64"]),
     ])
 
+    # The configured dependency groups replace the `default-groups`
     for select, want in {
         ("*",): ["requests", "pysocks", "pytest", "uvloop", "attrs"],
         ("group:*",): ["requests", "pytest", "uvloop", "attrs"],
-        ("optional:*",): ["requests", "pysocks", "attrs"],
-        ("optional:Socks", "group:docs"): ["requests", "pysocks", "pytest", "attrs"],
+        ("optional:*",): ["requests", "pysocks"],
+        ("optional:Socks", "group:docs"): ["requests", "pysocks", "pytest"],
+        ("default", "optional:socks"): ["requests", "pysocks", "attrs"],
+        ("dev", "socks", "transitive"): ["requests", "pysocks", "uvloop"],
     }.items():
         lock = pylock_entries(
             toml.decode(_PYLOCK),
             all_platforms = sorted(_PLATFORMS),
             platforms = _PLATFORMS,
-            select = list(select),
+            dependency_groups = list(select),
             logger = _logger(failures),
             _fail = failures.append,
         )
@@ -110,18 +114,19 @@ def _test_default_groups(env):
         ]).contains_exactly(want)
     env.expect.that_collection(failures).contains_exactly([])
 
+    _has = "it has: [\"group:default\", \"group:dev\", \"group:docs\", \"optional:socks\"]"
     for select, want in {
-        "dev": "Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: 'dev'",
-        "extra:socks": "Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: 'extra:socks'",
-        "group:nope": "The pylock.toml does not have 'group:nope' from 'pylock_select', it has: [\"group:default\", \"group:dev\", \"group:docs\"]",
-        "optional:dev": "The pylock.toml does not have 'optional:dev' from 'pylock_select', it has: [\"optional:socks\"]",
+        "extra:socks": "Expected 'default', 'group:<name>', 'optional:<name>', 'group:*', 'optional:*', '*' or '<name>' in the 'pip.configure' 'dependency_groups', got: 'extra:socks'",
+        "group:nope": "The pylock.toml does not have 'group:nope' from the 'pip.configure' 'dependency_groups', " + _has,
+        "nope": "The pylock.toml does not have 'nope' from the 'pip.configure' 'dependency_groups', " + _has,
+        "optional:dev": "The pylock.toml does not have 'optional:dev' from the 'pip.configure' 'dependency_groups', " + _has,
     }.items():
         failures = []
         pylock_entries(
             toml.decode(_PYLOCK),
             all_platforms = sorted(_PLATFORMS),
             platforms = _PLATFORMS,
-            select = [select],
+            dependency_groups = [select],
             logger = _logger(failures),
             _fail = failures.append,
         )
@@ -135,7 +140,7 @@ def _test_simple(env):
         toml.decode(_PYLOCK),
         all_platforms = sorted(_PLATFORMS),
         platforms = _PLATFORMS,
-        select = ["optional:socks", "group:dev"],
+        dependency_groups = ["default", "optional:socks", "group:dev"],
         logger = _logger(failures),
         _fail = failures.append,
     )
@@ -271,6 +276,39 @@ def _test_sources(env):
 
 _tests.append(_test_sources)
 
+def _test_files_without_url(env):
+    failures = []
+    lock = pylock_entries(
+        toml.decode("""\
+lock-version = "1.0"
+
+[[packages]]
+name = "foo"
+version = "1.0"
+index = "https://example.org/simple"
+sdist = { name = "foo-1.0.tar.gz", path = "dist/foo-1.0.tar.gz", hashes = { sha256 = "deadbeef" } }
+wheels = [{ path = "dist/foo-1.0-py3-none-any.whl", hashes = { sha256 = "deadbaaf" } }]
+"""),
+        all_platforms = sorted(_PLATFORMS),
+        platforms = _PLATFORMS,
+        logger = _logger(failures),
+        _fail = failures.append,
+    )
+    env.expect.that_collection(failures).contains_exactly([])
+
+    # The files are found on the `index` later, see `lock_find_files`
+    env.expect.that_dict(lock.index_urls).contains_exactly({"foo": "https://example.org/simple"})
+    foo = lock.entries[0]
+    env.expect.that_collection([
+        (d.filename, d.url, d.digest)
+        for d in foo.wheels + [foo.sdist]
+    ]).contains_exactly([
+        ("foo-1.0-py3-none-any.whl", "", "sha256:deadbaaf"),
+        ("foo-1.0.tar.gz", "", "sha256:deadbeef"),
+    ])
+
+_tests.append(_test_files_without_url)
+
 def _test_local_wheels(env):
     failures = []
     contents = """\
@@ -304,9 +342,9 @@ wheels = [
         ("foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl", ["linux_x86_64"], str(Label("//:dist/foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"))),
         ("foo-1.0.0-py3-none-any.whl", ["osx_aarch64"], None),
     ])
-    env.expect.that_collection(failures).contains_exactly([
-        "The pylock.toml package 'foo' has files without a 'url', which are ignored, use the 'local_wheels' instead",
-    ])
+    # The wheel without a URL is replaced by the local wheel, so it is not
+    # looked up on the index.
+    env.expect.that_collection(failures).contains_exactly([])
 
     # A local wheel that is not in the lock file is an error
     failures = []
@@ -320,7 +358,6 @@ wheels = [
     )
     env.expect.that_bool(lock == None).equals(True)
     env.expect.that_collection(failures).contains_exactly([
-        "The pylock.toml package 'foo' has files without a 'url', which are ignored, use the 'local_wheels' instead",
         "The local wheel '{}' does not match the version of any package in the lock file".format(Label("//:foo-2.0-py3-none-any.whl")),
     ])
 

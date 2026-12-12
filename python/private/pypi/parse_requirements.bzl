@@ -31,7 +31,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load(":argparse.bzl", "argparse")
 load(":hash.bzl", "hash")
 load(":index_sources.bzl", "index_sources")
-load(":lock_model.bzl", "lock_requirements")
+load(":lock_model.bzl", "lock_find_files", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
@@ -49,7 +49,7 @@ def parse_requirements(
         extract_url_srcs = True,
         uv_lock = None,
         pylock = None,
-        pylock_select = [],
+        dependency_groups = None,
         local_wheels = [],
         toml_decode = None,
         logger):
@@ -76,11 +76,13 @@ def parse_requirements(
             requirements files if both are provided.
         pylock: {type}`str | None` an optional label/file path to the
             pylock.toml file, which is used instead of the requirements files.
-        pylock_select: {type}`list[str]` the extras and the dependency groups
-            of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups and the extras of the `pylock`, `None` for its
+            defaults.
         local_wheels: {type}`list[Label]` the local wheels to use instead of
             the locked wheels of the same package version. Only supported
-            with the `uv_lock` or the `pylock`.
+            with the `uv_lock` or the `pylock` lock files.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -102,9 +104,10 @@ def parse_requirements(
         return _parse_pylock(
             ctx,
             pylock = pylock,
-            pylock_select = pylock_select,
+            dependency_groups = dependency_groups,
             uv_lock = uv_lock,
             local_wheels = local_wheels,
+            get_index_urls = get_index_urls,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             toml_decode = toml_decode,
@@ -136,7 +139,7 @@ def parse_requirements(
         return ret
 
     if local_wheels:
-        logger.fail(lambda: "The local wheels are only supported with a 'uv_lock' or a 'pylock'")
+        logger.fail(lambda: "The local wheels are only supported with a 'lock'")
         return []
 
     return _parse_requirements_from_req_files(
@@ -153,26 +156,27 @@ def _parse_pylock(
         ctx,
         *,
         pylock,
-        pylock_select,
+        dependency_groups,
         uv_lock,
         local_wheels,
+        get_index_urls,
         platforms,
         extra_pip_args,
         toml_decode,
         logger):
     """Get the requirements from a pylock.toml file, see `parse_requirements`."""
     if uv_lock:
-        logger.fail(lambda: "Only one of the 'pylock' and 'uv_lock' can be used")
+        logger.fail(lambda: "BUG: only one of the 'pylock' and 'uv_lock' can be used")
         return []
     if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the 'pylock'")
+        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the pylock.toml")
         return []
 
     lock = pylock_entries(
         toml_decode(ctx.read(pylock)),
         all_platforms = sorted(platforms.keys()),
         platforms = platforms,
-        select = pylock_select,
+        dependency_groups = dependency_groups,
         local_wheels = local_wheels,
         logger = logger,
         _fail = lambda msg: logger.fail(lambda: msg),
@@ -180,8 +184,19 @@ def _parse_pylock(
     if lock == None:
         return []
 
-    ret = lock_requirements(
+    entries = lock_find_files(
+        ctx,
         lock.entries,
+        get_index_urls = get_index_urls,
+        lock_name = "pylock.toml",
+        index_urls = lock.index_urls,
+        _fail = lambda msg: logger.fail(lambda: msg),
+    )
+    if entries == None:
+        return []
+
+    ret = lock_requirements(
+        entries,
         all_platforms = lock.platforms,
         platforms = platforms,
         extra_pip_args = extra_pip_args,
