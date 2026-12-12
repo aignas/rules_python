@@ -342,6 +342,7 @@ wheels = [
         ("foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl", ["linux_x86_64"], str(Label("//:dist/foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"))),
         ("foo-1.0.0-py3-none-any.whl", ["osx_aarch64"], None),
     ])
+
     # The wheel without a URL is replaced by the local wheel, so it is not
     # looked up on the index.
     env.expect.that_collection(failures).contains_exactly([])
