@@ -267,6 +267,36 @@ def _test_parse_metadata_crlf(env):
 
 _tests.append(_test_parse_metadata_crlf)
 
+def _test_parse_metadata_continuation_lines(env):
+    got = _parse_whl_metadata(
+        env,
+        contents = """\
+Metadata-Version: 2.1
+name: foo
+VERSION: 0.0.1
+Summary: a summary
+    that continues
+Requires-Dist: bar>=1.0;
+    extra == "all"
+requires-dist: baz
+Provides-Extra: all
+Description: some text
+        |
+        |Requires-Dist: this is a part of the description
+
+Requires-Dist: this will be ignored
+""",
+    )
+    got.name().equals("foo")
+    got.version().equals("0.0.1")
+    got.requires_dist().contains_exactly([
+        "bar>=1.0; extra == \"all\"",
+        "baz",
+    ])
+    got.provides_extra().contains_exactly(["all"])
+
+_tests.append(_test_parse_metadata_continuation_lines)
+
 def whl_metadata_test_suite(name):  # buildifier: disable=function-docstring
     test_suite(
         name = name,
