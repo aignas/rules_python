@@ -59,6 +59,7 @@ _tests.append(_test_legacy_aliases)
 def _test_config_setting_aliases(env):
     # Use this function as it is used in pip_repository
     got = {}
+    filegroups = {}
     actual_no_match_error = []
 
     def mock_select(value, no_match_error = None):
@@ -74,6 +75,7 @@ def _test_config_setting_aliases(env):
         extra_aliases = ["my_special"],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda *, name, **kwargs: filegroups.update({name: kwargs}),
         ),
         select = mock_select,
     )
@@ -85,11 +87,25 @@ def _test_config_setting_aliases(env):
             "//:my_config_setting": "@bar_baz_repo//:[]",
             "//conditions:default": "_no_matching_repository",
         },
-        # This will be printing the current config values and will make sure we
-        # have an error.
-        "_no_matching_repository": {Label("//python/config_settings:is_not_matching_current_config"): labels.NONE},
+        # Building this prints the current config values and fails with an
+        # error that explains why the package is incompatible.
+        "_no_matching_repository_error": {Label("//python/config_settings:is_not_matching_current_config"): labels.NONE},
     }
     env.expect.that_dict(got).contains_at_least(want)
+
+    # All of the targets of the package are incompatible if there is no
+    # match, so that the targets depending on them are skipped.
+    for name in ["[]", "whl", "data", "dist_info", "extracted_whl_files", "srcs", "whl_file", "my_special"]:
+        env.expect.that_dict(got[name]).contains_at_least({
+            "//conditions:default": "_no_matching_repository",
+        })
+    env.expect.that_dict(filegroups).contains_exactly({
+        "_no_matching_repository": {
+            "tags": ["manual"],
+            "target_compatible_with": [Label("@platforms//:incompatible")],
+            "visibility": ["//visibility:private"],
+        },
+    })
     env.expect.that_collection(actual_no_match_error).has_size(1)
     env.expect.that_str(actual_no_match_error[0]).contains("""\
 configuration settings:
@@ -101,39 +117,6 @@ configuration settings:
     )
 
 _tests.append(_test_config_setting_aliases)
-
-def _test_config_setting_aliases_incompatible(env):
-    got = {}
-    filegroups = {}
-
-    pkg_aliases(
-        name = "bar_baz",
-        actual = {
-            "//:my_config_setting": "bar_baz_repo",
-        },
-        unavailable_package_mode = "incompatible",
-        native = struct(
-            alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
-            filegroup = lambda *, name, **kwargs: filegroups.update({name: kwargs}),
-        ),
-        select = lambda value, no_match_error = None: value,
-    )
-
-    env.expect.that_dict(got).contains_at_least({
-        "whl": {
-            "//:my_config_setting": "@bar_baz_repo//:whl",
-            "//conditions:default": "_no_matching_repository",
-        },
-    })
-    env.expect.that_dict(filegroups).contains_exactly({
-        "_no_matching_repository": {
-            "tags": ["manual"],
-            "target_compatible_with": [Label("@platforms//:incompatible")],
-            "visibility": ["//visibility:private"],
-        },
-    })
-
-_tests.append(_test_config_setting_aliases_incompatible)
 
 def _test_config_setting_aliases_many(env):
     # Use this function as it is used in pip_repository
@@ -157,6 +140,7 @@ def _test_config_setting_aliases_many(env):
         extra_aliases = ["my_special"],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
             config_setting = lambda **_: None,
         ),
         select = mock_select,
@@ -209,6 +193,7 @@ def _test_multiplatform_whl_aliases(env):
         extra_aliases = [],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         select = mock_select,
     )
@@ -591,6 +576,7 @@ def _test_extras_aliases(env):
         }),
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         rules = struct(
             py_library = lambda **kwargs: py_library_calls.append(kwargs),
@@ -605,7 +591,7 @@ def _test_extras_aliases(env):
             _LINUX: ":[bar]",
             _OSX: ":[baz]",
             _WINDOWS: ":[]",
-            # The `[]` target has the no match error.
+            # The `[]` target is incompatible if there is no match.
             "//conditions:default": ":[]",
         },
         "whl": {
@@ -650,6 +636,7 @@ def _test_extras_aliases_union(env):
         }),
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         rules = struct(
             py_library = lambda **kwargs: py_library_calls.append(kwargs),
@@ -694,6 +681,7 @@ def _test_extras_aliases_union_single_repo(env):
         extras = ["b", "a"],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         rules = struct(
             py_library = lambda **kwargs: py_library_calls.append(kwargs),
@@ -724,6 +712,7 @@ def _test_extras_aliases_union_single_repo_group(env):
         group_extras = ["a"],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         rules = struct(
             py_library = lambda **kwargs: py_library_calls.append(kwargs),
@@ -759,7 +748,10 @@ def _test_extras_aliases_group(env):
             "osx_aarch64": ("repo", []),
         }),
         group_name = "group",
-        native = struct(alias = _alias),
+        native = struct(
+            alias = _alias,
+            filegroup = lambda **_: None,
+        ),
         select = lambda value, no_match_error = None: value,
     )
 
@@ -773,9 +765,17 @@ def _test_extras_aliases_group(env):
             "//conditions:default": "//_groups:group_pkg",
         },
         "[]": "//_groups:group_pkg",
+        # The group library depends on the implementation targets of all of
+        # the members, so the group is incompatible if there is no match.
         "_pkg": {
             _LINUX: "@repo//:[]",
             _OSX: "@repo//:[]",
+            "//conditions:default": "_no_matching_repository",
+        },
+        "whl": "//_groups:group_whl",
+        "_whl": {
+            _LINUX: "@repo//:whl",
+            _OSX: "@repo//:whl",
             "//conditions:default": "_no_matching_repository",
         },
         "[bar]": {
@@ -803,6 +803,7 @@ def _test_extras_aliases_group_with_extras(env):
         group_extras = ["bar"],
         native = struct(
             alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+            filegroup = lambda **_: None,
         ),
         select = lambda value, no_match_error = None: value,
     )

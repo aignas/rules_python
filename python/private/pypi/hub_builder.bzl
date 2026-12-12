@@ -85,9 +85,6 @@ def hub_builder(
         # The set of package names to expose. Dict acting as set
         # dict[str package, None]
         _exposed_packages = {},  # modified by _add_exposed_packages
-        # The modes of the `pip.parse` calls. Dict acting as set
-        # dict[str mode, None]
-        _unavailable_package_modes = {},  # modified by _pip_parse
         # Map of the per-package aliases.
         # The nested dict is a dict acting as a set.
         # dict[str whl_name, dict[str alias_name, bool]]
@@ -144,7 +141,6 @@ def _build(self):
         extra_aliases = {},
         exposed_packages = [],
         whl_libraries = {},
-        unavailable_package_mode = "error",
     )
     if self._logger.failed():
         return ret
@@ -179,21 +175,10 @@ def _build(self):
         # Mapping of whl_library repo names and their kwargs.
         # dict[str repo_name, dict[str, object] kwargs]
         whl_libraries = self._whl_libraries,
-        # What to do when a package is not available, see
-        # `pip.parse.unavailable_package_mode`.
-        # str
-        unavailable_package_mode = (self._unavailable_package_modes.keys() or ["error"])[0],
     )
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
     python_version = python_version or pip_attr.python_version
-    self._unavailable_package_modes[pip_attr.unavailable_package_mode] = None
-    if len(self._unavailable_package_modes) > 1:
-        self._logger.fail(lambda: "All of the pip.parse calls of the hub '{}' need the same 'unavailable_package_mode', got '{}'".format(
-            self.name,
-            "' and '".join(self._unavailable_package_modes.keys()),
-        ))
-        return
     if python_version in self._platforms:
         fail((
             "Duplicate pip python version '{version}' for hub " +
