@@ -11,13 +11,13 @@ def poetry_lock_entries(
         *,
         all_platforms,
         platforms,
-        select = [],
+        dependency_groups = None,
         logger,
         _fail = fail):
     """Translate the poetry.lock contents into the lock model.
 
-    The `main` group of the lock file is selected, see `select` for the
-    other groups and the extras of the project. A package is used on the
+    The `main` group of the lock file is selected unless the
+    `dependency_groups` select the groups and the extras of the project. A package is used on the
     platforms where one of its `groups` is selected and the `markers` of
     that group are true; the markers of the optional packages name the
     extras of the project that need them.
@@ -33,9 +33,10 @@ def poetry_lock_entries(
         all_platforms: {type}`list[str]` The list of all platform names.
         platforms: {type}`dict[str, struct]` A dict of platform name to
             platform info (containing `.env` with PEP 508 marker environment).
-        select: {type}`list[str]` the groups and the extras to select in
-            addition to the `main` group, see
-            {attr}`pip.parse.poetry_lock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups and the extras instead of the `main` group, see
+            `lock_select`.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -55,13 +56,12 @@ def poetry_lock_entries(
         for g in pkg.get("groups", []):
             groups[g] = None
     selected = lock_select(
-        select,
+        dependency_groups,
         available = {
             "group": sorted(groups),
             "optional": sorted(poetry_lock.get("extras", {})),
         },
         default = {"group": [g for g in groups if g == "main"]},
-        attr = "poetry_lock_select",
         lock_name = "poetry.lock",
         _fail = _fail,
     )

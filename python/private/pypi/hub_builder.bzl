@@ -9,6 +9,7 @@ load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
 load(":hash.bzl", "hash")
+load(":lock_model.bzl", "lock_file")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":parse_whl_name.bzl", "parse_whl_name")
 load(":pep508_env.bzl", "env")
@@ -33,7 +34,8 @@ def hub_builder(
         available_interpreters,
         simpleapi_download_fn,
         logger,
-        simpleapi_cache):
+        simpleapi_cache,
+        dependency_groups = None):
     """Return a hub builder instance
 
     Args:
@@ -49,6 +51,10 @@ def hub_builder(
         simpleapi_download_fn: the function used to download from SimpleAPI.
         simpleapi_cache: the cache for the download results.
         logger: the logger for this builder.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups and the extras of the lock files that record them,
+            `None` if they are not configured.
     """
 
     # buildifier: disable=uninitialized
@@ -110,6 +116,7 @@ def hub_builder(
         _minor_mapping = minor_mapping,
         _available_interpreters = available_interpreters,
         _simpleapi_download_fn = simpleapi_download_fn,
+        _dependency_groups = dependency_groups,
     )
 
     # buildifier: enable=uninitialized
@@ -619,12 +626,11 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
-    lock_attrs = [a for a in _LOCK_ATTRS if getattr(pip_attr, a, None)]
-    if len(lock_attrs) > 1:
-        logger.fail(lambda: "Only one of the {} can be used, got: {}".format(_LOCK_ATTRS, lock_attrs))
+    lock = lock_file(pip_attr, _fail = lambda msg: logger.fail(lambda: msg))
+    if lock == None:
         return
-    if [a for a in lock_attrs if a != "uv_lock"] and _has_requirements_files(pip_attr):
-        logger.fail(lambda: "The '{}' cannot be used with the requirements files".format(lock_attrs[0]))
+    if lock.format not in ["", "uv"] and _has_requirements_files(pip_attr):
+        logger.fail(lambda: "The {} 'lock' cannot be used with the requirements files".format(lock.file))
         return
     requirements_by_platform = parse_requirements(
         module_ctx,
@@ -636,19 +642,17 @@ def _create_whl_repos(
             requirements_windows = pip_attr.requirements_windows,
             # Either of the lock files can be used without the requirements
             # files.
-            uv_lock = pip_attr.uv_lock or pip_attr.pylock or pip_attr.pdm_lock or pip_attr.poetry_lock,
+            uv_lock = lock.file,
             extra_pip_args = pip_attr.extra_pip_args,
             platforms = sorted(platforms),  # here we only need keys
             python_version = full_python_version,
             logger = logger,
         ),
-        uv_lock = pip_attr.uv_lock,
-        pylock = pip_attr.pylock,
-        pylock_select = pip_attr.pylock_select,
-        pdm_lock = pip_attr.pdm_lock,
-        pdm_lock_select = pip_attr.pdm_lock_select,
-        poetry_lock = pip_attr.poetry_lock,
-        poetry_lock_select = pip_attr.poetry_lock_select,
+        uv_lock = lock.file if lock.format == "uv" else None,
+        lock = lock.file if lock.format not in ["", "uv"] else None,
+        lock_format = lock.format,
+        pyproject_toml = pip_attr.pyproject_toml,
+        dependency_groups = self._dependency_groups,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -706,9 +710,6 @@ def _create_whl_repos(
                 whl = whl,
                 repo = repo,
             )
-
-# The lock files that can be used instead of the requirements files.
-_LOCK_ATTRS = ["uv_lock", "pylock", "pdm_lock", "poetry_lock"]
 
 def _has_requirements_files(pip_attr):
     return bool(

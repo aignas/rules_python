@@ -194,13 +194,17 @@ def _test_nautobot(env):
         ("python_ldap", (), "", ""),
     ])
 
+    # The configured dependency groups replace the `main` group
     for select, want in {
-        ("optional:LDAP",): ["django-auth-ldap", "tzdata"],
-        ("optional:all",): ["django-auth-ldap", "tzdata"],
-        ("optional:mysql",): ["tzdata"],
-        ("group:dev",): ["tzdata"],
+        ("default", "optional:LDAP"): ["django-auth-ldap", "tzdata"],
+        ("default", "optional:all"): ["django-auth-ldap", "tzdata"],
+        ("default", "optional:mysql"): ["tzdata"],
+        # The extras of the project need the `main` group
+        ("optional:ldap",): [],
+        # tzdata is only used on Windows in the `dev` group
+        ("group:dev",): [],
     }.items():
-        lock = _entries(_NAUTOBOT, failures, select = list(select))
+        lock = _entries(_NAUTOBOT, failures, dependency_groups = list(select))
         env.expect.where(select = select).that_collection([
             e.name
             for e in lock.entries
@@ -302,17 +306,17 @@ _tests.append(_test_sources)
 
 def _test_errors(env):
     for contents, select, want in [
-        ('[metadata]\nlock-version = "2.0"', [], "Only the poetry.lock 'lock-version' 2.1 and newer 2.x versions are supported, got: '2.0'; lock it again with Poetry 2"),
-        ('[metadata]\nlock-version = "2.1"\npython-versions = "^3.13"', [], "The poetry.lock 'python-versions = \"^3.13\"' does not match the Python version 3.12.4 of the 'linux_x86_64' platform"),
-        ('[metadata]\nlock-version = "2.1"\npython-versions = "~3.11"', [], "The poetry.lock 'python-versions = \"~3.11\"' does not match the Python version 3.12.4 of the 'linux_x86_64' platform"),
-        ('[metadata]\nlock-version = "2.1"\n[extras]\nsocks = ["pysocks"]', ["optional:dev"], "The poetry.lock does not have 'optional:dev' from 'poetry_lock_select', it has: [\"optional:socks\"]"),
-        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"', [], "The poetry.lock package 'foo' has no 'version'"),
-        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\nfiles = []', [], "The poetry.lock package 'foo' has no 'files'"),
-        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\n[package.source]\ntype = "git"\nurl = "https://example.org/foo.git"', [], "The poetry.lock package 'foo' needs a 'git' source with a 'url' and a 'resolved_reference'"),
-        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\n[package.source]\ntype = "hg"', [], "The poetry.lock package 'foo' has a 'hg' source, which is not supported"),
+        ('[metadata]\nlock-version = "2.0"', None, "Only the poetry.lock 'lock-version' 2.1 and newer 2.x versions are supported, got: '2.0'; lock it again with Poetry 2"),
+        ('[metadata]\nlock-version = "2.1"\npython-versions = "^3.13"', None, "The poetry.lock 'python-versions = \"^3.13\"' does not match the Python version 3.12.4 of the 'linux_x86_64' platform"),
+        ('[metadata]\nlock-version = "2.1"\npython-versions = "~3.11"', None, "The poetry.lock 'python-versions = \"~3.11\"' does not match the Python version 3.12.4 of the 'linux_x86_64' platform"),
+        ('[metadata]\nlock-version = "2.1"\n[extras]\nsocks = ["pysocks"]', ["optional:dev"], "The poetry.lock does not have 'optional:dev' from the 'pip.configure' 'dependency_groups', it has: [\"optional:socks\"]"),
+        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"', None, "The poetry.lock package 'foo' has no 'version'"),
+        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\nfiles = []', None, "The poetry.lock package 'foo' has no 'files'"),
+        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\n[package.source]\ntype = "git"\nurl = "https://example.org/foo.git"', None, "The poetry.lock package 'foo' needs a 'git' source with a 'url' and a 'resolved_reference'"),
+        ('[metadata]\nlock-version = "2.1"\n[[package]]\nname = "foo"\nversion = "1.0"\n[package.source]\ntype = "hg"', None, "The poetry.lock package 'foo' has a 'hg' source, which is not supported"),
     ]:
         failures = []
-        _entries(contents, failures, select = select)
+        _entries(contents, failures, dependency_groups = select)
         env.expect.where(contents = contents).that_collection(failures).contains_exactly([want])
 
 _tests.append(_test_errors)

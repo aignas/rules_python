@@ -24,8 +24,9 @@ load("//python/private:pyproject_utils.bzl", "read_pyproject", "version_from_req
 load("//python/private:repo_utils.bzl", "repo_utils")
 load(":default_platforms.bzl", "default_platforms")
 load(":hub_builder.bzl", "hub_builder")
-load(":hub_exposure.bzl", "hub_exposure")
+load(":hub_exposure.bzl", "configured_dependency_groups", "hub_exposure")
 load(":hub_repository.bzl", "hub_repository", "whl_config_settings_to_json")
+load(":lock_model.bzl", "lock_format")
 load(":pep508_env.bzl", "env")
 load(":pip_repository_attrs.bzl", "ATTRS")
 load(":platform.bzl", _plat = "platform")
@@ -239,6 +240,11 @@ You cannot use both the additive_build_content and additive_build_content_file a
     # See `hub_builder.bzl%hub_builder()` for `HubBuilder`
     pip_hub_map = {}
     hub_pyproject = {}
+
+    # The hubs whose `pip.configure` tags select the packages of their lock
+    # files, see `hub_exposure`.
+    # dict[str hub, None]
+    hub_selects_from_lock = {}
     simpleapi_cache = pypi_cache(mctx = module_ctx)
 
     is_pypi_hub_reserved = module_ctx.getenv("RULES_PYTHON_PYPI_HUB_RESERVED", "0") == "1"
@@ -306,6 +312,11 @@ You cannot use both the additive_build_content and additive_build_content_file a
                     minor_mapping = kwargs.get("minor_mapping", MINOR_MAPPING),
                     available_interpreters = kwargs.get("available_interpreters", INTERPRETER_LABELS),
                     logger = repo_utils.logger(module_ctx, "pypi:hub:" + hub_name, mod = mod),
+                    dependency_groups = configured_dependency_groups(
+                        module_ctx.modules,
+                        hub_name = hub_name,
+                        module_name = mod.name,
+                    ),
                 )
                 pip_hub_map[hub_name] = builder
             elif pip_hub_map[hub_name].module_name != mod.name:
@@ -324,6 +335,14 @@ You cannot use both the additive_build_content and additive_build_content_file a
 
             else:
                 builder = pip_hub_map[hub_name]
+
+            if pip_attr.uv_lock and mod.is_root:
+                print((
+                    "WARNING: pip.parse(hub_name = '{}'): 'uv_lock' is deprecated, " +
+                    "use 'lock' instead. The alias will be removed in rules_python 3.0."
+                ).format(pip_attr.hub_name))  # buildifier: disable=print
+            if pip_attr.lock and lock_format(pip_attr.lock) not in [None, "uv"]:
+                hub_selects_from_lock[hub_name] = None
 
             if pip_attr.pyproject_toml and hub_name not in hub_pyproject:
                 hub_pyproject[hub_name] = pip_attr.pyproject_toml
@@ -376,6 +395,8 @@ You cannot use both the additive_build_content and additive_build_content_file a
             pyproject = hub_pyproject.get(hub.name),
             # list[str]: normalized names of all packages in the hub.
             packages = out.whl_map.keys(),
+            # bool: the lock file reader selects the packages.
+            selects_from_lock = hub.name in hub_selects_from_lock,
         )
         hub_overrides_info[hub.name] = struct(
             declared_name = declared_hub_names[hub.name],
@@ -908,6 +929,29 @@ Using the hub name `"pypi"` is deprecated and is changed to
 :::
 """,
         ),
+        "lock": attr.label(
+            allow_single_file = True,
+            doc = """\
+A lock file to use instead of the requirements files, see {ref}`lock-files`. The
+format is detected from the file name:
+
+* `uv.lock`: a [uv](https://docs.astral.sh/uv/) lock file, which can be
+  used together with the requirements files.
+* `pylock.toml` or `pylock.<name>.toml`: a PEP 751 lock file, e.g. exported
+  with `uv export --format pylock.toml`, `pdm export -f pylock` or
+  `pip lock`, see {ref}`pylock-toml`.
+* `pdm.lock`: a [PDM](https://pdm-project.org) lock file, see
+  {ref}`pdm-lock`.
+* `poetry.lock`: a [Poetry](https://python-poetry.org) lock file, see
+  {ref}`poetry-lock`.
+
+Any other file name fails. The {attr}`pip.configure.dependency_groups` of the
+hub select the dependency groups and the extras of the lock files that record
+them, see {ref}`lock-select`.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
         "parallel_download": attr.bool(
             doc = """\
 The flag allows to make use of parallel downloading feature in bazel 7.1 and above
@@ -924,86 +968,6 @@ If we are in synchronous mode, then we will use the first result that we
 find in case extra indexes are specified.
 """,
             default = True,
-        ),
-        "pdm_lock": attr.label(
-            allow_single_file = True,
-            doc = """\
-A `pdm.lock` lock file to use instead of the requirements files, see
-{ref}`pdm-lock`.
-
-The `default` group of the lock file is selected, use {attr}`pdm_lock_select`
-for the other groups. The files that the lock file records without a URL
-are found on the index, see {attr}`experimental_index_url`. It cannot be used
-together with the other lock files or the requirements files.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
-        ),
-        "pdm_lock_select": attr.string_list(
-            doc = """\
-The groups of the {attr}`pdm_lock` to install in addition to its `default`
-group, with the syntax of {attr}`pylock_select`. PDM writes the extras of
-the project as groups too, so `"optional:<name>"` and `"group:<name>"` both
-select the group `<name>` from the `groups` of the lock file and `"*"`,
-`"group:*"` and `"optional:*"` select all of them.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
-        ),
-        "poetry_lock": attr.label(
-            allow_single_file = True,
-            doc = """\
-A `poetry.lock` lock file to use instead of the requirements files, see
-{ref}`poetry-lock`.
-
-The `main` group of the lock file is selected, use
-{attr}`poetry_lock_select` for the other groups and the extras. The files
-are found on the index, see {attr}`experimental_index_url`. It cannot be
-used together with the other lock files or the requirements files.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
-        ),
-        "poetry_lock_select": attr.string_list(
-            doc = """\
-The groups and the extras of the {attr}`poetry_lock` to install in addition
-to its `main` group, with the syntax of {attr}`pylock_select`:
-`"group:<name>"` selects a group from the `groups` of the packages and
-`"optional:<name>"` an extra of the project from the `extras` table of the
-lock file.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
-        ),
-        "pylock": attr.label(
-            allow_single_file = True,
-            doc = """\
-A `pylock.toml` lock file (PEP 751) to use instead of the requirements files,
-e.g. exported with `uv export --format pylock.toml`, `pdm export -f pylock` or
-`pip lock`, see {ref}`pylock-toml`.
-
-The `default-groups` of the lock file are selected, use
-{attr}`pylock_select` for the other dependency groups and the extras. It
-cannot be used together with the other lock files or the requirements files.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
-        ),
-        "pylock_select": attr.string_list(
-            doc = """\
-The extras and the dependency groups of the {attr}`pylock` to install in
-addition to its `default-groups`:
-
-* `"optional:<name>"`: the extra `<name>` from the `extras` of the lock file.
-* `"group:<name>"`: the group `<name>` from its `dependency-groups`.
-* `"optional:*"` or `"group:*"`: all of the extras or the groups.
-* `"*"`: all of the extras and the groups.
-
-The syntax is the same as in {attr}`pip.configure.dependency_groups`, which
-limits what the hub exposes. A name that the lock file does not list fails.
-
-:::{versionadded} VERSION_NEXT_FEATURE
-:::""",
         ),
         "pyproject_toml": attr.label(
             mandatory = False,
@@ -1092,8 +1056,7 @@ Added support for `"*"` to select all of the configured platforms.
         ),
         "uv_lock": attr.label(
             doc = """
-(label, optional): A label pointing to the uv.lock file. If provided,
-the uv.lock file will be used as the primary source for package metadata.
+Deprecated alias of {attr}`lock`, which cannot be set together with it.
 
 :::{versionadded} 2.2.0
 :::
@@ -1103,6 +1066,10 @@ Package platforms follow dependency markers from virtual and editable workspace
 roots, including development dependency groups. All recorded optional extras
 remain enabled, and their dependency markers are respected. Locks without
 workspace roots use package-level resolution markers.
+:::
+
+:::{deprecated} VERSION_NEXT_FEATURE
+Use {attr}`lock` instead. The alias will be removed in rules_python 3.0.
 :::
 """,
         ),
@@ -1288,6 +1255,10 @@ Each item is one of:
 * `"transitive"`: only supported together with `"*"`, exposes all of the
   packages of the hub including the transitive dependencies, i.e. all of the
   packages from the requirements files or the `uv.lock` file.
+
+For the {attr}`pip.parse.lock` files that record their groups and extras, e.g.
+`pylock.toml`, the same values select what the hub installs instead of the
+defaults of the lock file, see {ref}`lock-select`.
 
 See {ref}`Configuring the Exposed Packages <pip-configure>` for examples.
 

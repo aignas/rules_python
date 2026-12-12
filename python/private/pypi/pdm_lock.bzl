@@ -13,16 +13,19 @@ def pdm_lock_entries(
         *,
         all_platforms,
         platforms,
-        select = [],
+        dependency_groups = None,
+        pyproject = None,
         logger,
         _fail = fail):
     """Translate the pdm.lock contents into the lock model.
 
-    The `default` group of the lock file is selected, see `select` for the
-    other groups. A package is used on the platforms where one of its
-    `groups` is selected and its `marker` is true, which PDM records with
-    the `inherit_metadata` lock strategy. The lock files without it can only
-    be used with all of their groups and their packages are used on all
+    The `default` group of the lock file is selected unless the
+    `dependency_groups` are configured. A package is used on the platforms
+    where one of its `groups` is selected and its `marker` is true, which PDM
+    records with the `inherit_metadata` lock strategy. Without it, the
+    packages are found by walking the dependency graph from the requirements
+    of the selected groups in the `pyproject`, or, without a `pyproject`, all
+    of the groups have to be selected and the packages are used on all
     platforms.
 
     The files without a `url` (the lock files without the `static_urls`
@@ -35,8 +38,13 @@ def pdm_lock_entries(
         all_platforms: {type}`list[str]` The list of all platform names.
         platforms: {type}`dict[str, struct]` A dict of platform name to
             platform info (containing `.env` with PEP 508 marker environment).
-        select: {type}`list[str]` the groups to select in addition to the
-            `default` group, see {attr}`pip.parse.pdm_lock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups of the lock file instead of its `default` group, see
+            `lock_select`.
+        pyproject: {type}`dict | None` the decoded `pyproject.toml` of the
+            project, which is used to find the packages of the selected
+            groups if the lock file does not record them.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -54,10 +62,9 @@ def pdm_lock_entries(
     # select from the same names.
     groups = metadata.get("groups", ["default"])
     selected = lock_select(
-        select,
+        dependency_groups,
         available = {"group": groups, "optional": groups},
         default = {"group": [g for g in groups if g == "default"]},
-        attr = "pdm_lock_select",
         lock_name = "pdm.lock",
         _fail = _fail,
     )
@@ -66,10 +73,15 @@ def pdm_lock_entries(
     selected = {g: None for g in selected["group"] + selected["optional"]}
 
     has_groups = "inherit_metadata" in metadata.get("strategy", [])
-    if not has_groups and sorted(selected) != sorted(groups):
-        _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pdm_lock_select = [\"*\"]', it has: {}".format(groups))
+
+    # Like rules_pycross, walk the dependency graph from the requirements of
+    # the selected groups in the pyproject.toml if the lock file does not
+    # record the groups of its packages.
+    walk = not has_groups and pyproject != None
+    if not has_groups and not walk and sorted(selected) != sorted(groups):
+        _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata', set the 'pyproject_toml' of the 'pip.parse' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: {}".format(groups))
         return None
-    if not has_groups:
+    if not has_groups and not walk:
         logger.warn(lambda: "The pdm.lock does not record the groups and the markers of its packages, all of them are used on all platforms; lock it again with 'pdm lock --strategy inherit_metadata'")
 
     envs = _platform_envs(metadata.get("targets", []), all_platforms, platforms, logger)
@@ -102,13 +114,22 @@ def pdm_lock_entries(
             )
         merged = by_key[key]
 
-        if not has_groups or [g for g in pkg.get("groups", []) if g in selected]:
+        if walk:
+            # The platforms are found below.
+            pass
+        elif not has_groups or [g for g in pkg.get("groups", []) if g in selected]:
             for p, env in envs.items():
                 if not pkg.get("marker") or evaluate(pkg["marker"], env = env):
                     merged.target_platforms[p] = None
 
         for dep in _dependencies(pkg):
             merged.dependencies[dep] = None
+
+    if walk:
+        roots = _project_roots(pyproject, selected)
+        for key, plats in _walk_platforms(by_key, roots, envs).items():
+            for p in plats:
+                by_key[key].target_platforms[p] = None
 
     entries = []
     for merged in by_key.values():
@@ -250,3 +271,101 @@ def _extra_marker(marker, extra):
     if left == False:
         return None
     return pypackaging.markers.to_string(left)
+
+def _project_roots(pyproject, groups):
+    """Get the requirements of the selected groups from the pyproject.toml.
+
+    `default` is the `[project] dependencies`, the other groups are the
+    `[project.optional-dependencies]`, the PEP 735 `[dependency-groups]` (with
+    their `include-group` items) or the `[tool.pdm.dev-dependencies]`. A
+    requirement on the project itself adds its optional dependencies.
+
+    Returns:
+        {type}`list[struct]` the `requirement` structs.
+    """
+    project = pyproject.get("project", {})
+    optional = {normalize_name(k): v for k, v in project.get("optional-dependencies", {}).items()}
+    dev = {normalize_name(k): v for k, v in pyproject.get("tool", {}).get("pdm", {}).get("dev-dependencies", {}).items()}
+    dev.update({normalize_name(k): v for k, v in pyproject.get("dependency-groups", {}).items()})
+    own_name = normalize_name(project.get("name", ""))
+
+    # Each group is added at most once, so the loop is bounded.
+    queue = [normalize_name(g) for g in groups]
+    seen = {}
+    roots = []
+    for _ in range(len(queue) + len(optional) + len(dev) + 1):
+        if not queue:
+            break
+        group = queue.pop()
+        if group in seen:
+            continue
+        seen[group] = None
+        if group == "default":
+            items = project.get("dependencies", [])
+        else:
+            items = optional.get(group, dev.get(group, []))
+        for item in items:
+            if type(item) == "dict":
+                if "include-group" in item:
+                    queue.append(normalize_name(item["include-group"]))
+                continue
+            req = requirement(item)
+            if own_name and normalize_name(req.name) == own_name:
+                queue.extend([normalize_name(e) for e in req.extras])
+                continue
+            roots.append(req)
+    return roots
+
+def _walk_platforms(by_key, roots, envs):
+    """Get the platforms of each package by walking the graph from the roots.
+
+    Args:
+        by_key: {type}`dict[tuple, struct]` the merged packages with the
+            `dependencies` edges, see `pdm_lock_entries`.
+        roots: {type}`list[struct]` the `requirement` structs of the
+            project.
+        envs: {type}`dict[str, dict]` the marker environments of the
+            platforms.
+
+    Returns:
+        {type}`dict[tuple, list[str]]` the platforms of the packages.
+    """
+    by_name = {}
+    all_extras = {}
+    for key, merged in by_key.items():
+        by_name.setdefault(key[0], []).append(key)
+        for _, dep_extras, _, _ in merged.dependencies:
+            for e in dep_extras:
+                all_extras[normalize_name(e)] = None
+    for req in roots:
+        for e in req.extras:
+            all_extras[normalize_name(e)] = None
+
+    platforms = {}
+    for p, env in envs.items():
+        queue = []
+        visited = {}
+
+        def visit(name, extras, marker):
+            if marker and not evaluate(marker, env = env):
+                return
+            for key in by_name.get(normalize_name(name), []):
+                for extra in [""] + [normalize_name(e) for e in extras]:
+                    if (key, extra) not in visited:
+                        visited[(key, extra)] = None
+                        queue.append((key, extra))
+
+        for req in roots:
+            visit(req.name, req.extras, req.marker)
+
+        # Each `(package, extra)` node is queued once.
+        for _ in range(len(by_key) * (len(all_extras) + 1) + 1):
+            if not queue:
+                break
+            key, extra = queue.pop()
+            platforms.setdefault(key, {})[p] = None
+            for dep_name, dep_extras, marker, dep_extra in by_key[key].dependencies:
+                if dep_extra == extra:
+                    visit(dep_name, dep_extras, marker)
+
+    return {key: [p for p in envs if p in plats] for key, plats in platforms.items()}

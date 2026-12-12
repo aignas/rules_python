@@ -50,12 +50,10 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
-        pylock = None,
-        pylock_select = [],
-        pdm_lock = None,
-        pdm_lock_select = [],
-        poetry_lock = None,
-        poetry_lock_select = [],
+        lock = None,
+        lock_format = "",
+        dependency_groups = None,
+        pyproject_toml = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -79,19 +77,19 @@ def parse_requirements(
             If provided, the function will use the uv.lock file as the primary
             source for package metadata and perform a consistency check against
             requirements files if both are provided.
-        pylock: {type}`str | None` an optional label/file path to the
-            pylock.toml file, which is used instead of the requirements files.
-        pylock_select: {type}`list[str]` the extras and the dependency groups
-            of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
-        pdm_lock: {type}`str | None` an optional label/file path to the
-            pdm.lock file, which is used instead of the requirements files.
-        pdm_lock_select: {type}`list[str]` the groups of the `pdm_lock` to
-            select, see {attr}`pip.parse.pdm_lock_select`.
-        poetry_lock: {type}`str | None` an optional label/file path to the
-            poetry.lock file, which is used instead of the requirements files.
-        poetry_lock_select: {type}`list[str]` the groups and the extras of
-            the `poetry_lock` to select, see
-            {attr}`pip.parse.poetry_lock_select`.
+        lock: {type}`str | None` an optional label/file path to a lock file
+            other than `uv.lock`, which is used instead of the requirements
+            files.
+        lock_format: {type}`str` the format of the `lock`, see
+            `lock_format` in `lock_model.bzl`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the groups and the extras of the `lock`, `None` for its
+            defaults.
+        pyproject_toml: {type}`str | None` an optional label/file path to
+            the pyproject.toml of the project, which is used to find the
+            packages of the selected groups of the `pdm.lock` files that do
+            not record them.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -109,24 +107,20 @@ def parse_requirements(
            `target_platforms`, `filename`, `digest`, `url`, `yanked`. The `digest`
            is a `<algo>:<digest>` string or empty if the artifact digest is unknown.
     """
-    for lock_file, lock_name, read_entries, select in [
-        (pylock, "pylock.toml", pylock_entries, pylock_select),
-        (pdm_lock, "pdm.lock", pdm_lock_entries, pdm_lock_select),
-        (poetry_lock, "poetry.lock", poetry_lock_entries, poetry_lock_select),
-    ]:
-        if lock_file:
-            return _parse_lock(
-                ctx,
-                lock_file = lock_file,
-                lock_name = lock_name,
-                read_entries = read_entries,
-                select = select,
-                platforms = platforms,
-                extra_pip_args = extra_pip_args,
-                get_index_urls = get_index_urls,
-                toml_decode = toml_decode,
-                logger = logger,
-            )
+    if lock:
+        return _parse_lock(
+            ctx,
+            lock = lock,
+            lock_format = lock_format,
+            dependency_groups = dependency_groups,
+            pyproject_toml = pyproject_toml,
+            uv_lock = uv_lock,
+            get_index_urls = get_index_urls,
+            platforms = platforms,
+            extra_pip_args = extra_pip_args,
+            toml_decode = toml_decode,
+            logger = logger,
+        )
 
     lock = toml_decode(ctx.read(uv_lock)) if uv_lock and toml_decode else None
 
@@ -161,41 +155,57 @@ def parse_requirements(
         logger = logger,
     )
 
+# The lock file readers by the `lock_format` and the names of the files.
+_LOCK_READERS = {
+    "pdm": (pdm_lock_entries, "pdm.lock"),
+    "poetry": (poetry_lock_entries, "poetry.lock"),
+    "pylock": (pylock_entries, "pylock.toml"),
+}
+
 def _parse_lock(
         ctx,
         *,
-        lock_file,
-        lock_name,
-        read_entries,
-        select,
+        lock,
+        lock_format,
+        dependency_groups,
+        pyproject_toml,
+        uv_lock,
+        get_index_urls,
         platforms,
         extra_pip_args,
-        get_index_urls,
         toml_decode,
         logger):
     """Get the requirements from a lock file other than uv.lock, see `parse_requirements`."""
+    if uv_lock or lock_format not in _LOCK_READERS:
+        logger.fail(lambda: "BUG: the {} lock file '{}' cannot be read with the uv.lock '{}'".format(lock_format, lock, uv_lock))
+        return []
     if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the {}".format(lock_name))
+        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the {}".format(lock))
         return []
 
+    read_entries, lock_name = _LOCK_READERS[lock_format]
     _fail = lambda msg: logger.fail(lambda: msg)
-    lock = read_entries(
-        toml_decode(ctx.read(lock_file)),
+    kwargs = {}
+    if lock_format == "pdm" and pyproject_toml:
+        kwargs["pyproject"] = toml_decode(ctx.read(pyproject_toml))
+    parsed = read_entries(
+        toml_decode(ctx.read(lock)),
         all_platforms = sorted(platforms.keys()),
         platforms = platforms,
-        select = select,
+        dependency_groups = dependency_groups,
         logger = logger,
         _fail = _fail,
+        **kwargs
     )
-    if lock == None:
+    if parsed == None:
         return []
 
     entries = lock_find_files(
         ctx,
-        lock.entries,
+        parsed.entries,
         get_index_urls = get_index_urls,
         lock_name = lock_name,
-        index_urls = getattr(lock, "index_urls", {}),
+        index_urls = getattr(parsed, "index_urls", {}),
         _fail = _fail,
     )
     if entries == None:
@@ -203,7 +213,7 @@ def _parse_lock(
 
     ret = lock_requirements(
         entries,
-        all_platforms = lock.platforms,
+        all_platforms = parsed.platforms,
         platforms = platforms,
         extra_pip_args = extra_pip_args,
         logger = logger,

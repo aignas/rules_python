@@ -1,2 +1,2 @@
-(pypi) The `poetry.lock` files can be used with
-{attr}`pip.parse.poetry_lock`; their files are found on the index.
+(pypi) {attr}`pip.parse.lock` reads the `poetry.lock` files; their files are found
+on the index.
