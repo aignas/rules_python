@@ -83,7 +83,7 @@ def _render_common_aliases(*, name, aliases, visibility, testonly_visibility = N
     if "whl_config_setting" in pkg_aliases:
         extra_loads += """load("@rules_python//python/private/pypi:whl_config_setting.bzl", "whl_config_setting")"""
         extra_loads += "\n"
-    if "target_platforms" in kwargs:
+    if "target_platforms" in rendered_kwargs:
         extra_loads += """load("//_config:target_platforms.bzl", "TARGET_PLATFORMS")"""
         extra_loads += "\n"
 
