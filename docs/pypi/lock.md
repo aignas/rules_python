@@ -10,7 +10,8 @@ formats. Generating `uv.lock` with {obj}`lock` and consuming it to install packa
 both `bzlmod` and `WORKSPACE`.
 
 `pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.pylock`
-under `bzlmod`, see [pylock.toml](#pylock-toml).
+and `pdm.lock` files with {attr}`pip.parse.pdm_lock` under `bzlmod`, see
+[pylock.toml](#pylock-toml) and [pdm.lock](#pdm-lock).
 :::
 
 ## requirements.txt
@@ -331,6 +332,46 @@ pip.parse(
   the Bazel downloader is not used for them. The `archive` wheels are used
   like the other wheels and the `directory` sources, the local projects, are
   ignored.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
+
+(pdm-lock)=
+## pdm.lock
+
+A `pdm.lock` file of [PDM](https://pdm-project.org) can be used instead of
+the requirements files with {attr}`pip.parse.pdm_lock`:
+
+```starlark
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.13",
+    pdm_lock = "//:pdm.lock",
+    pdm_lock_select = ["group:dev", "optional:socks"],
+)
+```
+
+* The `lock_version` 4.x lock files are supported.
+* The `default` group of the lock file is installed. Use
+  {attr}`pip.parse.pdm_lock_select` to also install the other `groups` of the
+  lock file; PDM writes the extras of the project as groups too.
+* A package is used on the platforms where one of its `groups` is selected
+  and its `marker` is true, which PDM records with the `inherit_metadata`
+  lock strategy. The lock files without it can only be used with all of
+  their groups selected and their packages are used on all platforms.
+* The platforms whose Python version does not match the `requires_python` of
+  the `targets` of the lock file (`lock_version` 4.5 and later) are ignored
+  with a warning. The `platform` and `implementation` of the targets are not
+  checked.
+* PDM records the URLs of the files only with the `static_urls` lock
+  strategy. The other files, which have only the file name and the hash, are
+  found on the index by the file name; see
+  {attr}`pip.parse.experimental_index_url`. It fails if a file is not on the
+  index with the same hash or the index is disabled with
+  {attr}`pip.parse.simpleapi_skip`.
+* The VCS packages (`git`, `hg`, `svn`, `bzr`) are downloaded and built by
+  `pip` from their URL and `revision` when the repositories are fetched, and
+  the local `path` packages, e.g. the project itself, are ignored.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::

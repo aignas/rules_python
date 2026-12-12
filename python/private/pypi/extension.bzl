@@ -925,6 +925,32 @@ find in case extra indexes are specified.
 """,
             default = True,
         ),
+        "pdm_lock": attr.label(
+            allow_single_file = True,
+            doc = """\
+A `pdm.lock` lock file to use instead of the requirements files, see
+{ref}`pdm-lock`.
+
+The `default` group of the lock file is selected, use {attr}`pdm_lock_select`
+for the other groups. The files that the lock file records without a URL
+are found on the index, see {attr}`experimental_index_url`. It cannot be used
+together with the {attr}`uv_lock`, the {attr}`pylock` or the requirements
+files.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
+        "pdm_lock_select": attr.string_list(
+            doc = """\
+The groups of the {attr}`pdm_lock` to install in addition to its `default`
+group, with the syntax of {attr}`pylock_select`. PDM writes the extras of
+the project as groups too, so `"optional:<name>"` and `"group:<name>"` both
+select the group `<name>` from the `groups` of the lock file and `"*"`,
+`"group:*"` and `"optional:*"` select all of them.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
         "pylock": attr.label(
             allow_single_file = True,
             doc = """\
@@ -934,7 +960,7 @@ e.g. exported with `uv export --format pylock.toml`, `pdm export -f pylock` or
 
 The `default-groups` of the lock file are selected, use
 {attr}`pylock_select` for the other dependency groups and the extras. It
-cannot be used together with the {attr}`uv_lock` or the requirements files.
+cannot be used together with the other lock files or the requirements files.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::""",

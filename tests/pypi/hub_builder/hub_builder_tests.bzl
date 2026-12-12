@@ -1841,6 +1841,87 @@ def _test_pylock(env):
 
 _tests.append(_test_pylock)
 
+def _test_pdm_lock(env):
+    def mock_simpleapi_download(*_, attr, **_kwargs):
+        env.expect.that_dict(attr.sources).contains_exactly({"simple": ["0.0.1"]})
+        return {
+            "simple": struct(
+                whls = {
+                    "sha256:deadbeef": struct(
+                        yanked = None,
+                        filename = "simple-0.0.1-py3-none-any.whl",
+                        digest = "sha256:deadbeef",
+                        url = "https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl",
+                    ),
+                },
+                sdists = {},
+                hashes_by_version = {},
+                index_url = "https://pypi.org/simple/simple/",
+            ),
+        }
+
+    builder = hub_builder(env, simpleapi_download_fn = mock_simpleapi_download)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "pdm.lock": """{"metadata":{"lock_version":"4.5.0","groups":["default","dev"],"strategy":["inherit_metadata"]},"package":[
+{"name":"simple","version":"0.0.1","groups":["default"],"files":[{"file":"simple-0.0.1-py3-none-any.whl","hash":"sha256:deadbeef"}]},
+{"name":"dev-only","version":"0.0.1","groups":["dev"],"files":[{"file":"dev_only-0.0.1-py3-none-any.whl","hash":"sha256:deadbaaf"}]}
+]}""",
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            pdm_lock = "pdm.lock",
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.exposed_packages().contains_exactly(["simple"])
+    pypi.whl_libraries().contains_exactly({
+        "pypi_315_simple_py3_none_any_deadbeef": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "simple-0.0.1-py3-none-any.whl",
+            "index_url": "https://pypi.org/simple/simple/",
+            "integrity": "sha256-3q2+7w==",
+            "requirement": "simple==0.0.1",
+            "urls": ["https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl"],
+        },
+    })
+
+_tests.append(_test_pdm_lock)
+
+def _test_err_several_lock_files(env):
+    logs = {}
+    for kwargs in [
+        dict(pdm_lock = "pdm.lock", pylock = "pylock.toml"),
+        dict(pdm_lock = "pdm.lock", requirements_lock = "requirements.txt"),
+    ]:
+        builder = hub_builder(
+            env,
+            log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message),
+        )
+        builder.pip_parse(
+            _mock_mctx(os_name = "osx", arch_name = "aarch64"),
+            _parse(
+                hub_name = "pypi",
+                python_version = "3.15",
+                **({"requirements_lock": None} | kwargs)
+            ),
+        )
+
+    env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
+        "Only one of the [\"uv_lock\", \"pylock\", \"pdm_lock\"] can be used, got: [\"pylock\", \"pdm_lock\"]",
+        "The 'pdm_lock' cannot be used with the requirements files",
+    ])
+
+_tests.append(_test_err_several_lock_files)
+
 def _test_err_duplicate_repos(env):
     logs = {}
     log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message)

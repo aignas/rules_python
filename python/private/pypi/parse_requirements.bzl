@@ -31,8 +31,9 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load(":argparse.bzl", "argparse")
 load(":hash.bzl", "hash")
 load(":index_sources.bzl", "index_sources")
-load(":lock_model.bzl", "lock_requirements")
+load(":lock_model.bzl", "lock_find_files", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
+load(":pdm_lock.bzl", "pdm_lock_entries")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 load(":pylock.bzl", "pylock_entries")
@@ -50,6 +51,8 @@ def parse_requirements(
         uv_lock = None,
         pylock = None,
         pylock_select = [],
+        pdm_lock = None,
+        pdm_lock_select = [],
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -77,6 +80,10 @@ def parse_requirements(
             pylock.toml file, which is used instead of the requirements files.
         pylock_select: {type}`list[str]` the extras and the dependency groups
             of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
+        pdm_lock: {type}`str | None` an optional label/file path to the
+            pdm.lock file, which is used instead of the requirements files.
+        pdm_lock_select: {type}`list[str]` the groups of the `pdm_lock` to
+            select, see {attr}`pip.parse.pdm_lock_select`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -94,17 +101,23 @@ def parse_requirements(
            `target_platforms`, `filename`, `digest`, `url`, `yanked`. The `digest`
            is a `<algo>:<digest>` string or empty if the artifact digest is unknown.
     """
-    if pylock:
-        return _parse_pylock(
-            ctx,
-            pylock = pylock,
-            pylock_select = pylock_select,
-            uv_lock = uv_lock,
-            platforms = platforms,
-            extra_pip_args = extra_pip_args,
-            toml_decode = toml_decode,
-            logger = logger,
-        )
+    for lock_file, lock_name, read_entries, select in [
+        (pylock, "pylock.toml", pylock_entries, pylock_select),
+        (pdm_lock, "pdm.lock", pdm_lock_entries, pdm_lock_select),
+    ]:
+        if lock_file:
+            return _parse_lock(
+                ctx,
+                lock_file = lock_file,
+                lock_name = lock_name,
+                read_entries = read_entries,
+                select = select,
+                platforms = platforms,
+                extra_pip_args = extra_pip_args,
+                get_index_urls = get_index_urls,
+                toml_decode = toml_decode,
+                logger = logger,
+            )
 
     lock = toml_decode(ctx.read(uv_lock)) if uv_lock and toml_decode else None
 
@@ -139,43 +152,53 @@ def parse_requirements(
         logger = logger,
     )
 
-def _parse_pylock(
+def _parse_lock(
         ctx,
         *,
-        pylock,
-        pylock_select,
-        uv_lock,
+        lock_file,
+        lock_name,
+        read_entries,
+        select,
         platforms,
         extra_pip_args,
+        get_index_urls,
         toml_decode,
         logger):
-    """Get the requirements from a pylock.toml file, see `parse_requirements`."""
-    if uv_lock:
-        logger.fail(lambda: "Only one of the 'pylock' and 'uv_lock' can be used")
-        return []
+    """Get the requirements from a lock file other than uv.lock, see `parse_requirements`."""
     if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the 'pylock'")
+        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the {}".format(lock_name))
         return []
 
-    lock = pylock_entries(
-        toml_decode(ctx.read(pylock)),
+    _fail = lambda msg: logger.fail(lambda: msg)
+    lock = read_entries(
+        toml_decode(ctx.read(lock_file)),
         all_platforms = sorted(platforms.keys()),
         platforms = platforms,
-        select = pylock_select,
+        select = select,
         logger = logger,
-        _fail = lambda msg: logger.fail(lambda: msg),
+        _fail = _fail,
     )
     if lock == None:
         return []
 
-    ret = lock_requirements(
+    entries = lock_find_files(
+        ctx,
         lock.entries,
+        get_index_urls = get_index_urls,
+        lock_name = lock_name,
+        _fail = _fail,
+    )
+    if entries == None:
+        return []
+
+    ret = lock_requirements(
+        entries,
         all_platforms = lock.platforms,
         platforms = platforms,
         extra_pip_args = extra_pip_args,
         logger = logger,
     )
-    logger.debug(lambda: "Parsed {} packages from pylock.toml".format(len(ret)))
+    logger.debug(lambda: "Parsed {} packages from {}".format(len(ret), lock_name))
     return ret
 
 def _get_all_platforms(requirements_by_platform):

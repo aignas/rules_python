@@ -264,6 +264,7 @@ bzl_library(
         ":index_sources",
         ":lock_model",
         ":parse_requirements_txt",
+        ":pdm_lock",
         ":pep508_evaluate",
         ":pep508_requirement",
         ":pylock",
@@ -291,6 +292,18 @@ bzl_library(
         ":parse_whl_name",
         ":version_eq",
         "//python/private:repo_utils",
+    ],
+)
+
+bzl_library(
+    name = "pdm_lock",
+    srcs = ["pdm_lock.bzl"],
+    deps = [
+        ":lock_model",
+        ":pep508_evaluate",
+        ":pep508_requirement",
+        "//python/private:normalize_name",
+        "@pypackaging.bzl//:pypackaging",
     ],
 )
 

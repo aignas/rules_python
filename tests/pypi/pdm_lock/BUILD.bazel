@@ -1,0 +1,3 @@
+load(":pdm_lock_tests.bzl", "pdm_lock_test_suite")
+
+pdm_lock_test_suite(name = "pdm_lock_tests")
