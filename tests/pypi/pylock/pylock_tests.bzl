@@ -80,7 +80,8 @@ def _test_default_groups(env):
     )
     env.expect.that_collection(failures).contains_exactly([])
 
-    # Only the `default-groups` are selected and no extras
+    # Only the `default-groups` are selected and no extras without the
+    # `pip.configure` dependency groups
     env.expect.that_collection([(e.name, e.target_platforms) for e in lock.entries]).contains_exactly([
         ("requests", ["linux_x86_64", "osx_aarch64"]),
         ("pysocks", []),
@@ -89,17 +90,20 @@ def _test_default_groups(env):
         ("attrs", ["linux_x86_64", "osx_aarch64"]),
     ])
 
+    # The configured dependency groups replace the `default-groups`
     for select, want in {
         ("*",): ["requests", "pysocks", "pytest", "uvloop", "attrs"],
         ("group:*",): ["requests", "pytest", "uvloop", "attrs"],
-        ("optional:*",): ["requests", "pysocks", "attrs"],
-        ("optional:Socks", "group:docs"): ["requests", "pysocks", "pytest", "attrs"],
+        ("optional:*",): ["requests", "pysocks"],
+        ("optional:Socks", "group:docs"): ["requests", "pysocks", "pytest"],
+        ("default", "optional:socks"): ["requests", "pysocks", "attrs"],
+        ("dev", "socks", "transitive"): ["requests", "pysocks", "uvloop"],
     }.items():
         lock = pylock_entries(
             toml.decode(_PYLOCK),
             all_platforms = sorted(_PLATFORMS),
             platforms = _PLATFORMS,
-            select = list(select),
+            dependency_groups = list(select),
             logger = _logger(failures),
             _fail = failures.append,
         )
@@ -110,18 +114,19 @@ def _test_default_groups(env):
         ]).contains_exactly(want)
     env.expect.that_collection(failures).contains_exactly([])
 
+    _has = "it has: [\"group:default\", \"group:dev\", \"group:docs\", \"optional:socks\"]"
     for select, want in {
-        "dev": "Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: 'dev'",
-        "extra:socks": "Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: 'extra:socks'",
-        "group:nope": "The pylock.toml does not have 'group:nope' from 'pylock_select', it has: [\"group:default\", \"group:dev\", \"group:docs\"]",
-        "optional:dev": "The pylock.toml does not have 'optional:dev' from 'pylock_select', it has: [\"optional:socks\"]",
+        "extra:socks": "Expected 'default', 'group:<name>', 'optional:<name>', 'group:*', 'optional:*', '*' or '<name>' in the 'pip.configure' 'dependency_groups', got: 'extra:socks'",
+        "group:nope": "The pylock.toml does not have 'group:nope' from the 'pip.configure' 'dependency_groups', " + _has,
+        "nope": "The pylock.toml does not have 'nope' from the 'pip.configure' 'dependency_groups', " + _has,
+        "optional:dev": "The pylock.toml does not have 'optional:dev' from the 'pip.configure' 'dependency_groups', " + _has,
     }.items():
         failures = []
         pylock_entries(
             toml.decode(_PYLOCK),
             all_platforms = sorted(_PLATFORMS),
             platforms = _PLATFORMS,
-            select = [select],
+            dependency_groups = [select],
             logger = _logger(failures),
             _fail = failures.append,
         )
@@ -135,7 +140,7 @@ def _test_simple(env):
         toml.decode(_PYLOCK),
         all_platforms = sorted(_PLATFORMS),
         platforms = _PLATFORMS,
-        select = ["optional:socks", "group:dev"],
+        dependency_groups = ["default", "optional:socks", "group:dev"],
         logger = _logger(failures),
         _fail = failures.append,
     )

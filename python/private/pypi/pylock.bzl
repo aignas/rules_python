@@ -3,7 +3,7 @@
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry")
+load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select")
 load(":pep508_evaluate.bzl", "evaluate")
 
 def pylock_entries(
@@ -11,13 +11,13 @@ def pylock_entries(
         *,
         all_platforms,
         platforms,
-        select = [],
+        dependency_groups = None,
         logger,
         _fail = fail):
     """Translate the pylock.toml contents into the lock model.
 
-    The `default-groups` of the lock file are selected, see `select` for the
-    other groups and the extras. A package is used on the platforms where its
+    The `default-groups` of the lock file are selected unless the
+    `dependency_groups` are configured. A package is used on the platforms where its
     `marker` is true; the dependency graph is not used, as the standard
     requires.
 
@@ -26,10 +26,11 @@ def pylock_entries(
         all_platforms: {type}`list[str]` The list of all platform names.
         platforms: {type}`dict[str, struct]` A dict of platform name to platform info
             (containing `.env` with PEP 508 marker environment).
-        select: {type}`list[str]` the extras (`optional:<name>`) and the
-            dependency groups (`group:<name>`) of the lock file to select in
-            addition to its `default-groups`, see
-            {attr}`pip.parse.pylock_select`.
+        dependency_groups: {type}`list[str] | None` the
+            {attr}`pip.configure.dependency_groups` of the hub, which select
+            the extras (`optional:<name>`) and the dependency groups
+            (`group:<name>`) of the lock file instead of its
+            `default-groups`, see `lock_select`.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -44,7 +45,7 @@ def pylock_entries(
     if lock_version != "1.0":
         logger.warn(lambda: "The pylock.toml 'lock-version' {} is newer than the supported 1.0".format(lock_version))
 
-    selection = _selection(pylock, select, _fail = _fail)
+    selection = _selection(pylock, dependency_groups, _fail = _fail)
     if selection == None:
         return None
 
@@ -102,54 +103,21 @@ def pylock_entries(
         platforms = sorted(envs),
     )
 
-def _selection(pylock, select, *, _fail):
-    """Get the extras and the dependency groups to install.
-
-    Args:
-        pylock: {type}`dict` The decoded pylock.toml contents.
-        select: {type}`list[str]` see {attr}`pip.parse.pylock_select`.
-        _fail: {type}`callable` the function to call on errors.
-
-    Returns:
-        {type}`struct | None` with the `extras` and the `dependency_groups`
-        lists of names, or `None` on errors.
-    """
-    available = {
-        "group": pylock.get("dependency-groups", []),
-        "optional": pylock.get("extras", []),
-    }
-    selected = {
+def _selection(pylock, dependency_groups, *, _fail):
+    """Get the extras and the dependency groups to install, see `lock_select`."""
+    selected = lock_select(
+        dependency_groups,
+        available = {
+            "group": pylock.get("dependency-groups", []),
+            "optional": pylock.get("extras", []),
+        },
         # The groups that the installers select by default.
-        "group": list(pylock.get("default-groups", [])),
-        "optional": [],
-    }
-    for spec in select:
-        if spec == "*":
-            kinds = ["group", "optional"]
-            name = "*"
-        else:
-            kind, _, name = spec.partition(":")
-            kinds = [kind]
-        if not name or [k for k in kinds if k not in available]:
-            _fail("Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: '{}'".format(spec))
-            return None
-
-        for kind in kinds:
-            names = {normalize_name(n): n for n in available[kind]}
-            if name == "*":
-                wanted = names.values()
-            elif normalize_name(name) in names:
-                wanted = [names[normalize_name(name)]]
-            else:
-                _fail("The pylock.toml does not have '{}' from 'pylock_select', it has: {}".format(
-                    spec,
-                    sorted(["{}:{}".format(kind, n) for n in available[kind]]),
-                ))
-                return None
-
-            for n in wanted:
-                if n not in selected[kind]:
-                    selected[kind].append(n)
+        default = {"group": pylock.get("default-groups", [])},
+        lock_name = "pylock.toml",
+        _fail = _fail,
+    )
+    if selected == None:
+        return None
 
     return struct(
         extras = selected["optional"],
