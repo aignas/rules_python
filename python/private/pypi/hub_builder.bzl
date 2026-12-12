@@ -8,6 +8,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
+load(":cycles.bzl", "automatic_requirement_cycles")
 load(":hash.bzl", "hash")
 load(":labels.bzl", "group_member", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
@@ -36,6 +37,7 @@ def hub_builder(
         whl_overrides,
         package_settings = {},
         build_mode = _auto_build_mode,
+        cycle_graphs = [],
         minor_mapping,
         available_interpreters,
         simpleapi_download_fn,
@@ -52,6 +54,9 @@ def hub_builder(
             `whl_library` args for each package.
         build_mode: {type}`callable` - returns the build mode of a normalized
             package name, see {attr}`pip.override.build_mode`.
+        cycle_graphs: {type}`list[dict[str, list[str]]]` - the dependency
+            graphs to group the dependency cycles automatically, see
+            {attr}`pip.parse.experimental_automatic_requirement_cycles`.
         minor_mapping: {type}`dict[str, str]` the mapping between minor and full versions.
         available_interpreters: {type}`dict[str, Label]` The dictionary of available
             interpreters that have been registered using the `python` bzlmod extension.
@@ -114,6 +119,7 @@ def hub_builder(
         _whl_overrides = whl_overrides,
         _package_settings = package_settings,
         _build_mode = build_mode,
+        _cycle_graphs = cycle_graphs,
         _logger = logger,
         _minor_mapping = minor_mapping,
         _available_interpreters = available_interpreters,
@@ -148,7 +154,12 @@ def _build(self):
         whl_map = whl_map,
         # Maps a wheel to a list of groups
         # dict[str group_name, list[str]]
-        group_map = self._group_map,
+        group_map = {
+            # The automatic groups may have the packages that the hub does
+            # not have, e.g. the ones for the other Python versions.
+            name: [m for m in members if m.partition("[")[0] in whl_map]
+            for name, members in self._group_map.items()
+        },
         # The per-package aliases for the hub to create.
         # dict[str package, list[str]]
         extra_aliases = {
@@ -239,7 +250,13 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
         config = self._config,
         target_platforms = pip_attr.target_platforms or ["{os}_{arch}"],
     )
-    _add_group_map(self, pip_attr.experimental_requirement_cycles)
+    requirement_cycles = pip_attr.experimental_requirement_cycles
+    if self._cycle_graphs:
+        requirement_cycles = automatic_requirement_cycles(
+            self._cycle_graphs,
+            requirement_cycles,
+        )
+    _add_group_map(self, requirement_cycles)
     _add_extra_aliases(self, pip_attr.extra_hub_aliases)
     _create_whl_repos(
         self,

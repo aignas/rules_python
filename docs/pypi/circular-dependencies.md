@@ -112,3 +112,37 @@ Alternatively, one could use `rules_python`'s patching features to remove one
 leg of the dependency manually, for instance, by making
 `apache-airflow-providers-postgres` not explicitly depend on `apache-airflow` or
 perhaps `apache-airflow-providers-common-sql`.
+
+(automatic-requirement-cycles)=
+## Grouping the cycles automatically
+
+With a {attr}`pip.parse.uv_lock` or a {attr}`pip.parse.pylock` that records the
+dependencies, set {attr}`pip.parse.experimental_automatic_requirement_cycles`
+to find the cycles in the dependency graph of the lock file and group them
+automatically:
+
+```starlark
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.13",
+    uv_lock = "//:uv.lock",
+    experimental_automatic_requirement_cycles = True,
+)
+```
+
+The groups are named `auto_<first member>`, e.g. `auto_sphinx`. A package and
+its extras are always in one group, so the cycles that share a package become
+one group and the extras that a cycle goes through, e.g. `foo[bar]`, are its
+members. The groups in {attr}`pip.parse.experimental_requirement_cycles` take
+in the cycles that have their packages.
+
+The graph of all of the lock files of a hub is used, so the groups are the
+same for all of the Python versions, and the markers of the dependencies are
+not used, so a cycle is grouped on all of the platforms.
+
+A `pylock.toml` needs to record the dependencies of the packages, which not
+all tools do, and it does not record the extras of the dependencies, so the
+cycles in it are found between the packages without their extras.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::
