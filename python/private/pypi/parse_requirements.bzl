@@ -35,6 +35,7 @@ load(":lock_model.bzl", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
+load(":pylock.bzl", "pylock_entries")
 load(":select_whl.bzl", "select_whl")
 load(":uv_lock.bzl", "uv_lock_entries")
 
@@ -47,6 +48,8 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
+        pylock = None,
+        pylock_select = [],
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -70,6 +73,10 @@ def parse_requirements(
             If provided, the function will use the uv.lock file as the primary
             source for package metadata and perform a consistency check against
             requirements files if both are provided.
+        pylock: {type}`str | None` an optional label/file path to the
+            pylock.toml file, which is used instead of the requirements files.
+        pylock_select: {type}`list[str]` the extras and the dependency groups
+            of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -87,6 +94,18 @@ def parse_requirements(
            `target_platforms`, `filename`, `digest`, `url`, `yanked`. The `digest`
            is a `<algo>:<digest>` string or empty if the artifact digest is unknown.
     """
+    if pylock:
+        return _parse_pylock(
+            ctx,
+            pylock = pylock,
+            pylock_select = pylock_select,
+            uv_lock = uv_lock,
+            platforms = platforms,
+            extra_pip_args = extra_pip_args,
+            toml_decode = toml_decode,
+            logger = logger,
+        )
+
     lock = toml_decode(ctx.read(uv_lock)) if uv_lock and toml_decode else None
 
     # NOTE: an empty uv.lock falls back to the requirements files.
@@ -119,6 +138,45 @@ def parse_requirements(
         extract_url_srcs = extract_url_srcs,
         logger = logger,
     )
+
+def _parse_pylock(
+        ctx,
+        *,
+        pylock,
+        pylock_select,
+        uv_lock,
+        platforms,
+        extra_pip_args,
+        toml_decode,
+        logger):
+    """Get the requirements from a pylock.toml file, see `parse_requirements`."""
+    if uv_lock:
+        logger.fail(lambda: "Only one of the 'pylock' and 'uv_lock' can be used")
+        return []
+    if not toml_decode:
+        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the 'pylock'")
+        return []
+
+    lock = pylock_entries(
+        toml_decode(ctx.read(pylock)),
+        all_platforms = sorted(platforms.keys()),
+        platforms = platforms,
+        select = pylock_select,
+        logger = logger,
+        _fail = lambda msg: logger.fail(lambda: msg),
+    )
+    if lock == None:
+        return []
+
+    ret = lock_requirements(
+        lock.entries,
+        all_platforms = lock.platforms,
+        platforms = platforms,
+        extra_pip_args = extra_pip_args,
+        logger = logger,
+    )
+    logger.debug(lambda: "Parsed {} packages from pylock.toml".format(len(ret)))
+    return ret
 
 def _get_all_platforms(requirements_by_platform):
     """Get the set of all platform names from requirements_by_platform."""

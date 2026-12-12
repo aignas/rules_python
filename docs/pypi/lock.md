@@ -4,12 +4,13 @@
 # Lock
 
 :::{note}
-`rules_python` supports `requirements.txt` and `uv.lock` formats. Generating
-`uv.lock` with {obj}`lock` and consuming it to install packages via
+`rules_python` supports `requirements.txt`, `uv.lock` and `pylock.toml`
+formats. Generating `uv.lock` with {obj}`lock` and consuming it to install packages via
 {attr}`pip.parse.uv_lock` or {attr}`pip_parse.uv_lock` is supported under
 both `bzlmod` and `WORKSPACE`.
 
-#{gh-issue}`2787` tracks `pylock.toml` support.
+`pylock.toml` (PEP 751) files can be consumed with {attr}`pip.parse.pylock`
+under `bzlmod`, see [pylock.toml](#pylock-toml).
 :::
 
 ## requirements.txt
@@ -298,3 +299,34 @@ the host platform from the ones locked in `uv.lock`. See the
 the same way as described in the `uv pip compile` section above.
 
 For more documentation see {obj}`lock`.
+
+(pylock-toml)=
+## pylock.toml
+
+A `pylock.toml` (PEP 751) file, e.g. exported with
+`uv export --format pylock.toml`, `pdm export -f pylock` or `pip lock`, can be
+used instead of the requirements files with {attr}`pip.parse.pylock`:
+
+```starlark
+pip.parse(
+    hub_name = "pypi",
+    python_version = "3.13",
+    pylock = "//:pylock.toml",
+    pylock_select = ["optional:socks", "group:dev"],
+)
+```
+
+* The `default-groups` of the lock file are installed, as the standard asks
+  the installers to do. Use {attr}`pip.parse.pylock_select` to also install
+  the other `dependency-groups` and the `extras` that the lock file lists.
+* A package is used on the platforms where its `marker` is true and it fails
+  if its `requires-python` does not match such a platform. The recorded
+  dependencies of the packages are not used to select them.
+* Each platform needs to match the top-level `requires-python`; the platforms
+  that do not match the top-level `environments` are ignored with a warning.
+* The files without a `url` are ignored with a warning.
+* The packages from the `vcs`, `archive` and `directory` sources are not
+  supported yet ({gh-issue}`2787`).
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::

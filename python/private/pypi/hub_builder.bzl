@@ -619,6 +619,9 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
+    if pip_attr.pylock and _has_requirements_files(pip_attr):
+        logger.fail(lambda: "The 'pylock' cannot be used with the requirements files")
+        return
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -627,13 +630,17 @@ def _create_whl_repos(
             requirements_lock = pip_attr.requirements_lock,
             requirements_osx = pip_attr.requirements_darwin,
             requirements_windows = pip_attr.requirements_windows,
-            uv_lock = pip_attr.uv_lock,
+            # Either of the lock files can be used without the requirements
+            # files.
+            uv_lock = pip_attr.uv_lock or pip_attr.pylock,
             extra_pip_args = pip_attr.extra_pip_args,
             platforms = sorted(platforms),  # here we only need keys
             python_version = full_python_version,
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        pylock = pip_attr.pylock,
+        pylock_select = pip_attr.pylock_select,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -691,6 +698,15 @@ def _create_whl_repos(
                 whl = whl,
                 repo = repo,
             )
+
+def _has_requirements_files(pip_attr):
+    return bool(
+        pip_attr.requirements_lock or
+        pip_attr.requirements_by_platform or
+        pip_attr.requirements_linux or
+        pip_attr.requirements_darwin or
+        pip_attr.requirements_windows,
+    )
 
 def _common_args(self, module_ctx, *, pip_attr):
     # Construct args separately so that the lock file can be smaller and does not include unused
