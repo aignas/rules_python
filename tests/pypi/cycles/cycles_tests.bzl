@@ -1,7 +1,7 @@
 """Tests for finding the dependency cycles in a `uv.lock` file."""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:cycles.bzl", "add_graph", "requirement_cycles", "strongly_connected_components", "uv_lock_graph")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:cycles.bzl", "add_graph", "member_closures", "requirement_cycles", "strongly_connected_components", "uv_lock_graph")  # buildifier: disable=bzl-visibility
 
 _tests = []
 
@@ -174,6 +174,121 @@ def _test_cycle_spanning_user_groups(env):
     ])
 
 _tests.append(_test_cycle_spanning_user_groups)
+
+def _closures(edges, packages, deps_without_extras = True, **kwargs):
+    return member_closures(
+        _graph(edges),
+        {p: None for p in packages},
+        deps_without_extras = deps_without_extras,
+        **kwargs
+    )
+
+def _test_closures_of_a_chain_on_some_platforms(env):
+    # The cycle is a chain `a -> b -> c` on the platforms other than Linux.
+    got = _closures(
+        ["a -> b", "b -> c", "c -> a; sys_platform == 'linux'", "c -> leaf"],
+        ["a", "b", "c"],
+    )
+    env.expect.that_dict(got).contains_exactly({
+        "a": ["b", "c"],
+        "b": ["a; sys_platform == 'linux'", "c"],
+        "c": ["a; sys_platform == 'linux'", "b; sys_platform == 'linux'"],
+    })
+
+_tests.append(_test_closures_of_a_chain_on_some_platforms)
+
+def _test_closures_and_or_the_markers_of_the_paths(env):
+    got = _closures(
+        [
+            "a -> b; os_name == 'nt'",
+            "a -> c; sys_platform == 'linux'",
+            "b -> d",
+            "c -> d; python_version == '3.12'",
+            "d -> a",
+        ],
+        ["a", "b", "c", "d"],
+    )
+    env.expect.that_dict(got).contains_exactly({
+        "a": [
+            "b; os_name == 'nt'",
+            "c; sys_platform == 'linux'",
+            "d; ((python_version == '3.12') and (sys_platform == 'linux')) or (os_name == 'nt')",
+        ],
+        "b": [
+            "a",
+            "c; sys_platform == 'linux'",
+            "d",
+        ],
+        "c": [
+            "a; python_version == '3.12'",
+            "b; (os_name == 'nt') and (python_version == '3.12')",
+            "d; python_version == '3.12'",
+        ],
+        "d": [
+            "a",
+            "b; os_name == 'nt'",
+            "c; sys_platform == 'linux'",
+        ],
+    })
+
+_tests.append(_test_closures_and_or_the_markers_of_the_paths)
+
+def _test_closures_through_extras(env):
+    # The targets of `a[x]` have the dependencies of `a`, so only the nodes
+    # of the other packages are members.
+    got = _closures(
+        ["a[x] -> a", "a[x] -> b", "b -> a[x]", "a -> c", "c -> a[x]; os_name == 'nt'"],
+        ["a", "b", "c"],
+    )
+    env.expect.that_dict(got).contains_exactly({
+        "a": ["a[x]; os_name == 'nt'", "b; os_name == 'nt'", "c"],
+        "a[x]": ["b", "c"],
+        "b": ["a[x]", "c"],
+        "c": ["a[x]; os_name == 'nt'", "b; os_name == 'nt'"],
+    })
+
+_tests.append(_test_closures_through_extras)
+
+def _test_closures_with_all_extras(env):
+    # Without `deps_without_extras` a dependency on `a` uses all of its
+    # extras.
+    got = _closures(
+        ["a[x] -> b", "b -> a"],
+        ["a", "b"],
+        deps_without_extras = False,
+    )
+    env.expect.that_dict(got).contains_exactly({
+        "a": [],
+        # The targets of `a[x]` already have `a`, which is harmless.
+        "a[x]": ["a", "b"],
+        "b": ["a", "a[x]"],
+    })
+
+_tests.append(_test_closures_with_all_extras)
+
+def _test_closures_with_too_many_paths(env):
+    # With more paths than `max_terms` the members have the markers of the
+    # edges to them, which match on more platforms than needed.
+    edges = [
+        "a -> b; os_name == 'nt'",
+        "a -> c; os_name == 'posix'",
+        "b -> d; sys_platform == 'linux'",
+        "c -> d; sys_platform == 'win32'",
+        "d -> a",
+    ]
+    packages = ["a", "b", "c", "d"]
+    env.expect.that_collection(_closures(edges, packages)["a"]).contains_exactly([
+        "b; os_name == 'nt'",
+        "c; os_name == 'posix'",
+        "d; ((os_name == 'nt') and (sys_platform == 'linux')) or ((os_name == 'posix') and (sys_platform == 'win32'))",
+    ])
+    env.expect.that_collection(_closures(edges, packages, max_terms = 1)["a"]).contains_exactly([
+        "b; os_name == 'nt'",
+        "c; os_name == 'posix'",
+        "d; (sys_platform == 'linux') or (sys_platform == 'win32')",
+    ])
+
+_tests.append(_test_closures_with_too_many_paths)
 
 def cycles_test_suite(name):
     """Create the test suite.

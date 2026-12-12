@@ -348,6 +348,140 @@ def _members(graph, packages, extras):
         ret.append("{}; {}".format(node, marker) if marker else node)
     return ret
 
+def _add_term(terms, key, term):
+    """Add a conjunction of markers to the disjunction of the key.
+
+    The conjunctions that have all of the markers of another one are dropped,
+    because they match on a subset of its platforms.
+
+    Returns:
+        {type}`bool` whether the disjunction changed.
+    """
+    existing = terms.setdefault(key, [])
+    for other in existing:
+        if all([m in term for m in other]):
+            return False
+    terms[key] = [
+        other
+        for other in existing
+        if not all([m in other for m in term])
+    ] + [term]
+    return True
+
+def _with(term, marker):
+    """Return the conjunction of markers with one more marker."""
+    if not marker or marker in term:
+        return term
+    return tuple(sorted(term + (marker,)))
+
+def _render_terms(terms):
+    """Return the marker of a disjunction of conjunctions of markers."""
+    rendered = []
+    for term in terms:
+        marker = ""
+        for m in term:
+            marker = _and(marker, m)
+        rendered.append(marker)
+    return _or(rendered)
+
+def _closure(node, nodes, edges, max_terms):
+    """Return the members that a node of a group reaches, see `member_closures`."""
+
+    # The conjunctions of the markers of the paths from the node, a node is
+    # reached on the platforms where any of them matches.
+    reach = {node: [()]}
+
+    # A walk with a loop has all of the markers of the path without it, so
+    # the paths with at most one edge per node are enough and every round
+    # adds the paths that are one edge longer.
+    converged = False
+    overflow = False
+    for _ in range(len(nodes) + 1):
+        changed = False
+        for src, dst, marker in edges:
+            for term in reach.get(src, []):
+                if _add_term(reach, dst, _with(term, marker)):
+                    changed = True
+            if len(reach.get(dst, [])) > max_terms:
+                overflow = True
+                break
+        if overflow:
+            break
+        if not changed:
+            converged = True
+            break
+
+    if not converged:
+        # Too many paths with different markers: reach the nodes on all of
+        # the platforms, so that the members only have the markers of the
+        # last edges, which match on all of the platforms where the member is
+        # reached and maybe more.
+        reach = {node: [()]}
+        for _ in range(len(nodes) + 1):
+            changed = False
+            for src, dst, _marker in edges:
+                if src in reach and _add_term(reach, dst, ()):
+                    changed = True
+            if not changed:
+                break
+
+    members = {}
+    for src, dst, marker in edges:
+        if dst == node or _package(src) == _package(dst):
+            # The targets of the package in the whl repositories have the
+            # dependencies between its own nodes.
+            continue
+        for term in reach.get(src, []):
+            _add_term(members, dst, _with(term, marker))
+
+    ret = []
+    for member, terms in sorted(members.items()):
+        marker = _render_terms(terms)
+        ret.append("{}; {}".format(member, marker) if marker else member)
+    return ret
+
+def member_closures(graph, packages, *, deps_without_extras, max_terms = 16):
+    """Return the members of a group that each of its nodes needs.
+
+    A node needs the members that it reaches through the nodes of the
+    packages of the group on the platforms where all of the markers of a path
+    match. The members are the nodes that a node of another package of the
+    group depends on, like in {obj}`requirement_cycles`. The targets of the
+    group packages in the whl repositories do not depend on the group
+    packages, so the targets of a node that depend on its members bring what
+    an installer installs and they do not form a cycle with any branch of the
+    `select` expressions.
+
+    Args:
+        graph: the graph, see {obj}`uv_lock_graph`.
+        packages: {type}`dict[str, None]` the packages of the group.
+        deps_without_extras: {type}`bool` see {obj}`requirement_cycles`.
+        max_terms: {type}`int` the maximum number of the conjunctions of the
+            markers of the paths to a node. If there are more, the members
+            have the markers of the edges to them, which can match on more
+            platforms than needed.
+
+    Returns:
+        {type}`dict[str, list[str]]` the nodes of the group packages, e.g.
+        `foo` or `foo[bar]`, to their sorted members with the markers, e.g.
+        `baz; sys_platform == 'linux'`.
+    """
+    extras = _extras(graph, deps_without_extras)
+    nodes = sorted([n for n in graph if _package(n) in packages])
+    edges = []
+    for src in nodes:
+        for dep, markers in sorted(graph[src].items()):
+            for dst in _targets(extras, dep):
+                if dst == src or _package(dst) not in packages:
+                    continue
+                for marker in sorted(markers):
+                    edges.append((src, dst, marker))
+
+    return {
+        node: _closure(node, nodes, edges, max_terms)
+        for node in nodes
+    }
+
 def requirement_cycles(graph, groups, *, deps_without_extras):
     """Add the groups of the dependency cycles of the graph to the groups.
 
