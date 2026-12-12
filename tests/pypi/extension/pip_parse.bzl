@@ -47,7 +47,6 @@ def pip_parse(
         pylock = None,
         pylock_select = [],
         local_wheels = [],
-        unavailable_package_mode = "error",
         whl_modifications = {},
         **kwargs):
     """A simple helper for testing to simulate the PyPI extension parse tag class"""
@@ -84,7 +83,6 @@ def pip_parse(
         pylock = pylock,
         pylock_select = pylock_select,
         local_wheels = local_wheels,
-        unavailable_package_mode = unavailable_package_mode,
         whl_modifications = whl_modifications,
         parallel_download = False,
         experimental_index_url_overrides = {},
