@@ -1,0 +1,5 @@
+load(":metadata_graph_tests.bzl", "metadata_graph_test_suite")
+
+metadata_graph_test_suite(
+    name = "metadata_graph_tests",
+)
