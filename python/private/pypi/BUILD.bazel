@@ -548,6 +548,7 @@ bzl_library(
         ":deps",
         ":patch_and_extract_whl",
         ":pypi_repo_utils",
+        ":sdist_requirement",
         ":urllib",
         ":whl_archive",
         "//python/private:auth",
@@ -658,6 +659,15 @@ bzl_library(
     deps = [
         "@package_metadata//purl:srcs",
         "@package_metadata//rules:srcs",
+    ],
+)
+
+bzl_library(
+    name = "sdist_requirement",
+    srcs = ["sdist_requirement.bzl"],
+    deps = [
+        ":pep508_requirement",
+        "@pypackaging.bzl//:pypackaging",
     ],
 )
 
