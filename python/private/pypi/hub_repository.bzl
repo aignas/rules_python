@@ -42,9 +42,6 @@ def _impl(rctx):
         extra_hub_aliases = rctx.attr.extra_hub_aliases,
         requirement_cycles = rctx.attr.groups,
         platform_config_settings = rctx.attr.platform_config_settings,
-        # The falsy values are not rendered, so the default mode does not
-        # change the generated files.
-        unavailable_package_mode = "" if rctx.attr.unavailable_package_mode == "error" else rctx.attr.unavailable_package_mode,
     )
     for name, by_version in rctx.attr.sdists.items():
         path = "{}/BUILD.bazel".format(name)
@@ -126,11 +123,6 @@ the platforms.
         ),
         "sdists": attr.string_dict(
             doc = "The JSON encoded labels of the sdist of each package for each Python version.",
-        ),
-        "unavailable_package_mode": attr.string(
-            default = "error",
-            values = ["error", "incompatible"],
-            doc = "What to do when a package is not available for the current configuration.",
         ),
         "whl_map": attr.string_dict(
             mandatory = True,
