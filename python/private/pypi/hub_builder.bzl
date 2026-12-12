@@ -651,6 +651,7 @@ def _create_whl_repos(
         uv_lock = lock.file if lock.format == "uv" else None,
         lock = lock.file if lock.format not in ["", "uv"] else None,
         lock_format = lock.format,
+        pyproject_toml = pip_attr.pyproject_toml,
         dependency_groups = self._dependency_groups,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,

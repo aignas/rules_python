@@ -395,8 +395,12 @@ pip.configure(
   same group.
 * A package is used on the platforms where one of its `groups` is selected
   and its `marker` is true, which PDM records with the `inherit_metadata`
-  lock strategy. The lock files without it can only be used with all of
-  their groups selected and their packages are used on all platforms.
+  lock strategy. For the lock files without it (e.g. `lock_version` 4.3),
+  the packages of the selected groups are found by walking the dependencies
+  of the lock file from the requirements of those groups in the
+  {attr}`pip.parse.pyproject_toml`, like `rules_pycross` does. Without a
+  `pyproject.toml`, such a lock file can only be used with all of its groups
+  selected and its packages are used on all platforms.
 * The platforms whose Python version does not match the `requires_python` of
   the `targets` of the lock file (`lock_version` 4.5 and later) are ignored
   with a warning. The `platform` and `implementation` of the targets are not

@@ -52,6 +52,7 @@ def parse_requirements(
         lock = None,
         lock_format = "",
         dependency_groups = None,
+        pyproject_toml = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -84,6 +85,10 @@ def parse_requirements(
             {attr}`pip.configure.dependency_groups` of the hub, which select
             the groups and the extras of the `lock`, `None` for its
             defaults.
+        pyproject_toml: {type}`str | None` an optional label/file path to
+            the pyproject.toml of the project, which is used to find the
+            packages of the selected groups of the `pdm.lock` files that do
+            not record them.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -107,6 +112,7 @@ def parse_requirements(
             lock = lock,
             lock_format = lock_format,
             dependency_groups = dependency_groups,
+            pyproject_toml = pyproject_toml,
             uv_lock = uv_lock,
             get_index_urls = get_index_urls,
             platforms = platforms,
@@ -160,6 +166,7 @@ def _parse_lock(
         lock,
         lock_format,
         dependency_groups,
+        pyproject_toml,
         uv_lock,
         get_index_urls,
         platforms,
@@ -176,6 +183,9 @@ def _parse_lock(
 
     read_entries, lock_name = _LOCK_READERS[lock_format]
     _fail = lambda msg: logger.fail(lambda: msg)
+    kwargs = {}
+    if lock_format == "pdm" and pyproject_toml:
+        kwargs["pyproject"] = toml_decode(ctx.read(pyproject_toml))
     parsed = read_entries(
         toml_decode(ctx.read(lock)),
         all_platforms = sorted(platforms.keys()),
@@ -183,6 +193,7 @@ def _parse_lock(
         dependency_groups = dependency_groups,
         logger = logger,
         _fail = _fail,
+        **kwargs
     )
     if parsed == None:
         return []

@@ -195,7 +195,7 @@ def _test_pdm_4_3(env):
     lock = _entries(_PDM_4_3, failures)
     env.expect.that_bool(lock == None).equals(True)
     env.expect.that_collection(failures).contains_exactly([
-        "The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: [\"default\", \"dev\", \"docs\"]",
+        "The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata', set the 'pyproject_toml' of the 'pip.parse' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: [\"default\", \"dev\", \"docs\"]",
     ])
 
     failures = []
@@ -213,6 +213,40 @@ def _test_pdm_4_3(env):
     ])
 
 _tests.append(_test_pdm_4_3)
+
+_PYPROJECT = """\
+[project]
+name = "my-project"
+dependencies = ["absl-py", "fsspec[http]; sys_platform == 'linux'"]
+
+[project.optional-dependencies]
+http = ["fsspec[http]"]
+
+[dependency-groups]
+dev = [{include-group = "docs"}]
+docs = ["my-project[http]"]
+"""
+
+def _test_pdm_4_3_pyproject(env):
+    # The groups are found from the pyproject.toml like rules_pycross does
+    for groups, want in [
+        (None, [("absl-py", sorted(_PLATFORMS)), ("fsspec", ["linux_x86_64"])]),
+        (["group:dev"], [("absl-py", []), ("fsspec", sorted(_PLATFORMS))]),
+    ]:
+        failures = []
+        lock = _entries(
+            _PDM_4_3,
+            failures,
+            dependency_groups = groups,
+            pyproject = toml.decode(_PYPROJECT),
+        )
+        env.expect.where(groups = groups).that_collection(failures).contains_exactly([])
+        env.expect.where(groups = groups).that_collection([
+            (e.name, e.target_platforms)
+            for e in lock.entries
+        ]).contains_exactly(want)
+
+_tests.append(_test_pdm_4_3_pyproject)
 
 _PDM_4_6 = """\
 [metadata]
