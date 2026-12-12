@@ -40,7 +40,8 @@ def lock_entry(
         extras = [],
         wheels = [],
         sdist = None,
-        direct_requirement = ""):
+        direct_requirement = "",
+        dependencies = []):
     """A single locked package.
 
     Args:
@@ -56,6 +57,10 @@ def lock_entry(
         direct_requirement: {type}`str` a direct reference that `pip` builds
             the package from (e.g. `git+https://...@<commit>`), used when
             there are no files to download.
+        dependencies: {type}`list[struct]` the {obj}`lock_dep` edges of the
+            package as the lock file records them, for the consumers of the
+            dependency graph. Empty if the lock file reader does not record
+            them.
 
     Returns:
         {type}`struct` the lock entry.
@@ -69,6 +74,34 @@ def lock_entry(
         wheels = wheels,
         sdist = sdist,
         direct_requirement = direct_requirement,
+        dependencies = dependencies,
+    )
+
+def lock_dep(*, name, extras = [], marker = "", extra = ""):
+    """A dependency edge of a locked package.
+
+    The edges form the graph with the `pkg` and `pkg[extra]` nodes: an edge
+    with an `extra` starts at the `pkg[extra]` node.
+
+    Args:
+        name: {type}`str` the normalized name of the dependency, see
+            `normalize_name`.
+        extras: {type}`list[str]` the normalized extras of the dependency
+            that the edge needs.
+        marker: {type}`str` the environment marker of the edge, empty if
+            the edge is unconditional. For an edge with an `extra`, the
+            `extra` part of the marker is already evaluated.
+        extra: {type}`str` the normalized extra of the package that adds
+            the edge, empty for the edges of the package itself.
+
+    Returns:
+        {type}`struct` the edge.
+    """
+    return struct(
+        name = name,
+        extras = extras,
+        marker = marker,
+        extra = extra,
     )
 
 def lock_select(select, *, available, default, attr, lock_name, _fail = fail):
