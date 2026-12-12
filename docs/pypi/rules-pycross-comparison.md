@@ -104,7 +104,7 @@ The `BUILD.bazel` files keep using `@uv_deps//ipython`,
 |---|---|---|
 | `build_mode` | {attr}`pip.override.build_mode` | have; the sdists are built with `pip` on the host |
 | `build_target` | {attr}`pip.override.replace_with` with a target that installs the wheel, e.g. `pycross_wheel_library` | have |
-| `build_backend`, `extra_build_tools`, `build_tools_repo`, `site_hooks`, `pre_build_patches` | none | planned: an extension point for an sdist builder, such as rules_pycross |
+| `build_backend`, `extra_build_tools`, `build_tools_repo`, `site_hooks`, `pre_build_patches` | none; build the wheel of a package from `@hub//pkg:sdist` with another ruleset and use {attr}`pip.override.replace_with` | gap: there is no extension point that builds the sdists of a hub, a builder would need the `build-system` table of the sdist, the locked build dependencies and the patches |
 | `ignore_dependencies` | {attr}`pip.override.ignore_dependencies`; for all of the versions of a package | have |
 | `extra_dependencies` | {attr}`pip.override.extra_dependencies`, which also accepts markers | have |
 | `install_exclude_globs` | {attr}`pip.whl_mods.srcs_exclude_glob`, {attr}`pip.whl_mods.data_exclude_glob`, {attr}`pip.parse.pip_data_exclude` | have; the globs start with `site-packages/` |
@@ -153,7 +153,7 @@ all of them. You can define more platforms with {obj}`pip.default`.
 | `@repo//pkg` | `@hub//pkg` |
 | `@repo//pkg:[]`, `@repo//pkg:[extra]` | the same; `@hub//pkg` has the extras that the lock file requests and `:[]` always exists, rules_pycross uses the extras of the `pyproject.toml` of the repo and has `:[]` only for the packages with extras |
 | `@repo//pkg:wheel` | `@hub//pkg:whl` |
-| `@repo//pkg:sdist` | planned |
+| `@repo//pkg:sdist` | `@hub//pkg:sdist`, with a `uv.lock` or a `pylock.toml` |
 | `@repo//pkg:dist_info` | `@hub//pkg:dist_info` |
 | `@repo//pkg:data` | `@hub//pkg:data` |
 | `@repo//:requirements.bzl` | `@hub//:requirements.bzl` |
@@ -171,8 +171,10 @@ all of them. You can define more platforms with {obj}`pip.default`.
   (`always`) and {attr}`pip.parse.download_only` to forbid it for a hub.
 * Replace a package with your own target, like `build_target` in
   rules_pycross, with {attr}`pip.override.replace_with`.
-* Planned: an extension point that lets another ruleset, such as
-  rules_pycross, build the sdist in a build action.
+* To build a package in a build action, build its wheel from
+  `@hub//pkg:sdist` with another ruleset, such as rules_pycross, and replace
+  the package with the result. There is no extension point that does this
+  for all of the sdists of a hub.
 
 ## Differences in behaviour
 
@@ -215,10 +217,10 @@ module. Do not depend on the same distribution from both in one binary.
 | `install_exclude_globs` | {obj}`pip.whl_mods`, {attr}`pip.parse.pip_data_exclude` | have |
 | `build_mode` | {attr}`pip.override.build_mode` | have |
 | `build_target` | {attr}`pip.override.replace_with` | have |
-| `:sdist` target | none | planned |
-| sdist builds in build actions, build backends, cross-compilation | `pip wheel` on the host | planned: extension point |
+| `:sdist` target | `@hub//pkg:sdist` (lock files only) | have |
+| sdist builds in build actions, build backends, cross-compilation | `pip wheel` on the host; per package with `@hub//pkg:sdist` and {attr}`pip.override.replace_with` | gap: no extension point for an sdist builder |
 | Rust builds (`maturin`, `setuptools-rust`) | none | gap |
-| `pre_build_patches` | none | planned |
+| `pre_build_patches` | none | gap |
 | `local_wheels` | {attr}`pip.parse.local_wheels` with a {attr}`pip.parse.uv_lock` or a {attr}`pip.parse.pylock`; a local wheel that matches no locked version is an error, a warning in rules_pycross | have |
 | Simple API for files without URLs, `netrc` | {attr}`pip.default.index_url`, {attr}`pip.default.netrc`, {attr}`pip.default.auth_patterns` | have |
 | one file with two hashes | files are looked up by the lock file hash | have |
@@ -234,4 +236,4 @@ module. Do not depend on the same distribution from both in one binary.
 | `pycross_wheel_library`, `pycross_wheel_zipimport_library`, `pycross_wheel_transform`, `pycross_repaired_wheel` | wheels are extracted in repository rules | out of scope |
 | `pycross_wheel_cc_import`, `pycross_wheel_headers` | see [the headers how-to](../howto/pypi-headers) | have |
 | `dist_info`, entry points, `venvs_site_packages`, namespace packages, free-threading | the same | have |
-| reproducible repositories | the wheel repositories; not the sdist builds | partial |
+| reproducible repositories | the wheel repositories; not the sdists built with `pip` | partial |

@@ -86,6 +86,11 @@ def whl_library(name, repo = None, **kwargs):
     """
     _ = repo  # buildifier: disable=unused-variable
 
+    if kwargs.pop("sdist_file", False):
+        # Only the sdist file for the `:sdist` target of the hub.
+        whl_file_repo(name = name, **_filter(kwargs, whl_file_repo_attrs))
+        return
+
     replace_with = kwargs.pop("replace_with", None)
     if replace_with:
         _replaced_whl_library(name, replace_with, kwargs)

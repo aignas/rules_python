@@ -124,5 +124,24 @@ pip.override(
 ```
 
 For example, with rules_pycross the wheel of a package can be built from its
-sdist with a build backend and installed with `pycross_wheel_library`, which
-is then used as {attr}`pip.override.replace_with`.
+sdist, `@pypi//foo:sdist`, with a build backend and installed with
+`pycross_wheel_library`, which is then used as
+{attr}`pip.override.replace_with`.
+
+## The sdist targets
+
+The hub has an `sdist` target, e.g. `@pypi//foo:sdist`, for the packages that
+have an sdist in the {attr}`pip.parse.uv_lock` or the {attr}`pip.parse.pylock`
+and that are used on at least one platform. The file is downloaded only when
+the target is used, also for the packages that use wheels or that are
+replaced. A package with different sdists on different platforms does not get
+the target and the unified `@pypi` hub does not have the targets.
+
+`rules_python` does not build the sdists in build actions, they are built with
+`pip` when the repositories are fetched. The `sdist` target lets another
+ruleset build the wheel in a build action; there is no extension point yet
+that would do it for all of the packages of a hub.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+The `sdist` targets.
+:::

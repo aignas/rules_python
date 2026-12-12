@@ -56,6 +56,7 @@ def parse_requirements(
         pylock_select = [],
         local_wheels = [],
         build_mode = _auto_build_mode,
+        sdists = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -88,6 +89,9 @@ def parse_requirements(
             with the `uv_lock` or the `pylock`.
         build_mode: {type}`callable` returns the build mode of a normalized
             package name, `always` ignores the wheels.
+        sdists: {type}`dict[str, struct | None] | None` if set, the sdists
+            in the lock files are added to it by the normalized package name,
+            see `lock_requirements`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -113,6 +117,7 @@ def parse_requirements(
             uv_lock = uv_lock,
             local_wheels = local_wheels,
             build_mode = build_mode,
+            sdists = sdists,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             toml_decode = toml_decode,
@@ -139,6 +144,7 @@ def parse_requirements(
             extra_pip_args = extra_pip_args,
             logger = logger,
             build_mode = build_mode,
+            sdists = sdists,
         )
         logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
         return ret
@@ -166,6 +172,7 @@ def _parse_pylock(
         uv_lock,
         local_wheels,
         build_mode,
+        sdists,
         platforms,
         extra_pip_args,
         toml_decode,
@@ -197,6 +204,7 @@ def _parse_pylock(
         extra_pip_args = extra_pip_args,
         logger = logger,
         build_mode = build_mode,
+        sdists = sdists,
     )
     logger.debug(lambda: "Parsed {} packages from pylock.toml".format(len(ret)))
     return ret
