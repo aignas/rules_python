@@ -138,9 +138,15 @@ def _override(
         ignore_dependencies = [],
         extra_dependencies = [],
         tags = [],
-        build_mode = ""):
+        build_mode = "",
+        replace_with = None,
+        replace_with_whl = None,
+        replace_with_dist_info = None):
     return struct(
         build_mode = build_mode,
+        replace_with = replace_with,
+        replace_with_dist_info = replace_with_dist_info,
+        replace_with_whl = replace_with_whl,
         extra_dependencies = extra_dependencies,
         file = file,
         hub_name = hub_name,
