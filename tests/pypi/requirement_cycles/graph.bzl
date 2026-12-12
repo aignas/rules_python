@@ -29,18 +29,20 @@ NO_MATCH = "<no match>"
 # The targets of the whl repositories that are not created by the macros.
 _LEAVES = ["srcs", "whl_file", "data", "dist_info", "extracted_whl_files"]
 
-def _platform(python_version, os, arch):
+def _platform(python_version, os, arch, sys_platform):
     return struct(
         python_version = python_version,
+        # The marker that matches only this platform.
+        marker = "sys_platform == '{}' and python_version == '{}'".format(sys_platform, python_version),
         config = "cp{}_{}_{}".format(python_version.replace(".", ""), os, arch),
         env = pep508_env(os = os, arch = arch, python_version = python_version + ".0"),
     )
 
 PLATFORMS = {
-    "linux": _platform("3.12", "linux", "x86_64"),
-    "linux_py311": _platform("3.11", "linux", "x86_64"),
-    "osx": _platform("3.12", "osx", "aarch64"),
-    "windows": _platform("3.12", "windows", "x86_64"),
+    "linux": _platform("3.12", "linux", "x86_64", "linux"),
+    "linux_py311": _platform("3.11", "linux", "x86_64", "linux"),
+    "osx": _platform("3.12", "osx", "aarch64", "darwin"),
+    "windows": _platform("3.12", "windows", "x86_64", "win32"),
 }
 
 def pkg(requires_dist = [], provides_extra = []):
@@ -92,6 +94,82 @@ def _locked(versions, lock):
                 extras = tuple(sorted(extras)),
             )
     return ret
+
+def _split_extra(marker):
+    """Split the `extra == "x"` clause from a marker of `Requires-Dist`.
+
+    Only the markers that are the clause and the other clauses joined with
+    `and` are supported, which is enough for the tests.
+
+    Returns:
+        A tuple of the marker without the clause and the extra.
+    """
+    rest = []
+    extra = ""
+    for clause in marker.split(" and ") if marker else []:
+        key, _, value = clause.strip().partition("==")
+        if key.strip() == "extra":
+            extra = normalize_name(value.strip().strip("'\""))
+        else:
+            rest.append(clause.strip())
+    marker = " and ".join(rest)
+    if "extra" in marker:
+        fail("Unsupported marker: {}".format(marker))
+    return marker, extra
+
+def uv_lock(packages, lock = None):
+    """Return the decoded `uv.lock` file of the packages.
+
+    The `dependencies` and the `optional-dependencies` are the `Requires-Dist`
+    of the packages, and a package that is locked with different versions has
+    the `resolution-markers` of the platforms of each version.
+
+    Args:
+        packages: {type}`dict[str, struct | dict[str, struct]]` the packages,
+            see `build_graph`.
+        lock: {type}`dict[str, dict[str, str]] | None` the locked packages,
+            see `build_graph`.
+
+    Returns:
+        {type}`dict` the `uv.lock` contents.
+    """
+    versions = _versions(packages)
+    locked = _locked(versions, lock)
+    entries = []
+    for name in sorted(versions):
+        markers_by_version = {}
+        for platform, locked_packages in sorted(locked.items()):
+            if name in locked_packages:
+                markers_by_version.setdefault(locked_packages[name].version, []).append(
+                    PLATFORMS[platform].marker,
+                )
+        for version, markers in sorted(markers_by_version.items()):
+            dependencies = []
+            optional = {}
+            for line in versions[name][version].requires_dist:
+                req = requirement(line)
+                if req.name_ not in versions:
+                    continue
+                marker, extra = _split_extra(req.marker)
+                dep = {"name": req.name_}
+                if marker:
+                    dep["marker"] = marker
+                if req.extras:
+                    dep["extra"] = sorted(req.extras)
+                if extra:
+                    optional.setdefault(extra, []).append(dep)
+                else:
+                    dependencies.append(dep)
+            entry = {
+                "dependencies": dependencies,
+                "name": name,
+                "optional-dependencies": optional,
+                "version": version,
+            }
+            if len(markers_by_version) > 1:
+                entry["resolution-markers"] = markers
+            entries.append(entry)
+    return {"package": entries}
 
 def _abs(package, label):
     """Return the absolute label of the label used in the package."""
