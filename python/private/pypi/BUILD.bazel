@@ -189,10 +189,20 @@ bzl_library(
 )
 
 bzl_library(
+    name = "cycles",
+    srcs = ["cycles.bzl"],
+    deps = [
+        ":labels",
+        "//python/private:normalize_name",
+    ],
+)
+
+bzl_library(
     name = "hub_builder",
     srcs = ["hub_builder.bzl"],
     deps = [
         ":attrs",
+        ":cycles",
         ":hash",
         ":labels",
         ":parse_requirements",
@@ -334,6 +344,7 @@ bzl_library(
     name = "pip_repository",
     srcs = ["pip_repository.bzl"],
     deps = [
+        ":cycles",
         ":default_platforms",
         ":hash",
         ":labels",
