@@ -4,6 +4,7 @@ load("@pypackaging.bzl", "pypackaging")
 load("//python/private:envsubst.bzl", "envsubst")
 load("//python/private:full_version.bzl", "full_version")
 load("//python/private:normalize_name.bzl", "normalize_name")
+load("//python/private:pyproject_utils.bzl", "read_pyproject")
 load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
@@ -121,6 +122,9 @@ def _build(self):
 
     whl_map = {}
     for key, settings in self._whl_map.items():
+        # The packages of the uv `conflicts` items that are not enabled have
+        # no repos.
+        whl_map.setdefault(key, {})
         for setting, repo in settings.items():
             whl_map.setdefault(key, {}).setdefault(repo, []).append(setting)
 
@@ -594,6 +598,16 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
+
+    # The `[tool.uv] default-groups` select the default items of the uv
+    # `conflicts`.
+    uv_project = None
+    uv_default_groups = None
+    if pip_attr.uv_lock and pip_attr.pyproject_toml:
+        pyproject = read_pyproject(module_ctx, pip_attr.pyproject_toml)
+        uv_project = pyproject.name
+        uv_default_groups = pyproject.uv_default_groups
+
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -609,6 +623,8 @@ def _create_whl_repos(
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        uv_project = uv_project,
+        uv_default_groups = uv_default_groups,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -641,6 +657,13 @@ def _create_whl_repos(
     )
 
     for whl in requirements_by_platform:
+        # Only the packages of the uv `conflicts` items that are not enabled
+        # have the field.
+        if hasattr(whl, "conflict_only"):
+            # The package has no repos, so its targets are incompatible.
+            self._whl_map.setdefault(whl.name, {})
+            continue
+
         whl_library_args = common_args | _whl_library_args(
             self,
             whl = whl,

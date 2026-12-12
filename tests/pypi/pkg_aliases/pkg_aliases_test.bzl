@@ -363,6 +363,36 @@ def _test_available_on_all_platforms(env):
 
 _tests.append(_test_available_on_all_platforms)
 
+def _test_unavailable_everywhere(env):
+    # E.g. a package that only the uv `conflicts` items that are not enabled
+    # use, it has no repos.
+    got = {}
+    unavailable = {}
+
+    pkg_aliases(
+        name = "torch",
+        actual = {},
+        target_platforms = {
+            "3.11": ["linux_x86_64", "windows_x86_64"],
+        },
+        native = struct(
+            alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+        ),
+        rules = struct(
+            unavailable_package = lambda *, name, **kwargs: unavailable.update({name: kwargs}),
+        ),
+        select = lambda value, no_match_error = None: value,
+    )
+
+    env.expect.that_dict(got["pkg"]).contains_exactly({
+        "//_config:is_cp311_linux_x86_64": "_no_wheel_for_current_config",
+        "//_config:is_cp311_windows_x86_64": "_no_wheel_for_current_config",
+        "//conditions:default": "_no_wheel_for_current_config_error",
+    })
+    env.expect.that_collection(unavailable["_no_wheel_for_current_config"]["config_settings"]).contains_exactly([])
+
+_tests.append(_test_unavailable_everywhere)
+
 def _test_config_setting_aliases_many(env):
     # Use this function as it is used in pip_repository
     got = {}

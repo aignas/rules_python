@@ -25,6 +25,9 @@ def read_pyproject(module_ctx, pyproject):
           * `dependency_groups`: {type}`dict[str, list[str | dict[str, str]]]`
             the PEP 735 `[dependency-groups]` table. Items are either
             requirement strings or `{include-group = "<name>"}` tables.
+          * `uv_default_groups`: {type}`list[str] | str | None` the
+            `[tool.uv] default-groups` value, `"all"`, or `None` if it is not
+            set.
     """
     raw = module_ctx.read(module_ctx.path(pyproject), watch = "yes")
     data = toml.decode(raw)
@@ -41,6 +44,9 @@ def read_pyproject(module_ctx, pyproject):
         # dict[str, list[str | dict[str, str]]]: PEP 735 `[dependency-groups]`
         # table of requirement strings and `{"include-group": str}` dicts.
         dependency_groups = data.get("dependency-groups") or {},
+        # list[str] | str | None: `[tool.uv] default-groups`, a list or
+        # `"all"`.
+        uv_default_groups = data.get("tool", {}).get("uv", {}).get("default-groups"),
     )
 
 def version_from_requires_python(requires_python):

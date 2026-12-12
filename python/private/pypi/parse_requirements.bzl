@@ -36,6 +36,7 @@ load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 load(":select_whl.bzl", "select_whl")
+load(":uv_conflicts.bzl", "uv_conflicts")
 
 def parse_requirements(
         ctx,
@@ -46,6 +47,8 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
+        uv_project = None,
+        uv_default_groups = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -69,6 +72,13 @@ def parse_requirements(
             If provided, the function will use the uv.lock file as the primary
             source for package metadata and perform a consistency check against
             requirements files if both are provided.
+        uv_project: {type}`str | None` the name of the project whose
+            `[tool.uv] default-groups` select the default items of the
+            `conflicts` in the `uv_lock`. Defaults to the workspace root of
+            the lock file.
+        uv_default_groups: {type}`list[str] | str | None` the
+            `[tool.uv] default-groups` of the `uv_project`, `"all"`, or `None`
+            for the uv default, which is `["dev"]`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -85,6 +95,9 @@ def parse_requirements(
            containing: `distribution`, `extra_pip_args`, `requirement_line`,
            `target_platforms`, `filename`, `digest`, `url`, `yanked`. The `digest`
            is a `<algo>:<digest>` string or empty if the artifact digest is unknown.
+         * `conflict_only`: {type}`bool` only set for a `uv_lock` package that
+           is only used by the `conflicts` items that are not enabled. Its
+           `srcs` are empty.
     """
     if uv_lock and toml_decode:
         uv_lock = toml_decode(ctx.read(uv_lock))
@@ -96,6 +109,8 @@ def parse_requirements(
             get_index_urls = get_index_urls,
             extract_url_srcs = extract_url_srcs,
             uv_lock = uv_lock,
+            uv_project = uv_project,
+            uv_default_groups = uv_default_groups,
             logger = logger,
         )
 
@@ -126,11 +141,15 @@ def _parse_requirements_with_uv_lock(
         get_index_urls,
         extract_url_srcs,
         uv_lock,
+        uv_project,
+        uv_default_groups,
         logger):
     """Parse requirements using uv.lock as the primary source."""
     if uv_lock:
         return _parse_uv_lock_json(
             uv_lock = uv_lock,
+            uv_project = uv_project,
+            uv_default_groups = uv_default_groups,
             all_platforms = _get_all_platforms(requirements_by_platform) if requirements_by_platform else sorted(platforms.keys()),
             platforms = platforms,
             extra_pip_args = extra_pip_args,
@@ -147,26 +166,54 @@ def _parse_requirements_with_uv_lock(
         logger = logger,
     )
 
-def _uv_lock_package_dependencies(pkg):
-    """Collect regular, optional, and development dependency edges."""
+def _uv_lock_package_dependencies(pkg, inactive):
+    """Collect regular, optional, and development dependency edges.
+
+    Args:
+        pkg: {type}`dict` the lock entry.
+        inactive: {type}`dict[tuple[str, str, str], None]` the extras and the
+            groups of the `conflicts` that are not enabled, see
+            {obj}`uv_conflicts.inactive_tables`.
+
+    Returns:
+        {type}`list[dict]` the dependency edges.
+    """
     deps = list(pkg.get("dependencies", []))
-    for table in ["optional-dependencies", "dev-dependencies"]:
-        for group in pkg.get(table, {}).values():
+    package = uv_conflicts.canonical(pkg["name"]) if inactive else ""
+    for table, kind in [("optional-dependencies", "extra"), ("dev-dependencies", "group")]:
+        for name, group in pkg.get(table, {}).items():
+            if inactive and (package, kind, uv_conflicts.canonical(name)) in inactive:
+                continue
             deps.extend(group)
     return deps
 
-def _uv_lock_package_platforms(packages, all_platforms, platforms):
+def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = None, inactive = {}):
     """Find each lock entry's platforms by walking dependency edges from roots.
 
     Follow all optional dependencies because uv_lock_extras_map enables every
     recorded extra. Development dependency groups must also remain available.
+    The extras and the groups of the `conflicts` that are not enabled are the
+    exception.
+
+    Args:
+        packages: {type}`list[dict]` the lock entries.
+        all_platforms: {type}`list[str]` the platforms to walk the lock for.
+        platforms: {type}`dict[str, struct]` the platforms by name.
+        extra: {type}`list[str] | None` the value of the `extra` marker
+            variable, i.e. the uv encoding of the enabled `conflicts` items.
+            If `None`, then the conflict markers are not evaluated.
+        inactive: {type}`dict[tuple[str, str, str], None]` the tables that
+            are not walked, see {obj}`uv_conflicts.inactive_tables`.
+
+    Returns:
+        {type}`list[list[str]]` the platforms of each lock entry.
     """
     by_name = {}
     roots = []
     dependencies = []
     for i, pkg in enumerate(packages):
         by_name.setdefault(normalize_name(pkg["name"]), []).append(i)
-        dependencies.append(_uv_lock_package_dependencies(pkg))
+        dependencies.append(_uv_lock_package_dependencies(pkg, inactive))
         source = pkg.get("source", {})
         if "virtual" in source or "editable" in source:
             roots.append(i)
@@ -174,6 +221,10 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms):
     result = [[] for _ in packages]
     for p in all_platforms:
         marker_env = platforms[p].env
+        if extra != None:
+            # The `conflicts` items are encoded as `extra` values. An empty
+            # list means that no item is enabled.
+            marker_env = marker_env | {"extra": extra}
         compatible = {
             i: None
             for i, pkg in enumerate(packages)
@@ -220,7 +271,14 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms):
                     queue.append(target)
     return result
 
-def _parse_uv_lock_json(uv_lock, all_platforms, logger, extra_pip_args = None, platforms = {}):
+def _parse_uv_lock_json(
+        uv_lock,
+        all_platforms,
+        logger,
+        extra_pip_args = None,
+        platforms = {},
+        uv_project = None,
+        uv_default_groups = None):
     """Parse uv.lock JSON and build the same return structs as parse_requirements.
 
     Args:
@@ -230,6 +288,9 @@ def _parse_uv_lock_json(uv_lock, all_platforms, logger, extra_pip_args = None, p
         extra_pip_args: {type}`list[str] | None` Extra pip arguments to pass through.
         platforms: {type}`dict[str, struct]` A dict of platform name to platform info
             (containing `.env` with PEP 508 marker environment).
+        uv_project: {type}`str | None` see {func}`parse_requirements`.
+        uv_default_groups: {type}`list[str] | str | None` see
+            {func}`parse_requirements`.
 
     Returns:
         {type}`list[struct]` The same format as {func}`parse_requirements`.
@@ -241,7 +302,38 @@ def _parse_uv_lock_json(uv_lock, all_platforms, logger, extra_pip_args = None, p
     if not platforms:
         fail("BUG: platforms must be configured")
 
-    package_platforms = _uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)
+    conflicts = uv_conflicts.parse(uv_lock.get("conflicts"))
+    conflict_only = {}
+    if conflicts:
+        selection = uv_conflicts.default_selection(
+            conflicts,
+            owner = uv_project or _uv_lock_workspace_root(uv_lock["package"]),
+            default_groups = ["dev"] if uv_default_groups == None else uv_default_groups,
+        )
+        logger.debug(lambda: "uv.lock conflicts: enabled by default: {}".format(
+            ", ".join(selection) or "nothing",
+        ))
+        package_platforms = _uv_lock_package_platforms(
+            uv_lock["package"],
+            all_platforms,
+            platforms,
+            extra = uv_conflicts.active_tokens(conflicts, selection),
+            inactive = uv_conflicts.inactive_tables(conflicts, selection),
+        )
+
+        # The packages that only the items that are not enabled use are
+        # still in the hub, so that the targets that depend on them are
+        # incompatible instead of failing to load.
+        found = {}
+        for i, plats in enumerate(package_platforms):
+            if plats:
+                found[normalize_name(uv_lock["package"][i]["name"])] = None
+        for i, plats in enumerate(_uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)):
+            name = normalize_name(uv_lock["package"][i]["name"])
+            if plats and name not in found:
+                conflict_only[name] = None
+    else:
+        package_platforms = _uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)
     for i, pkg in enumerate(uv_lock["package"]):
         name = pkg["name"]
         norm_name = normalize_name(name)
@@ -412,6 +504,16 @@ def _parse_uv_lock_json(uv_lock, all_platforms, logger, extra_pip_args = None, p
         for src in info["resolved_srcs"]:
             for p in src.target_platforms:
                 resolved_platforms[p] = None
+        if norm_name in conflict_only:
+            ret.append(struct(
+                name = norm_name,
+                is_exposed = False,
+                is_multiple_versions = len(versions) > 1,
+                index_url = info["index_url"],
+                srcs = [],
+                conflict_only = True,
+            ))
+            continue
         item = struct(
             name = norm_name,
             # Only expose packages that resolved on all configured platforms.
@@ -432,6 +534,22 @@ def _parse_uv_lock_json(uv_lock, all_platforms, logger, extra_pip_args = None, p
 
     logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
     return ret
+
+def _uv_lock_workspace_root(packages):
+    """Return the name of the project in the directory of the lock file.
+
+    Args:
+        packages: {type}`list[dict]` the lock entries.
+
+    Returns:
+        {type}`str | None` the name, `None` for a workspace without a root
+        project.
+    """
+    for pkg in packages:
+        source = pkg.get("source", {})
+        if source.get("virtual") == "." or source.get("editable") == ".":
+            return pkg["name"]
+    return None
 
 # The archive extensions that `pip` can unpack.
 _SDIST_EXTENSIONS = [

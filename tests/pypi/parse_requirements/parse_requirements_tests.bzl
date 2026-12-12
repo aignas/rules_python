@@ -2434,6 +2434,167 @@ def _test_uv_lock_abi3_prefers_newest_cp_version(env):
 
 _tests.append(_test_uv_lock_abi3_prefers_newest_cp_version)
 
+def _uv_lock_conflicts_pkg(name, version, *, resolution_markers = [], dependencies = []):
+    pkg = {
+        "name": name,
+        "source": {"registry": "https://pypi.org/simple"},
+        "version": version,
+        "wheels": [{
+            "hash": "sha256:deadbeef",
+            "url": "https://files.pythonhosted.org/packages/{}-{}-py3-none-any.whl".format(name, version),
+        }],
+    }
+    if resolution_markers:
+        pkg["resolution-markers"] = resolution_markers
+    if dependencies:
+        pkg["dependencies"] = dependencies
+    return pkg
+
+def _uv_lock_conflicts_ctx():
+    """A lock of a project with a CPU/CUDA extra and a dev/old group conflict.
+
+    The forks of `torch` are only in the extras and the forks of `pytest` are
+    in the groups. The `nvidia` package is only used by the CUDA fork.
+    """
+    cpu = "extra-4-proj-cpu"
+    cu = "extra-4-proj-cu"
+    dev = "group-4-proj-dev"
+    old = "group-4-proj-old"
+    torch_cpu = "extra == '{}' and extra != '{}'".format(cpu, cu)
+    torch_cu = "extra != '{}' and extra == '{}'".format(cpu, cu)
+    pytest_old = "extra != '{}' and extra == '{}'".format(dev, old)
+    pytest_new = "extra == '{}' or extra != '{}'".format(dev, old)
+    registry = {"registry": "https://pypi.org/simple"}
+    lock = {
+        "conflicts": [
+            [
+                {"extra": "cpu", "package": "proj"},
+                {"extra": "cu", "package": "proj"},
+            ],
+            [
+                {"group": "dev", "package": "proj"},
+                {"group": "old", "package": "proj"},
+            ],
+        ],
+        "package": [
+            _uv_lock_conflicts_pkg("numpy", "1.0.0"),
+            _uv_lock_conflicts_pkg("nvidia", "1.0.0"),
+            {
+                "dependencies": [
+                    {"name": "numpy"},
+                    # uv also writes the impossible combinations.
+                    {"marker": "extra == '{}' and extra == '{}'".format(cpu, cu), "name": "six"},
+                ],
+                "dev-dependencies": {
+                    "dev": [{"name": "pytest", "source": registry, "version": "8.0.0"}],
+                    "old": [{"name": "pytest", "source": registry, "version": "7.0.0"}],
+                },
+                "name": "proj",
+                "optional-dependencies": {
+                    "cpu": [{"name": "torch", "source": registry, "version": "2.0.0+cpu"}],
+                    "cu": [{"name": "torch", "source": registry, "version": "2.0.0+cu"}],
+                },
+                "source": {"virtual": "."},
+                "version": "0.0.0",
+            },
+            _uv_lock_conflicts_pkg("pytest", "7.0.0", resolution_markers = [pytest_old]),
+            _uv_lock_conflicts_pkg("pytest", "8.0.0", resolution_markers = [pytest_new]),
+            _uv_lock_conflicts_pkg("six", "1.0.0"),
+            _uv_lock_conflicts_pkg("torch", "2.0.0+cpu", resolution_markers = [torch_cpu]),
+            _uv_lock_conflicts_pkg(
+                "torch",
+                "2.0.0+cu",
+                resolution_markers = [torch_cu],
+                dependencies = [{
+                    "marker": "sys_platform == 'linux' and extra == '{}'".format(cu),
+                    "name": "nvidia",
+                }],
+            ),
+        ],
+    }
+    return mocks.mctx(
+        os_name = "linux",
+        arch_name = "x86_64",
+        mock_files = {"uv.lock": json.encode(lock)},
+    )
+
+def _uv_lock_conflicts_summary(got):
+    return {
+        pkg.name: (
+            "conflict_only" if hasattr(pkg, "conflict_only") else "",
+            [src.requirement_line for src in pkg.srcs],
+        )
+        for pkg in got
+    }
+
+def _test_uv_lock_conflicts_default(env):
+    """Only the default items of the uv conflicts are enabled."""
+    got = parse_requirements(ctx = _uv_lock_conflicts_ctx(), uv_lock = "uv.lock")
+
+    # The `dev` group is a default group of uv.
+    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("conflict_only", []),
+        "proj": ("", []),
+        "pytest": ("", ["pytest==8.0.0"]),
+        "six": ("conflict_only", []),
+        "torch": ("conflict_only", []),
+    })
+    got = {pkg.name: pkg for pkg in got}
+    env.expect.that_bool(got["torch"].is_exposed).equals(False)
+    env.expect.that_bool(got["pytest"].is_exposed).equals(True)
+
+_tests.append(_test_uv_lock_conflicts_default)
+
+def _test_uv_lock_conflicts_default_groups(env):
+    """The `[tool.uv] default-groups` of the project select the defaults."""
+    got = parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_default_groups = ["old"],
+    )
+    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("conflict_only", []),
+        "proj": ("", []),
+        "pytest": ("", ["pytest==7.0.0"]),
+        "six": ("conflict_only", []),
+        "torch": ("conflict_only", []),
+    })
+
+    # No group is enabled, so no `pytest` is used.
+    got = parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_default_groups = [],
+    )
+    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("conflict_only", []),
+        "proj": ("", []),
+        "pytest": ("conflict_only", []),
+        "six": ("conflict_only", []),
+        "torch": ("conflict_only", []),
+    })
+
+    # The default groups of another project do not apply.
+    got = parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_project = "other",
+        uv_default_groups = ["old"],
+    )
+    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("conflict_only", []),
+        "proj": ("", []),
+        "pytest": ("conflict_only", []),
+        "six": ("conflict_only", []),
+        "torch": ("conflict_only", []),
+    })
+
+_tests.append(_test_uv_lock_conflicts_default_groups)
+
 def parse_requirements_test_suite(name):
     """Create the test suite.
 
