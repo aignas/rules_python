@@ -468,7 +468,9 @@ bzl_library(
     deps = [
         ":hash",
         ":lock_model",
+        ":parse_whl_name",
         ":pep508_evaluate",
+        ":version_eq",
         "//python/private:normalize_name",
         "//python/uv/private:uv_lock_to_requirements",
     ],

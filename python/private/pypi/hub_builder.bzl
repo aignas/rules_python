@@ -579,6 +579,7 @@ def _create_whl_repos(
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        local_wheels = pip_attr.local_wheels,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -663,15 +664,19 @@ def _merge_extras(srcs):
 
     Returns:
         The list of sources without the extras in the requirement line and
-        with an extra `extras_by_platform` attribute.
+        with the extra `extras_by_platform` and `whl_file` attributes.
     """
     merged = {}
     for src in srcs:
         line = strip_extras(src.requirement_line)
+
+        # Only the local wheels of the lock files have the label of the file.
+        whl_file = src.whl_file if hasattr(src, "whl_file") else ""
         entry = merged.setdefault(
-            (src.filename, src.url, line, tuple(src.extra_pip_args)),
+            (src.filename, src.url, whl_file, line, tuple(src.extra_pip_args)),
             struct(
                 src = src,
+                whl_file = whl_file,
                 line = line,
                 extras_by_platform = {},
                 target_platforms = [],
@@ -694,6 +699,7 @@ def _merge_extras(srcs):
             digest = entry.src.digest,
             url = entry.src.url,
             yanked = entry.src.yanked,
+            whl_file = entry.whl_file,
         )
         for entry in merged.values()
     ]
@@ -786,6 +792,22 @@ def _whl_repo(
         interpreter,
         enable_pipstar_extract = False):
     args = dict(whl_library_args)
+    if src.whl_file:
+        # A local wheel, it is extracted without pip.
+        args.pop("download_only", None)
+        args["whl_file"] = src.whl_file
+        args["filename"] = src.filename
+        target_platforms = src.target_platforms if is_multiple_versions else []
+        return struct(
+            repo_name = whl_repo_name(src.filename, "", *target_platforms),
+            args = args,
+            config_settings = _config_settings(
+                src = src,
+                version = python_version,
+                target_platforms = src.target_platforms,
+            ),
+        )
+
     is_whl = src.filename.endswith(".whl")
     if not (src.url and is_whl):
         # The requirement line is only needed for `pip` to download or build
