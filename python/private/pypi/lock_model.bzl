@@ -194,6 +194,113 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
 
     return selected
 
+def lock_find_files(ctx, entries, *, get_index_urls, lock_name, index_urls = {}, _fail = fail):
+    """Find the locked files without a URL on the Simple API index.
+
+    The lock files such as `pdm.lock` and `poetry.lock` often record only the
+    file names and the hashes of the files. Such files are looked up on the
+    index pages of their packages (see
+    {attr}`pip.parse.experimental_index_url`) by the file name, and the hash
+    of the lock file has to match the one of the index if both use the same
+    algorithm. Only the packages that are used on a platform are looked up.
+
+    Args:
+        ctx: {type}`module_ctx` the context to download the index pages with.
+        entries: {type}`list[struct]` the {obj}`lock_entry` values, the
+            files without a URL have an empty `url`.
+        get_index_urls: {type}`callable | None` the function to get the
+            files of the packages from the index, see `parse_requirements`.
+            `None` if the Simple API is disabled.
+        lock_name: {type}`str` the name of the lock file for the messages.
+        index_urls: {type}`dict[str, str]` the index URL for the normalized
+            package names that the lock file pins to an index, the other
+            packages use the configured index.
+        _fail: {type}`callable` the function to call on errors, for tests.
+
+    Returns:
+        {type}`list[struct] | None` the entries with the URLs, or `None` on
+        errors.
+    """
+    wanted = {}
+    for entry in entries:
+        if not entry.target_platforms or not [d for d in _entry_dists(entry) if not d.url]:
+            continue
+        name = normalize_name(entry.name)
+        wanted.setdefault(index_urls.get(name, ""), {}).setdefault(name, {})[entry.version] = None
+    if not wanted:
+        return entries
+
+    if not get_index_urls:
+        _fail("The {} has files without a URL, which are found on the index, but the index is not used because of 'simpleapi_skip = [\"*\"]': {}".format(
+            lock_name,
+            sorted([name for names in wanted.values() for name in names]),
+        ))
+        return None
+
+    found = {}
+    for index_url, names in sorted(wanted.items()):
+        found.update(get_index_urls(
+            ctx,
+            {name: sorted(versions) for name, versions in names.items()},
+            index_url = index_url or None,
+        ))
+
+    ret = []
+    missing = []
+    for entry in entries:
+        name = normalize_name(entry.name)
+        if not entry.target_platforms or name not in wanted.get(index_urls.get(name, ""), {}):
+            ret.append(entry)
+            continue
+
+        index = found.get(name)
+        on_index = {}
+        if index:
+            for dist in index.whls.values() + index.sdists.values():
+                on_index[dist.filename] = dist
+
+        wheels = [_find_file(d, on_index, missing) for d in entry.wheels]
+        ret.append(lock_entry(
+            name = entry.name,
+            version = entry.version,
+            target_platforms = entry.target_platforms,
+            index_url = entry.index_url or (index.index_url if index else ""),
+            extras = entry.extras,
+            wheels = [d for d in wheels if d],
+            sdist = _find_file(entry.sdist, on_index, missing) if entry.sdist else None,
+            direct_requirement = entry.direct_requirement,
+        ))
+
+    if missing:
+        _fail("The {} files without a URL were not found with the same hash on the index, check 'experimental_index_url', 'experimental_index_url_overrides' and 'simpleapi_skip':\n    {}".format(
+            lock_name,
+            "\n    ".join(missing),
+        ))
+        return None
+
+    return ret
+
+def _entry_dists(entry):
+    return entry.wheels + ([entry.sdist] if entry.sdist else [])
+
+def _find_file(dist, on_index, missing):
+    """Get the `dist` with the URL from the index, `None` if it is missing."""
+    if dist.url:
+        return dist
+
+    found = on_index.get(dist.filename)
+    algo, _, _ = dist.digest.partition(":")
+    if not found or (algo and found.digest.startswith(algo + ":") and found.digest != dist.digest):
+        missing.append("{} ({})".format(dist.filename, dist.digest or "no hash"))
+        return None
+
+    return lock_dist(
+        filename = dist.filename,
+        url = found.url,
+        digest = dist.digest or found.digest,
+        requirement = dist.requirement,
+    )
+
 def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
     """Select the distributions of the locked packages for each platform.
 

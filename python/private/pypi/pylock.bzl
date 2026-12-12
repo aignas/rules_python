@@ -64,6 +64,7 @@ def pylock_entries(
         return None
 
     entries = []
+    index_urls = {}
     for pkg in pylock.get("packages", []):
         name = pkg["name"]
         version = pkg.get("version", "")
@@ -105,11 +106,9 @@ def pylock_entries(
         wheels = pkg.get("wheels", [])
         if archive_whl:
             wheels = wheels + [archive_whl]
-        if [d for d in wheels + ([sdist] if sdist else []) if "url" not in d]:
-            logger.warn(lambda: "The pylock.toml package '{}' has files without a 'url', which are ignored".format(name))
-
         index_url = ""
         if pkg.get("index"):
+            index_urls[normalize_name(name)] = pkg["index"]
             index_url = "{}/{}".format(
                 pkg["index"].rstrip("/"),
                 normalize_name(name).replace("_", "-"),
@@ -119,8 +118,8 @@ def pylock_entries(
             version = version,
             target_platforms = target_platforms,
             index_url = index_url,
-            wheels = [_dist(wheel) for wheel in wheels if "url" in wheel],
-            sdist = _dist(sdist) if sdist and "url" in sdist else None,
+            wheels = [_dist(wheel) for wheel in wheels],
+            sdist = _dist(sdist) if sdist else None,
             direct_requirement = direct_requirement,
         ))
 
@@ -129,6 +128,8 @@ def pylock_entries(
         entries = entries,
         # list[str]: the platforms that match the lock file.
         platforms = sorted(envs),
+        # dict[str, str]: the `index` of the packages, see `lock_find_files`.
+        index_urls = index_urls,
     )
 
 def _selection(pylock, dependency_groups, *, _fail):
@@ -244,8 +245,13 @@ def _requires_python(specifiers, env):
     )
 
 def _dist(dist):
-    url = dist["url"]
-    path, _, _ = url.partition("#")
+    """Get the `lock_dist` of a file, the `url` is empty for a file without it.
+
+    Such a file, e.g. one with only a `path`, is found on the index by its
+    name, see `lock_find_files`.
+    """
+    url = dist.get("url", "")
+    path, _, _ = (url or dist.get("path", "")).partition("#")
     path, _, _ = path.partition("?")
     _, _, filename = path.rpartition("/")
     return lock_dist(

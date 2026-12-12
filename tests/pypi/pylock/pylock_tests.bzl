@@ -276,6 +276,39 @@ def _test_sources(env):
 
 _tests.append(_test_sources)
 
+def _test_files_without_url(env):
+    failures = []
+    lock = pylock_entries(
+        toml.decode("""\
+lock-version = "1.0"
+
+[[packages]]
+name = "foo"
+version = "1.0"
+index = "https://example.org/simple"
+sdist = { name = "foo-1.0.tar.gz", path = "dist/foo-1.0.tar.gz", hashes = { sha256 = "deadbeef" } }
+wheels = [{ path = "dist/foo-1.0-py3-none-any.whl", hashes = { sha256 = "deadbaaf" } }]
+"""),
+        all_platforms = sorted(_PLATFORMS),
+        platforms = _PLATFORMS,
+        logger = _logger(failures),
+        _fail = failures.append,
+    )
+    env.expect.that_collection(failures).contains_exactly([])
+
+    # The files are found on the `index` later, see `lock_find_files`
+    env.expect.that_dict(lock.index_urls).contains_exactly({"foo": "https://example.org/simple"})
+    foo = lock.entries[0]
+    env.expect.that_collection([
+        (d.filename, d.url, d.digest)
+        for d in foo.wheels + [foo.sdist]
+    ]).contains_exactly([
+        ("foo-1.0-py3-none-any.whl", "", "sha256:deadbaaf"),
+        ("foo-1.0.tar.gz", "", "sha256:deadbeef"),
+    ])
+
+_tests.append(_test_files_without_url)
+
 def pylock_test_suite(name):
     """Create the test suite.
 

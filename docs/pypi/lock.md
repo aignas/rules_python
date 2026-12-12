@@ -352,7 +352,11 @@ pip.configure(
   dependencies of the packages are not used to select them.
 * Each platform needs to match the top-level `requires-python`; the platforms
   that do not match the top-level `environments` are ignored with a warning.
-* The files without a `url` are ignored with a warning.
+* The files without a `url`, e.g. with only a `path`, are found on the index
+  by their `name` and hash, see {attr}`pip.parse.experimental_index_url`; the
+  `index` of the package is used if it is set. It fails if a file is not on
+  the index with the same hash or the index is disabled with
+  {attr}`pip.parse.simpleapi_skip`.
 * The `vcs` sources and the `archive` sources that are not wheels (based on
   the file name in the URL) are downloaded and built by `pip` from their URL
   when the repositories are fetched, so e.g. `git` needs to be on the host and

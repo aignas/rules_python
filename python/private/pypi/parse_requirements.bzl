@@ -31,7 +31,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load(":argparse.bzl", "argparse")
 load(":hash.bzl", "hash")
 load(":index_sources.bzl", "index_sources")
-load(":lock_model.bzl", "lock_requirements")
+load(":lock_model.bzl", "lock_find_files", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
@@ -102,6 +102,7 @@ def parse_requirements(
             pylock = pylock,
             dependency_groups = dependency_groups,
             uv_lock = uv_lock,
+            get_index_urls = get_index_urls,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             toml_decode = toml_decode,
@@ -147,6 +148,7 @@ def _parse_pylock(
         pylock,
         dependency_groups,
         uv_lock,
+        get_index_urls,
         platforms,
         extra_pip_args,
         toml_decode,
@@ -170,8 +172,19 @@ def _parse_pylock(
     if lock == None:
         return []
 
-    ret = lock_requirements(
+    entries = lock_find_files(
+        ctx,
         lock.entries,
+        get_index_urls = get_index_urls,
+        lock_name = "pylock.toml",
+        index_urls = lock.index_urls,
+        _fail = lambda msg: logger.fail(lambda: msg),
+    )
+    if entries == None:
+        return []
+
+    ret = lock_requirements(
+        entries,
         all_platforms = lock.platforms,
         platforms = platforms,
         extra_pip_args = extra_pip_args,
