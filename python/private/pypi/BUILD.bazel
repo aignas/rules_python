@@ -142,7 +142,6 @@ bzl_library(
         ":hub_exposure",
         ":hub_repository",
         ":labels",
-        ":parse_whl_name",
         ":pep508_env",
         ":pip_repository_attrs",
         ":platform",
@@ -150,6 +149,7 @@ bzl_library(
         ":simpleapi_download",
         ":unified_hub_repo",
         ":whl_library",
+        ":whl_overrides",
         "//python/private:auth",
         "//python/private:normalize_name",
         "//python/private:pyproject_utils",
@@ -202,6 +202,7 @@ bzl_library(
         ":python_tag",
         ":requirements_files_by_platform",
         ":whl_config_setting",
+        ":whl_overrides",
         ":whl_repo_name",
         "//python/private:envsubst",
         "//python/private:full_version",
@@ -290,6 +291,7 @@ bzl_library(
     deps = [
         ":parse_whl_name",
         "//python/private:repo_utils",
+        "@pypackaging.bzl//:pypackaging",
     ],
 )
 
@@ -546,6 +548,15 @@ bzl_library(
     deps = [
         ":whl_library_deps_targets",
         ":whl_library_srcs",
+    ],
+)
+
+bzl_library(
+    name = "whl_overrides",
+    srcs = ["whl_overrides.bzl"],
+    deps = [
+        ":parse_whl_name",
+        "//python/private:normalize_name",
     ],
 )
 
