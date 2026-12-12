@@ -36,6 +36,8 @@ def _cache(env, **kwargs):
             cache.get(*args, **kwargs),
         ),
         raw_facts = lambda: cache.get_facts(),
+        get_metadata = cache.get_metadata,
+        setdefault_metadata = cache.setdefault_metadata,
         expect_facts = lambda: env.expect.that_dict(cache.get_facts()),
     )
 
@@ -96,6 +98,8 @@ def _test_pypi_cache_writes_to_facts(env):
     fake_result = struct(
         sdists = {
             "sha256:sha_sdist": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0.tar.gz",
                 url = "https://pypi.org/files/pkg-1.0.0.tar.gz",
@@ -105,6 +109,8 @@ def _test_pypi_cache_writes_to_facts(env):
         },
         whls = {
             "sha256:sha_whl": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0-py3-none-any.whl",
                 url = "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl",
@@ -113,6 +119,8 @@ def _test_pypi_cache_writes_to_facts(env):
             ),
             # This won't get stored
             "sha256:sha_whl_2": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.1.0",
                 filename = "pkg-1.1.0-py3-none-any.whl",
                 url = "https://pypi.org/files/pkg-1.1.0-py3-none-any.whl",
@@ -143,9 +151,9 @@ def _test_pypi_cache_writes_to_facts(env):
 
     # Then when we get facts at the end
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",  # Facts version
+        "fact_version": "v4",  # Facts version
         "pkg@https://{PYPI_INDEX_URL}": {
-            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl||Security issue",
+            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl|||Security issue",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_sdist",
         },
     })
@@ -162,9 +170,9 @@ def _test_pypi_cache_writes_to_facts(env):
 
     # Then when we get facts at the end
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",  # Facts version
+        "fact_version": "v4",  # Facts version
         "pkg@https://{PYPI_INDEX_URL}": {
-            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl||Security issue",
+            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl|||Security issue",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_sdist",
             "https://pypi.org/files/pkg-1.1.0-py3-none-any.whl": "sha256:sha_whl_2",
         },
@@ -175,9 +183,9 @@ _tests.append(_test_pypi_cache_writes_to_facts)
 def _test_pypi_cache_reads_from_facts(env):
     """Verifies that setting a value in the cache also populates the facts store."""
     mock_ctx = mocks.mctx(facts = {
-        "fact_version": "v3",  # Facts version
+        "fact_version": "v4",  # Facts version
         "pkg@https://{PYPI_INDEX_URL}": {
-            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl||Security issue",
+            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl|||Security issue",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_sdist",
         },
     })
@@ -242,6 +250,8 @@ def _test_pypi_cache_facts_different_filename(env):
     fake_result = struct(
         sdists = {
             "sha256:sha_custom": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "custom-pkg-1.0.0.tar.gz",
                 url = "https://pypi.org/files/pkg-1.0.0.tar.gz",
@@ -260,7 +270,7 @@ def _test_pypi_cache_facts_different_filename(env):
 
     # Verify facts store includes the custom filename separated by pipe
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_custom|custom-pkg-1.0.0.tar.gz",
         },
@@ -286,7 +296,7 @@ _tests.append(_test_pypi_cache_facts_different_filename)
 def _test_pypi_cache_reads_from_facts_drops_unaccessed_dists(env):
     """Verifies that dists for unaccessed versions are dropped from computed facts."""
     mock_ctx = mocks.mctx(facts = {
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl_1.0.0",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_sdist_1.0.0",
@@ -333,7 +343,7 @@ def _test_pypi_cache_reads_from_facts_drops_unaccessed_dists(env):
 
     # get_facts() must only contain version 1.0.0 data; 1.1.0 is dropped
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:sha_whl_1.0.0",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sha_sdist_1.0.0",
@@ -351,6 +361,8 @@ def _test_pypi_cache_facts_non_sha256_round_trip(env):
         sdists = {},
         whls = {
             "sha512:whl_digest": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0-py3-none-any.whl",
                 url = "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl",
@@ -368,7 +380,7 @@ def _test_pypi_cache_facts_non_sha256_round_trip(env):
 
     # The hash algorithm is stored in the facts
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",  # Facts version
+        "fact_version": "v4",  # Facts version
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha512:whl_digest",
         },
@@ -376,7 +388,7 @@ def _test_pypi_cache_facts_non_sha256_round_trip(env):
 
     # And a cache that only has the facts reconstructs the digests
     cache = _cache(env, mctx = mocks.mctx(facts = {
-        "fact_version": "v3",  # Facts version
+        "fact_version": "v4",  # Facts version
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha512:whl_digest",
         },
@@ -406,6 +418,8 @@ def _test_pypi_cache_facts_round_trip_all_entry_shapes(env):
     fake_result = struct(
         sdists = {
             "sha256:default_sdist": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0.tar.gz",
                 url = "https://pypi.org/files/pkg-1.0.0.tar.gz",
@@ -413,6 +427,8 @@ def _test_pypi_cache_facts_round_trip_all_entry_shapes(env):
                 yanked = None,
             ),
             "sha256:yanked_sdist": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0.zip",
                 url = "https://pypi.org/files/pkg-1.0.0.zip",
@@ -422,6 +438,8 @@ def _test_pypi_cache_facts_round_trip_all_entry_shapes(env):
         },
         whls = {
             "sha256:custom_whl": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "custom_pkg-1.0.0-py3-none-any.whl",
                 url = "https://pypi.org/files/download/custom.whl",
@@ -429,6 +447,8 @@ def _test_pypi_cache_facts_round_trip_all_entry_shapes(env):
                 yanked = None,
             ),
             "sha256:custom_yanked_whl": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "custom_yanked_pkg-1.0.0-py3-none-any.whl",
                 url = "https://pypi.org/files/download/custom-yanked.whl",
@@ -450,12 +470,12 @@ def _test_pypi_cache_facts_round_trip_all_entry_shapes(env):
     cache.setdefault(key, fake_result)
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
-            "https://pypi.org/files/download/custom-yanked.whl": "sha256:custom_yanked_whl|custom_yanked_pkg-1.0.0-py3-none-any.whl|Yanked for testing",
+            "https://pypi.org/files/download/custom-yanked.whl": "sha256:custom_yanked_whl|custom_yanked_pkg-1.0.0-py3-none-any.whl||Yanked for testing",
             "https://pypi.org/files/download/custom.whl": "sha256:custom_whl|custom_pkg-1.0.0-py3-none-any.whl",
             "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:default_sdist",
-            "https://pypi.org/files/pkg-1.0.0.zip": "sha256:yanked_sdist||Security issue | use 2.0.0",
+            "https://pypi.org/files/pkg-1.0.0.zip": "sha256:yanked_sdist|||Security issue | use 2.0.0",
         },
     })
 
@@ -567,12 +587,12 @@ def _test_pypi_cache_facts_round_trip_edge_cases(env):
     cache.setdefault(key, fake_result)
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/download/renamed.whl": "|pkg-2.0.0-py3-none-any.whl",
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl?token=abc": "sha256:query|pkg-1.0.0-py3-none-any.whl",
-            "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:empty_reason||",
-            "https://pypi.org/files/pkg-2.0.0.tar.gz": "||Broken",
+            "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:empty_reason|||",
+            "https://pypi.org/files/pkg-2.0.0.tar.gz": "|||Broken",
         },
     })
 
@@ -593,6 +613,8 @@ def _test_pypi_cache_facts_no_digest_round_trip(env):
         sdists = {},
         whls = {
             "": struct(
+                metadata_sha256 = "",
+                metadata_url = "",
                 version = "1.0.0",
                 filename = "pkg-1.0.0-py3-none-any.whl",
                 url = "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl",
@@ -609,7 +631,7 @@ def _test_pypi_cache_facts_no_digest_round_trip(env):
     cache.setdefault(key, fake_result)
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://{PYPI_INDEX_URL}": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "",
         },
@@ -694,7 +716,7 @@ def _test_pypi_cache_writes_index_urls_to_facts(env):
     cache.setdefault(key, fake_result)
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
     })
 
@@ -702,7 +724,7 @@ def _test_pypi_cache_writes_index_urls_to_facts(env):
     cache.setdefault(key, fake_result)
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
         "pkg-b@https://pypi.org/simple/": "https://pypi.org/simple/pkg-b/",
     })
@@ -734,7 +756,7 @@ def _test_pypi_cache_index_and_dist_facts_do_not_collide(env):
     ))
 
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg@https://pypi.org/simple": {
             "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:whl",
         },
@@ -750,7 +772,7 @@ _tests.append(_test_pypi_cache_index_and_dist_facts_do_not_collide)
 def _test_pypi_cache_reads_index_urls_from_facts(env):
     """Verifies that reading index_urls from facts works correctly."""
     mock_ctx = mocks.mctx(facts = {
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
         "pkg-b@https://pypi.org/simple/": "https://pypi.org/simple/pkg-b/",
     })
@@ -777,7 +799,7 @@ _tests.append(_test_pypi_cache_reads_index_urls_from_facts)
 def _test_pypi_cache_reads_index_urls_from_facts_incomplete(env):
     """Verifies that incomplete index_urls facts returns None (forces fresh download)."""
     mock_ctx = mocks.mctx(facts = {
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
     })
     cache = _cache(env, mctx = mock_ctx)
@@ -796,7 +818,7 @@ def _test_pypi_cache_reads_index_urls_from_facts_drops_unaccessed(env):
     removed from all requirements files) get cleaned up from the lockfile.
     """
     mock_ctx = mocks.mctx(facts = {
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
         "pkg-b@https://pypi.org/simple/": "https://pypi.org/simple/pkg-b/",
         "pkg-c@https://pypi.org/simple/": "https://pypi.org/simple/pkg-c/",
@@ -813,12 +835,142 @@ def _test_pypi_cache_reads_index_urls_from_facts_drops_unaccessed(env):
 
     # get_facts() must only return the requested (accessed) subset; pkg-c is dropped
     cache.expect_facts().contains_exactly({
-        "fact_version": "v3",
+        "fact_version": "v4",
         "pkg-a@https://pypi.org/simple/": "https://pypi.org/simple/pkg-a/",
         "pkg-b@https://pypi.org/simple/": "https://pypi.org/simple/pkg-b/",
     })
 
 _tests.append(_test_pypi_cache_reads_index_urls_from_facts_drops_unaccessed)
+
+_METADATA_SHA256 = 64 * "a"
+
+def _test_pypi_cache_facts_metadata_sha256_round_trip(env):
+    """Verifies that the METADATA sha256 of the wheels survives the facts round trip."""
+    cache = _cache(env, mctx = mocks.mctx(facts = {}))
+
+    fake_result = struct(
+        sdists = {
+            "sha256:sdist": struct(
+                version = "1.0.0",
+                filename = "pkg-1.0.0.tar.gz",
+                url = "https://pypi.org/files/pkg-1.0.0.tar.gz",
+                digest = "sha256:sdist",
+                # The sdist METADATA is not used, so it is not stored.
+                metadata_sha256 = _METADATA_SHA256,
+                metadata_url = "https://pypi.org/files/pkg-1.0.0.tar.gz.metadata",
+                yanked = None,
+            ),
+        },
+        whls = {
+            "sha256:whl": struct(
+                version = "1.0.0",
+                filename = "pkg-1.0.0-py3-none-any.whl",
+                url = "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl",
+                digest = "sha256:whl",
+                metadata_sha256 = _METADATA_SHA256,
+                metadata_url = "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl.metadata",
+                yanked = None,
+            ),
+            "sha256:yanked": struct(
+                version = "1.0.0",
+                filename = "pkg-1.0.0-py3-none-manylinux_2_17_x86_64.whl",
+                url = "https://pypi.org/files/pkg-1.0.0-py3-none-manylinux_2_17_x86_64.whl",
+                digest = "sha256:yanked",
+                metadata_sha256 = _METADATA_SHA256,
+                metadata_url = "https://pypi.org/files/pkg-1.0.0-py3-none-manylinux_2_17_x86_64.whl.metadata",
+                yanked = "Broken",
+            ),
+        },
+        hashes_by_version = {
+            "1.0.0": ["sha256:sdist", "sha256:whl", "sha256:yanked"],
+        },
+    )
+
+    key = ("https://{PYPI_INDEX_URL}/pkg/", "https://pypi.org/simple/pkg/", ["1.0.0"])
+    cache.setdefault(key, fake_result)
+
+    cache.expect_facts().contains_exactly({
+        "fact_version": "v4",
+        "pkg@https://{PYPI_INDEX_URL}": {
+            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:whl||" + _METADATA_SHA256,
+            "https://pypi.org/files/pkg-1.0.0-py3-none-manylinux_2_17_x86_64.whl": "sha256:yanked||" + _METADATA_SHA256 + "|Broken",
+            "https://pypi.org/files/pkg-1.0.0.tar.gz": "sha256:sdist",
+        },
+    })
+
+    cache2 = _cache(env, mctx = mocks.mctx(facts = cache.raw_facts()))
+    got = cache2.get(key)
+    got.whls().contains_exactly(fake_result.whls)
+    got.sdists().contains_exactly({
+        "sha256:sdist": struct(
+            version = "1.0.0",
+            filename = "pkg-1.0.0.tar.gz",
+            url = "https://pypi.org/files/pkg-1.0.0.tar.gz",
+            digest = "sha256:sdist",
+            metadata_sha256 = "",
+            metadata_url = "",
+            yanked = None,
+        ),
+    })
+
+_tests.append(_test_pypi_cache_facts_metadata_sha256_round_trip)
+
+def _test_pypi_cache_ignores_v3_facts(env):
+    """Verifies that the v3 facts without the METADATA sha256 are fetched again."""
+    cache = _cache(env, mctx = mocks.mctx(facts = {
+        "fact_version": "v3",
+        "metadata@sha256:" + _METADATA_SHA256: {"name": "pkg", "version": "1.0.0"},
+        "pkg@https://{PYPI_INDEX_URL}": {
+            "https://pypi.org/files/pkg-1.0.0-py3-none-any.whl": "sha256:whl",
+        },
+    }))
+
+    key = ("https://{PYPI_INDEX_URL}/pkg/", "https://pypi.org/simple/pkg/", ["1.0.0"])
+    cache.get(key).equals(None)
+    env.expect.that_bool(cache.get_metadata(_METADATA_SHA256) == None).equals(True)
+    cache.expect_facts().contains_exactly({})
+
+_tests.append(_test_pypi_cache_ignores_v3_facts)
+
+def _test_pypi_cache_metadata_facts_round_trip(env):
+    """Verifies that the parsed METADATA files are stored and read as facts."""
+    value = {
+        "name": "pkg",
+        "provides_extra": ["socks"],
+        "requires_dist": ["bar", "pysocks; extra == \"socks\""],
+        "version": "1.0.0",
+    }
+    cache = _cache(env, mctx = mocks.mctx(facts = {}))
+    env.expect.that_bool(cache.get_metadata(_METADATA_SHA256) == None).equals(True)
+    env.expect.that_dict(cache.setdefault_metadata(_METADATA_SHA256, value)).contains_exactly(value)
+    cache.expect_facts().contains_exactly({
+        "fact_version": "v4",
+        "metadata@sha256:" + _METADATA_SHA256: value,
+    })
+
+    # Only the used entries are kept in the facts.
+    facts = dict(cache.raw_facts())
+    facts["metadata@sha256:" + 64 * "b"] = {"name": "stale", "version": "1.0.0"}
+    cache2 = _cache(env, mctx = mocks.mctx(facts = facts))
+    env.expect.that_dict(cache2.get_metadata(_METADATA_SHA256)).contains_exactly(value)
+    cache2.expect_facts().contains_exactly({
+        "fact_version": "v4",
+        "metadata@sha256:" + _METADATA_SHA256: value,
+    })
+
+_tests.append(_test_pypi_cache_metadata_facts_round_trip)
+
+def _test_pypi_cache_metadata_memory(env):
+    """Verifies that the parsed METADATA files are cached without facts."""
+    cache = _cache(env, mctx = None)
+    cache.setdefault_metadata(_METADATA_SHA256, {"name": "pkg", "version": "1.0.0"})
+    env.expect.that_dict(cache.get_metadata(_METADATA_SHA256)).contains_exactly({
+        "name": "pkg",
+        "version": "1.0.0",
+    })
+    env.expect.that_dict(cache.raw_facts()).contains_exactly({})
+
+_tests.append(_test_pypi_cache_metadata_memory)
 
 def pypi_cache_test_suite(name):
     test_suite(

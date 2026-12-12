@@ -21,7 +21,12 @@ load(":version_from_filename.bzl", "version_from_filename")
 #      `<distribution>@<root_url>`. Each distribution URL maps to a single
 #      string with only the information that cannot be derived from the URL:
 #      `<digest>[|<filename>[|<yanked>]]`.
-_FACT_VERSION = "v3"
+# v4: the distribution entries also have the sha256 of the wheel METADATA file
+#      (PEP 658), `<digest>[|<filename>[|<metadata_sha256>[|<yanked>]]]`, and
+#      the parsed METADATA files are stored as facts keyed by
+#      `metadata@sha256:<metadata_sha256>`. The v3 facts are not used, so the
+#      Simple API is queried again once and the facts are rewritten.
+_FACT_VERSION = "v4"
 
 def pypi_cache(mctx = None, store = None):
     """The cache for PyPI index queries.
@@ -46,6 +51,11 @@ def pypi_cache(mctx = None, store = None):
         setdefault = lambda key, parsed_result: _pypi_cache_setdefault(self, key, parsed_result),
         get = lambda key: _pypi_cache_get(self, key),
         get_facts = lambda: _pypi_cache_get_facts(self),
+        get_metadata = lambda sha256: _pypi_cache_get_metadata(self, sha256),
+        setdefault_metadata = lambda sha256, value: _pypi_cache_setdefault_metadata(self, sha256, value),
+        # The parsed METADATA files by their sha256.
+        # dict[str sha256, dict[str, str | list[str]]]
+        _metadata = {},
     )
 
     # buildifier: enable=uninitialized
@@ -104,6 +114,50 @@ def _pypi_cache_get(self, key):
         self._facts.setdefault(index_url, cached)
 
     return cached
+
+def _pypi_cache_get_metadata(self, sha256):
+    """Return the parsed METADATA file from the cache.
+
+    The value is kept in the facts if it is found, so that only the METADATA
+    files that are used are in the lock file.
+
+    Args:
+        self: {type}`struct` The self of this implementation.
+        sha256: {type}`str` The sha256 of the METADATA file.
+
+    Returns:
+        The {type}`dict` value from {obj}`metadata_fact` or `None` if the
+        METADATA file is not in the cache.
+    """
+    value = self._metadata.get(sha256)
+    if value != None:
+        if self._facts:
+            self._facts.set_metadata(sha256, value)
+        return value
+
+    if not self._facts:
+        return None
+
+    value = self._facts.get_metadata(sha256)
+    if value != None:
+        self._metadata[sha256] = value
+    return value
+
+def _pypi_cache_setdefault_metadata(self, sha256, value):
+    """Store the parsed METADATA file if not yet cached.
+
+    Args:
+        self: {type}`struct` The self of this implementation.
+        sha256: {type}`str` The sha256 of the METADATA file.
+        value: {type}`dict` The value from {obj}`metadata_fact`.
+
+    Returns:
+        The cached value.
+    """
+    value = self._metadata.setdefault(sha256, value)
+    if self._facts:
+        self._facts.set_metadata(sha256, value)
+    return value
 
 def _pypi_cache_get_facts(self):
     if not self._facts:
@@ -205,6 +259,18 @@ def facts_cache(known_facts, facts_version = _FACT_VERSION):
             facts_version,
         ),
         setdefault = lambda url, value: _store_facts(facts, facts_version, url, value),
+        get_metadata = lambda sha256: _get_metadata_from_facts(
+            facts,
+            known_facts,
+            sha256,
+            facts_version,
+        ),
+        set_metadata = lambda sha256, value: _store_metadata_facts(
+            facts,
+            facts_version,
+            sha256,
+            value,
+        ),
         known_facts = known_facts,
         facts = facts,
     )
@@ -242,7 +308,7 @@ def _get_from_facts(facts, known_facts, index_url, requested_versions, facts_ver
             # so skip anything that is not an encoded entry instead of failing.
             continue
 
-        filename, digest, yanked = _decode_dist_entry(entry, url)
+        filename, digest, metadata_sha256, yanked = _decode_dist_entry(entry, url)
 
         version = version_from_filename(filename)
         if version not in requested_versions:
@@ -265,8 +331,10 @@ def _get_from_facts(facts, known_facts, index_url, requested_versions, facts_ver
             digest = digest,
             filename = filename,
             version = version,
-            metadata_url = "",
-            metadata_sha256 = "",
+            # The METADATA URL is always derived from the distribution URL,
+            # see `parse_simpleapi_html`.
+            metadata_url = url + ".metadata" if metadata_sha256 else "",
+            metadata_sha256 = metadata_sha256,
             url = url,
             yanked = yanked,
         ))
@@ -295,6 +363,38 @@ def _get_from_facts(facts, known_facts, index_url, requested_versions, facts_ver
         },
     )
 
+def _get_metadata_from_facts(facts, known_facts, sha256, facts_version):
+    if known_facts.get("fact_version") != facts_version:
+        return None
+
+    key = _metadata_fact_key(sha256)
+    value = known_facts.get(key)
+    if type(value) != "dict" or not value.get("name"):
+        # Defensive: the facts come from a user-editable lockfile, so treat
+        # anything unexpected as missing, then it is downloaded again.
+        return None
+
+    # Persist the fact for the next run because we have used it.
+    facts["fact_version"] = facts_version
+    facts[key] = value
+    return value
+
+def _store_metadata_facts(facts, facts_version, sha256, value):
+    facts["fact_version"] = facts_version
+    facts[_metadata_fact_key(sha256)] = value
+    return value
+
+def _metadata_fact_key(sha256):
+    """Return the fact key for a parsed METADATA file.
+
+    Args:
+        sha256: {type}`str` The sha256 of the METADATA file.
+
+    Returns:
+        {type}`str` The fact key, e.g. `metadata@sha256:<sha256>`.
+    """
+    return "metadata@sha256:" + sha256
+
 def _store_facts(facts, fact_version, index_url, value):
     """Store values as facts in the lock file.
 
@@ -316,6 +416,14 @@ def _store_facts(facts, fact_version, index_url, value):
       # From the package page, e.g. `foo@https://pypi.org/simple`
       "<distribution>@<root_url>": {
         "<dist url>": "<encoded entry>",  # see `_encode_dist_entry`
+      },
+
+      # From the wheel METADATA files, see `_store_metadata_facts`.
+      "metadata@sha256:<metadata_sha256>": {
+        "name": "<name>",
+        "version": "<version>",
+        "requires_dist": ["<name>[<extras>]; <marker>"],  # optional
+        "provides_extra": ["<extra>"],  # optional
       },
     }
     ```
@@ -383,18 +491,22 @@ def _dist_fact_key(index_url):
 def _encode_dist_entry(digest, dist):
     """Encode a distribution into a compact string.
 
-    The format is `<digest>[|<filename>[|<yanked>]]`. Only the digest is
-    stored if the filename can be derived from the URL and the distribution
-    is not yanked, which is the common case. Otherwise the optional fields are
-    appended in a fixed order so that reading the value back is unambiguous:
+    The format is `<digest>[|<filename>[|<metadata_sha256>[|<yanked>]]]`.
+    Only the digest is stored if the filename can be derived from the URL,
+    there is no METADATA file and the distribution is not yanked, which is
+    the common case for the sdists. Otherwise the optional fields are
+    appended in a fixed order so that reading the value back is unambiguous,
+    e.g.:
 
     * `<digest>` - the filename is the URL basename and it is not yanked.
     * `<digest>|<filename>` - the filename differs from the URL basename.
-    * `<digest>||<yanked>` - the filename is the URL basename and it is yanked.
-    * `<digest>|<filename>|<yanked>` - both differ.
+    * `<digest>||<metadata_sha256>` - the wheel has a METADATA file.
+    * `<digest>|||<yanked>` - the filename is the URL basename and it is
+      yanked.
 
     The yank reason is the last field, so it may itself contain `|`. An empty
-    yank reason is still distinct from not being yanked.
+    yank reason is still distinct from not being yanked. The METADATA sha256
+    is only stored for the wheels, as only their METADATA files are used.
 
     Args:
         digest: {type}`str` The canonical `<algo>:<digest>` value.
@@ -404,15 +516,23 @@ def _encode_dist_entry(digest, dist):
         {type}`str` The compact representation of the distribution.
     """
     _, _, default_filename = dist.url.rpartition("/")
-    has_diff = dist.filename != default_filename
-    is_yanked = dist.yanked != None
+    filename = dist.filename if dist.filename != default_filename else ""
+    metadata_sha256 = ""
+    if dist.filename.endswith(".whl"):
+        metadata_sha256 = dist.metadata_sha256
 
-    if is_yanked:
-        return "|".join([digest, dist.filename if has_diff else "", dist.yanked])
-    elif has_diff:
-        return digest + "|" + dist.filename
-    else:
-        return digest
+    fields = [digest, filename, metadata_sha256]
+    if dist.yanked != None:
+        fields.append(dist.yanked)
+
+    # Drop the empty optional fields at the end, the yank reason is never
+    # dropped, because an empty reason still means that it is yanked.
+    for _ in range(len(fields) - 1):
+        if fields[-1] or len(fields) == 4:
+            break
+        fields.pop()
+
+    return "|".join(fields)
 
 def _decode_dist_entry(entry, url):
     """Decode a distribution from its compact string representation.
@@ -424,14 +544,15 @@ def _decode_dist_entry(entry, url):
             filename.
 
     Returns:
-        A tuple of `(filename, digest, yanked)`.
+        A tuple of `(filename, digest, metadata_sha256, yanked)`.
     """
-    parts = entry.split("|", 2)
+    parts = entry.split("|", 3)
     digest = parts[0]
     filename = parts[1] if len(parts) > 1 else ""
-    yanked = parts[2] if len(parts) > 2 else None
+    metadata_sha256 = parts[2] if len(parts) > 2 else ""
+    yanked = parts[3] if len(parts) > 3 else None
 
     if not filename:
         _, _, filename = url.rpartition("/")
 
-    return filename, digest, yanked
+    return filename, digest, metadata_sha256, yanked
