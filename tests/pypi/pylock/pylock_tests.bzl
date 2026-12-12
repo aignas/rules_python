@@ -271,6 +271,61 @@ def _test_sources(env):
 
 _tests.append(_test_sources)
 
+def _test_local_wheels(env):
+    failures = []
+    contents = """\
+lock-version = "1.0"
+
+[[packages]]
+name = "foo"
+version = "1.0.0"
+wheels = [
+    { url = "https://example.org/foo-1.0.0-py3-none-any.whl", hashes = { sha256 = "deadbeef" } },
+    { path = "dist/foo-1.0.0-cp312-cp312-manylinux_2_17_x86_64.whl", hashes = { sha256 = "deadbaaf" } },
+]
+"""
+    lock = pylock_entries(
+        toml.decode(contents),
+        all_platforms = sorted(_PLATFORMS),
+        platforms = _PLATFORMS,
+        # The version `1.0` is equal to the locked `1.0.0`
+        local_wheels = [Label("//:dist/foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl")],
+        logger = _logger(failures),
+        _fail = failures.append,
+    )
+    got = lock_requirements(lock.entries, all_platforms = lock.platforms, platforms = _PLATFORMS, logger = _logger(failures))
+
+    # The local wheel is only used on the platforms that it supports
+    env.expect.that_collection([
+        (s.filename, s.target_platforms, getattr(s, "whl_file", None))
+        for r in got
+        for s in r.srcs
+    ]).contains_exactly([
+        ("foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl", ["linux_x86_64"], str(Label("//:dist/foo-1.0-cp312-cp312-manylinux_2_17_x86_64.whl"))),
+        ("foo-1.0.0-py3-none-any.whl", ["osx_aarch64"], None),
+    ])
+    env.expect.that_collection(failures).contains_exactly([
+        "The pylock.toml package 'foo' has files without a 'url', which are ignored, use the 'local_wheels' instead",
+    ])
+
+    # A local wheel that is not in the lock file is an error
+    failures = []
+    lock = pylock_entries(
+        toml.decode(contents),
+        all_platforms = sorted(_PLATFORMS),
+        platforms = _PLATFORMS,
+        local_wheels = [Label("//:foo-2.0-py3-none-any.whl")],
+        logger = _logger(failures),
+        _fail = failures.append,
+    )
+    env.expect.that_bool(lock == None).equals(True)
+    env.expect.that_collection(failures).contains_exactly([
+        "The pylock.toml package 'foo' has files without a 'url', which are ignored, use the 'local_wheels' instead",
+        "The local wheel '{}' does not match the version of any package in the lock file".format(Label("//:foo-2.0-py3-none-any.whl")),
+    ])
+
+_tests.append(_test_local_wheels)
+
 def pylock_test_suite(name):
     """Create the test suite.
 

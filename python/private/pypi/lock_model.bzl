@@ -9,7 +9,7 @@ distribution for each target platform and returns the same structs as
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":select_whl.bzl", "select_whl")
 
-def lock_dist(*, filename, url, digest, requirement = ""):
+def lock_dist(*, filename, url, digest, requirement = "", file = ""):
     """A distribution file (a wheel or an sdist) of a locked package.
 
     Args:
@@ -20,6 +20,8 @@ def lock_dist(*, filename, url, digest, requirement = ""):
         requirement: {type}`str` a direct reference that `pip` builds the
             file from (e.g. `https://example.org/foo.tar.gz --hash=...`), it
             is used instead of the pinned version if it is set.
+        file: {type}`str` the label of a local file to use instead of the
+            URL, empty if there is none.
 
     Returns:
         {type}`struct` the distribution.
@@ -29,6 +31,7 @@ def lock_dist(*, filename, url, digest, requirement = ""):
         url = url,
         digest = digest,
         requirement = requirement,
+        file = file,
     )
 
 def lock_entry(
@@ -39,6 +42,7 @@ def lock_entry(
         index_url = "",
         extras = [],
         wheels = [],
+        local_wheels = [],
         sdist = None,
         direct_requirement = ""):
     """A single locked package.
@@ -52,6 +56,8 @@ def lock_entry(
         index_url: {type}`str` the index URL of the package.
         extras: {type}`list[str]` the extras to install.
         wheels: {type}`list[struct]` the {obj}`lock_dist` wheels.
+        local_wheels: {type}`list[struct]` the {obj}`lock_dist` local wheels,
+            which are preferred over the `wheels`.
         sdist: {type}`struct | None` the {obj}`lock_dist` sdist.
         direct_requirement: {type}`str` a direct reference that `pip` builds
             the package from (e.g. `git+https://...@<commit>`), used when
@@ -67,6 +73,7 @@ def lock_entry(
         index_url = index_url,
         extras = extras,
         wheels = wheels,
+        local_wheels = local_wheels,
         sdist = sdist,
         direct_requirement = direct_requirement,
     )
@@ -117,9 +124,11 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
                 continue
 
             best_wheel = None
-            if entry.wheels:
+            for whls in [entry.local_wheels, entry.wheels]:
+                if best_wheel or not whls:
+                    continue
                 best_wheel = select_whl(
-                    whls = entry.wheels,
+                    whls = whls,
                     python_version = platform.env.get("python_full_version", "3"),
                     whl_platform_tags = platform.whl_platform_tags,
                     whl_abi_tags = platform.whl_abi_tags,
@@ -149,22 +158,26 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
         # Group platforms by resolved source
         src_to_plats = {}
         for p, src in plat_to_src.items():
-            key = src.dist.filename + src.dist.digest
+            key = src.dist.filename + src.dist.digest + src.dist.file
             src_to_plats.setdefault(key, struct(src = src, plats = [])).plats.append(p)
 
         for val in src_to_plats.values():
             src = val.src.dist
-            requirement_line = val.src.requirement_line
-            info["resolved_srcs"].append(struct(
+            fields = dict(
                 distribution = name,
                 extra_pip_args = extra_pip_args or [],
-                requirement_line = requirement_line,
+                requirement_line = val.src.requirement_line,
                 target_platforms = sorted(val.plats),
                 filename = src.filename,
                 digest = src.digest,
                 url = src.url,
                 yanked = None,
-            ))
+            )
+            if src.file:
+                # Only the local wheels have it, so that the other sources
+                # are the same as the ones from the requirements files.
+                fields["whl_file"] = src.file
+            info["resolved_srcs"].append(struct(**fields))
 
     ret = []
     for norm_name, info in sorted(packages.items()):

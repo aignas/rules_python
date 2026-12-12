@@ -1810,6 +1810,40 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
 
 _tests.append(_test_pipstar_platforms_limit)
 
+def _test_uv_lock_local_wheels(env):
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": """{"package":[{"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"1.0.0","wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-1.0-py3-none-any.whl"}]}]}""",
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+            # The version `1.0` is equal to the locked `1.0.0`
+            local_wheels = [Label("//:foo-1.0-py3-none-any.whl")],
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.exposed_packages().contains_exactly(["foo"])
+    pypi.whl_libraries().contains_exactly({
+        "pypi_315_foo_1_0_py3_none_any": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "foo-1.0-py3-none-any.whl",
+            "requirement": "foo==1.0.0",
+            "whl_file": str(Label("//:foo-1.0-py3-none-any.whl")),
+        },
+    })
+
+_tests.append(_test_uv_lock_local_wheels)
+
 def _test_pylock(env):
     builder = hub_builder(env)
     builder.pip_parse(

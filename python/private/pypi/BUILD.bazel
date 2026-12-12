@@ -386,6 +386,8 @@ bzl_library(
         ":hash",
         ":lock_model",
         ":pep508_evaluate",
+        ":uv_lock",
+        ":version_eq",
         "//python/private:normalize_name",
         "@pypackaging.bzl//:pypackaging",
     ],
@@ -470,7 +472,9 @@ bzl_library(
     deps = [
         ":hash",
         ":lock_model",
+        ":parse_whl_name",
         ":pep508_evaluate",
+        ":version_eq",
         "//python/private:normalize_name",
         "//python/uv/private:uv_lock_to_requirements",
     ],

@@ -324,7 +324,8 @@ pip.parse(
   dependencies of the packages are not used to select them.
 * Each platform needs to match the top-level `requires-python`; the platforms
   that do not match the top-level `environments` are ignored with a warning.
-* The files without a `url` are ignored with a warning.
+* The files without a `url` are ignored with a warning, use
+  {attr}`pip.parse.local_wheels` for them.
 * The `vcs` sources and the `archive` sources that are not wheels (based on
   the file name in the URL) are downloaded and built by `pip` from their URL
   when the repositories are fetched, so e.g. `git` needs to be on the host and

@@ -50,6 +50,7 @@ def parse_requirements(
         uv_lock = None,
         pylock = None,
         pylock_select = [],
+        local_wheels = [],
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -77,6 +78,9 @@ def parse_requirements(
             pylock.toml file, which is used instead of the requirements files.
         pylock_select: {type}`list[str]` the extras and the dependency groups
             of the `pylock` to select, see {attr}`pip.parse.pylock_select`.
+        local_wheels: {type}`list[Label]` the local wheels to use instead of
+            the locked wheels of the same package version. Only supported
+            with the `uv_lock` or the `pylock`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -100,6 +104,7 @@ def parse_requirements(
             pylock = pylock,
             pylock_select = pylock_select,
             uv_lock = uv_lock,
+            local_wheels = local_wheels,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             toml_decode = toml_decode,
@@ -120,6 +125,7 @@ def parse_requirements(
                 all_platforms = all_platforms,
                 platforms = platforms,
                 logger = logger,
+                local_wheels = local_wheels,
             ),
             all_platforms = all_platforms,
             platforms = platforms,
@@ -128,6 +134,10 @@ def parse_requirements(
         )
         logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
         return ret
+
+    if local_wheels:
+        logger.fail(lambda: "The local wheels are only supported with a 'uv_lock' or a 'pylock'")
+        return []
 
     return _parse_requirements_from_req_files(
         ctx = ctx,
@@ -145,6 +155,7 @@ def _parse_pylock(
         pylock,
         pylock_select,
         uv_lock,
+        local_wheels,
         platforms,
         extra_pip_args,
         toml_decode,
@@ -162,6 +173,7 @@ def _parse_pylock(
         all_platforms = sorted(platforms.keys()),
         platforms = platforms,
         select = pylock_select,
+        local_wheels = local_wheels,
         logger = logger,
         _fail = lambda msg: logger.fail(lambda: msg),
     )

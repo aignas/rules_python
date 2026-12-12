@@ -5,6 +5,8 @@ load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
 load(":lock_model.bzl", "lock_dist", "lock_entry")
 load(":pep508_evaluate.bzl", "evaluate")
+load(":uv_lock.bzl", "local_wheels_by_name")
+load(":version_eq.bzl", "version_eq")
 
 def pylock_entries(
         pylock,
@@ -12,6 +14,7 @@ def pylock_entries(
         all_platforms,
         platforms,
         select = [],
+        local_wheels = [],
         logger,
         _fail = fail):
     """Translate the pylock.toml contents into the lock model.
@@ -33,6 +36,8 @@ def pylock_entries(
             dependency groups (`group:<name>`) of the lock file to select in
             addition to its `default-groups`, see
             {attr}`pip.parse.pylock_select`.
+        local_wheels: {type}`list[Label]` the local wheels to use instead of
+            the locked wheels of the same package version.
         logger: {type}`struct` A logger for diagnostic messages.
         _fail: {type}`callable` the function to call on errors, for tests.
 
@@ -61,6 +66,9 @@ def pylock_entries(
     )
     if envs == None:
         return None
+
+    local_by_name = local_wheels_by_name(local_wheels)
+    used_local_wheels = {}
 
     entries = []
     for pkg in pylock.get("packages", []):
@@ -100,12 +108,20 @@ def pylock_entries(
         if target_platforms == None:
             return None
 
+        local = [
+            whl
+            for whl in local_by_name.get(normalize_name(name), [])
+            if version_eq(whl.version, version)
+        ]
+        for whl in local:
+            used_local_wheels[whl.dist.file] = None
+
         sdist = pkg.get("sdist")
         wheels = pkg.get("wheels", [])
         if archive_whl:
             wheels = wheels + [archive_whl]
         if [d for d in wheels + ([sdist] if sdist else []) if "url" not in d]:
-            logger.warn(lambda: "The pylock.toml package '{}' has files without a 'url', which are ignored".format(name))
+            logger.warn(lambda: "The pylock.toml package '{}' has files without a 'url', which are ignored, use the 'local_wheels' instead".format(name))
 
         index_url = ""
         if pkg.get("index"):
@@ -119,9 +135,16 @@ def pylock_entries(
             target_platforms = target_platforms,
             index_url = index_url,
             wheels = [_dist(wheel) for wheel in wheels if "url" in wheel],
+            local_wheels = [whl.dist for whl in local],
             sdist = _dist(sdist) if sdist and "url" in sdist else None,
             direct_requirement = direct_requirement,
         ))
+
+    for whls in local_by_name.values():
+        for whl in whls:
+            if whl.dist.file not in used_local_wheels:
+                _fail("The local wheel '{}' does not match the version of any package in the lock file".format(whl.dist.file))
+                return None
 
     return struct(
         # list[struct]: the `lock_entry` values.
