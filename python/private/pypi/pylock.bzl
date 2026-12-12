@@ -22,7 +22,10 @@ def pylock_entries(
     The `default-groups` of the lock file are selected, see `select` for the
     other groups and the extras. A package is used on the platforms where its
     `marker` is true; the dependency graph is not used, as the standard
-    requires.
+    requires. The `vcs` sources and the `archive` sources that are not wheels
+    are built by pip from their URL, the `archive` wheels are used like the
+    other wheels and the `directory` sources are the local projects, which are
+    ignored.
 
     Args:
         pylock: {type}`dict` The decoded pylock.toml contents.
@@ -71,11 +74,33 @@ def pylock_entries(
     for pkg in pylock.get("packages", []):
         name = pkg["name"]
         version = pkg.get("version", "")
-        for key in ["vcs", "archive", "directory"]:
-            if key in pkg:
-                _fail("The pylock.toml package '{}' has a '{}' source, which is not supported".format(name, key))
+        if "directory" in pkg:
+            # A local project, e.g. the project that the lock file is for.
+            logger.debug(lambda: "Ignoring the pylock.toml package '{}' from the directory '{}'".format(
+                name,
+                pkg["directory"].get("path"),
+            ))
+            continue
+
+        direct_requirement = ""
+        archive_whl = None
+        if "vcs" in pkg:
+            direct_requirement = _vcs_requirement(name, pkg["vcs"], _fail = _fail)
+            if not direct_requirement:
                 return None
-        if not version:
+        elif "archive" in pkg:
+            archive = pkg["archive"]
+            if "url" not in archive:
+                _fail("The pylock.toml package '{}' has an 'archive' without a 'url', which is not supported".format(name))
+                return None
+            if _dist(archive).filename.endswith(".whl"):
+                archive_whl = archive
+            else:
+                # Let pip build the archive from its URL with the hash, so
+                # that it verifies the download and does not use a wheel
+                # from the index instead.
+                direct_requirement = _archive_requirement(archive)
+        if not version and not direct_requirement:
             _fail("The pylock.toml package '{}' has no 'version'".format(name))
             return None
 
@@ -93,6 +118,8 @@ def pylock_entries(
 
         sdist = pkg.get("sdist")
         wheels = pkg.get("wheels", [])
+        if archive_whl:
+            wheels = wheels + [archive_whl]
         if [d for d in wheels + ([sdist] if sdist else []) if "url" not in d]:
             logger.warn(lambda: "The pylock.toml package '{}' has files without a 'url', which are ignored, use the 'local_wheels' instead".format(name))
 
@@ -110,6 +137,7 @@ def pylock_entries(
             wheels = [_dist(wheel) for wheel in wheels if "url" in wheel],
             local_wheels = [whl.dist for whl in local],
             sdist = _dist(sdist) if sdist and "url" in sdist else None,
+            direct_requirement = direct_requirement,
         ))
 
     for whls in local_by_name.values():
@@ -236,6 +264,32 @@ def _target_platforms(pkg, envs, *, _fail):
             ))
             return None
     return target_platforms
+
+def _vcs_requirement(name, vcs, *, _fail):
+    """Turn a `vcs` source into a pip direct reference, `None` on errors."""
+    if vcs.get("type") not in ["git", "hg", "svn", "bzr"] or not vcs.get("url") or not vcs.get("commit-id"):
+        _fail("The pylock.toml package '{}' needs a 'vcs' source of the 'git', 'hg', 'svn' or 'bzr' type with a 'url' (not a 'path') and a 'commit-id'".format(name))
+        return None
+
+    url = vcs["url"]
+    if not url.startswith(vcs["type"] + "+"):
+        url = "{}+{}".format(vcs["type"], url)
+    requirement = "{}@{}".format(url, vcs["commit-id"])
+    if vcs.get("subdirectory"):
+        requirement += "#subdirectory={}".format(vcs["subdirectory"])
+    return requirement
+
+def _archive_requirement(archive):
+    """Turn an `archive` source into a pip direct reference with its hash."""
+    fragments = [
+        "{}={}".format(algo, hex_digest)
+        for algo, hex_digest in sorted(archive.get("hashes", {}).items())
+    ][:1]
+    if archive.get("subdirectory"):
+        fragments.append("subdirectory={}".format(archive["subdirectory"]))
+    if not fragments:
+        return archive["url"]
+    return "{}#{}".format(archive["url"], "&".join(fragments))
 
 def _requires_python(specifiers, env):
     """Check the Python version of an env against a specifier set, e.g. `>=3.9,<4`."""

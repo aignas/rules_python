@@ -326,8 +326,12 @@ pip.parse(
   that do not match the top-level `environments` are ignored with a warning.
 * The files without a `url` are ignored, use {attr}`pip.parse.local_wheels`
   for them.
-* The packages from the `vcs`, `archive` and `directory` sources are not
-  supported yet ({gh-issue}`2787`).
+* The `vcs` sources and the `archive` sources that are not wheels (based on
+  the file name in the URL) are downloaded and built by `pip` from their URL
+  when the repositories are fetched, so e.g. `git` needs to be on the host and
+  the Bazel downloader is not used for them. The `archive` wheels are used
+  like the other wheels and the `directory` sources, the local projects, are
+  ignored.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::

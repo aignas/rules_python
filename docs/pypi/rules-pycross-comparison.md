@@ -202,8 +202,8 @@ module. Do not depend on the same distribution from both in one binary.
 |---|---|---|
 | `uv.lock` | {attr}`pip.parse.uv_lock` | have |
 | uv workspace members, `projects`, `default-groups`, `extra_project_files` | the uv workspace members are used as the roots; {obj}`pip.configure` reads one `pyproject.toml` | partial |
-| `pylock.toml` | {attr}`pip.parse.pylock`; the `default-groups` are installed and {attr}`pip.parse.pylock_select` adds the groups and the extras for the hub, rules_pycross selects them for each repo; `vcs`, `archive` and `directory` sources are planned | partial |
-| `pdm.lock`, `poetry.lock` | export them to `pylock.toml` (`pdm export -f pylock`, `poetry-plugin-export` 1.10+) for {attr}`pip.parse.pylock` | partial: no `vcs`, `archive` or `directory` sources |
+| `pylock.toml` | {attr}`pip.parse.pylock`; the `default-groups` are installed and {attr}`pip.parse.pylock_select` adds the groups and the extras for the hub, rules_pycross selects them for each repo; the `vcs` and `archive` sources are built by `pip` | partial |
+| `pdm.lock`, `poetry.lock` | export them to `pylock.toml` (`pdm export -f pylock`, `poetry-plugin-export` 1.10+) for {attr}`pip.parse.pylock` | have |
 | dependency groups, `transitive` | {obj}`pip.configure`; `transitive` only together with `*` | have |
 | `;testonly` | none, see {gh-pr}`4428` | planned |
 | extras targets | `@hub//pkg:[]` and `@hub//pkg:[extra]` | have |
