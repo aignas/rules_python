@@ -71,6 +71,58 @@ def lock_entry(
         direct_requirement = direct_requirement,
     )
 
+def lock_select(select, *, available, default, attr, lock_name, _fail = fail):
+    """Select the dependency groups and the extras of a lock file.
+
+    Args:
+        select: {type}`list[str]` the values of the `attr` attribute:
+            `group:<name>`, `optional:<name>`, `group:*`, `optional:*` or
+            `*`.
+        available: {type}`dict[str, list[str]]` the names of the `group` and
+            the `optional` kinds that the lock file has.
+        default: {type}`dict[str, list[str]]` the names of each kind that
+            are selected without the `select` values.
+        attr: {type}`str` the name of the attribute for the messages.
+        lock_name: {type}`str` the name of the lock file for the messages.
+        _fail: {type}`callable` the function to call on errors, for tests.
+
+    Returns:
+        {type}`dict[str, list[str]] | None` the selected names of each kind
+        as they are written in the lock file, or `None` on errors.
+    """
+    selected = {kind: list(default.get(kind, [])) for kind in available}
+    for spec in select:
+        if spec == "*":
+            kinds = ["group", "optional"]
+            name = "*"
+        else:
+            kind, _, name = spec.partition(":")
+            kinds = [kind]
+        if not name or [k for k in kinds if k not in available]:
+            _fail("Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in '{}', got: '{}'".format(attr, spec))
+            return None
+
+        for kind in kinds:
+            names = {normalize_name(n): n for n in available[kind]}
+            if name == "*":
+                wanted = names.values()
+            elif normalize_name(name) in names:
+                wanted = [names[normalize_name(name)]]
+            else:
+                _fail("The {} does not have '{}' from '{}', it has: {}".format(
+                    lock_name,
+                    spec,
+                    attr,
+                    sorted(["{}:{}".format(kind, n) for n in available[kind]]),
+                ))
+                return None
+
+            for n in wanted:
+                if n not in selected[kind]:
+                    selected[kind].append(n)
+
+    return selected
+
 def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
     """Select the distributions of the locked packages for each platform.
 

@@ -3,7 +3,7 @@
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry")
+load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select")
 load(":pep508_evaluate.bzl", "evaluate")
 
 def pylock_entries(
@@ -142,42 +142,20 @@ def _selection(pylock, select, *, _fail):
         {type}`struct | None` with the `extras` and the `dependency_groups`
         lists of names, or `None` on errors.
     """
-    available = {
-        "group": pylock.get("dependency-groups", []),
-        "optional": pylock.get("extras", []),
-    }
-    selected = {
+    selected = lock_select(
+        select,
+        available = {
+            "group": pylock.get("dependency-groups", []),
+            "optional": pylock.get("extras", []),
+        },
         # The groups that the installers select by default.
-        "group": list(pylock.get("default-groups", [])),
-        "optional": [],
-    }
-    for spec in select:
-        if spec == "*":
-            kinds = ["group", "optional"]
-            name = "*"
-        else:
-            kind, _, name = spec.partition(":")
-            kinds = [kind]
-        if not name or [k for k in kinds if k not in available]:
-            _fail("Expected 'group:<name>', 'optional:<name>', 'group:*', 'optional:*' or '*' in 'pylock_select', got: '{}'".format(spec))
-            return None
-
-        for kind in kinds:
-            names = {normalize_name(n): n for n in available[kind]}
-            if name == "*":
-                wanted = names.values()
-            elif normalize_name(name) in names:
-                wanted = [names[normalize_name(name)]]
-            else:
-                _fail("The pylock.toml does not have '{}' from 'pylock_select', it has: {}".format(
-                    spec,
-                    sorted(["{}:{}".format(kind, n) for n in available[kind]]),
-                ))
-                return None
-
-            for n in wanted:
-                if n not in selected[kind]:
-                    selected[kind].append(n)
+        default = {"group": pylock.get("default-groups", [])},
+        attr = "pylock_select",
+        lock_name = "pylock.toml",
+        _fail = _fail,
+    )
+    if selected == None:
+        return None
 
     return struct(
         extras = selected["optional"],
