@@ -926,8 +926,8 @@ Using the hub name `"pypi"` is deprecated and is changed to
         "local_wheels": attr.label_list(
             allow_files = [".whl"],
             doc = """\
-Local wheels to use instead of the wheels in the {attr}`uv_lock` with the same
-package name and version, e.g. wheels that are checked in or that come from
+Local wheels to use instead of the wheels in the {attr}`uv_lock` or the
+{attr}`pylock` with the same package name and version, e.g. wheels that are checked in or that come from
 another repository because they are not available on an index. The wheels are
 read when the repositories are fetched, so wheels that are built by Bazel
 actions are not supported. A local wheel is preferred over the locked wheels on
@@ -953,6 +953,36 @@ If we are in synchronous mode, then we will use the first result that we
 find in case extra indexes are specified.
 """,
             default = True,
+        ),
+        "pylock": attr.label(
+            allow_single_file = True,
+            doc = """\
+A `pylock.toml` lock file (PEP 751) to use instead of the requirements files,
+e.g. exported with `uv export --format pylock.toml`, `pdm export -f pylock` or
+`pip lock`, see {ref}`pylock-toml`.
+
+The `default-groups` of the lock file are selected, use
+{attr}`pylock_select` for the other dependency groups and the extras. It
+cannot be used together with the {attr}`uv_lock` or the requirements files.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
+        ),
+        "pylock_select": attr.string_list(
+            doc = """\
+The extras and the dependency groups of the {attr}`pylock` to install in
+addition to its `default-groups`:
+
+* `"optional:<name>"`: the extra `<name>` from the `extras` of the lock file.
+* `"group:<name>"`: the group `<name>` from its `dependency-groups`.
+* `"optional:*"` or `"group:*"`: all of the extras or the groups.
+* `"*"`: all of the extras and the groups.
+
+The syntax is the same as in {attr}`pip.configure.dependency_groups`, which
+limits what the hub exposes. A name that the lock file does not list fails.
+
+:::{versionadded} VERSION_NEXT_FEATURE
+:::""",
         ),
         "pyproject_toml": attr.label(
             mandatory = False,

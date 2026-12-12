@@ -24,7 +24,7 @@ The status words used in the tables are:
 
 | rules_pycross | rules_python | Notes |
 |---|---|---|
-| `uv`/`pdm`/`poetry`/`pylock` extensions | {obj}`pip.parse` | `pip.parse` reads `requirements.txt` files and `uv.lock`. |
+| `uv`/`pdm`/`poetry`/`pylock` extensions | {obj}`pip.parse` | `pip.parse` reads `requirements.txt`, `uv.lock` and `pylock.toml` files. |
 | `workspace` tag (one lock file) | one {obj}`pip.parse` per hub and Python version | The same `uv_lock` can be passed to several `pip.parse` calls. |
 | `repo` tag (a set of packages) | a hub repository (`hub_name`) | A workspace with N repos becomes N hubs. |
 | `repo(dependency_groups = ...)` | {obj}`pip.configure` | The groups are read from `pyproject.toml`, not from the lock file. |
@@ -202,8 +202,8 @@ module. Do not depend on the same distribution from both in one binary.
 |---|---|---|
 | `uv.lock` | {attr}`pip.parse.uv_lock` | have |
 | uv workspace members, `projects`, `default-groups`, `extra_project_files` | the uv workspace members are used as the roots; {obj}`pip.configure` reads one `pyproject.toml` | partial |
-| `pylock.toml` ({gh-issue}`2787`) | none | planned |
-| `pdm.lock`, `poetry.lock` | export them to `requirements.txt` (`pdm export -f requirements`, `poetry export`) for {attr}`pip.parse.requirements_lock`; `pylock.toml` is planned | partial |
+| `pylock.toml` | {attr}`pip.parse.pylock`; the `default-groups` are installed and {attr}`pip.parse.pylock_select` adds the groups and the extras for the hub, rules_pycross selects them for each repo; `vcs`, `archive` and `directory` sources are planned | partial |
+| `pdm.lock`, `poetry.lock` | export them to `pylock.toml` (`pdm export -f pylock`, `poetry-plugin-export` 1.10+) for {attr}`pip.parse.pylock` | partial: no `vcs`, `archive` or `directory` sources |
 | dependency groups, `transitive` | {obj}`pip.configure`; `transitive` only together with `*` | have |
 | `;testonly` | none, see {gh-pr}`4428` | planned |
 | extras targets | `@hub//pkg:[]` and `@hub//pkg:[extra]` | have |
@@ -217,7 +217,7 @@ module. Do not depend on the same distribution from both in one binary.
 | sdist builds in build actions, build backends, cross-compilation | `pip wheel` on the host | planned: extension point |
 | Rust builds (`maturin`, `setuptools-rust`) | none | gap |
 | `pre_build_patches` | none | planned |
-| `local_wheels` | {attr}`pip.parse.local_wheels` with a {attr}`pip.parse.uv_lock`; a local wheel that matches no locked version is an error, a warning in rules_pycross | have |
+| `local_wheels` | {attr}`pip.parse.local_wheels` with a {attr}`pip.parse.uv_lock` or a {attr}`pip.parse.pylock`; a local wheel that matches no locked version is an error, a warning in rules_pycross | have |
 | Simple API for files without URLs, `netrc` | {attr}`pip.default.index_url`, {attr}`pip.default.netrc`, {attr}`pip.default.auth_patterns` | have |
 | one file with two hashes | files are looked up by the lock file hash | have |
 | lock entries without a hash | downloaded without verification, with a warning | have |

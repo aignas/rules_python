@@ -44,6 +44,8 @@ def pip_parse(
         simpleapi_skip = [],
         timeout = 600,
         uv_lock = None,
+        pylock = None,
+        pylock_select = [],
         local_wheels = [],
         whl_modifications = {},
         **kwargs):
@@ -78,6 +80,8 @@ def pip_parse(
         requirements_windows = requirements_windows,
         timeout = timeout,
         uv_lock = uv_lock,
+        pylock = pylock,
+        pylock_select = pylock_select,
         local_wheels = local_wheels,
         whl_modifications = whl_modifications,
         parallel_download = False,

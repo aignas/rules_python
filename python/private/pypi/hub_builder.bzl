@@ -380,8 +380,9 @@ def _add_whl_library(self, *, python_version, whl, repo):
         self._logger.fail(lambda: (
             "Attempting to override an existing repo '{}' for config setting '{}' with a new repo '{}'. " +
             "This happens when the lock file has more than one entry (e.g. different versions or sources) " +
-            "of '{}' for the same platform, e.g. with the uv `[tool.uv] conflicts` setting, which is not " +
-            "supported. Use a separate hub for each of the conflicting groups."
+            "of '{}' for the same platform, e.g. with the uv `[tool.uv] conflicts` setting or markers that " +
+            "rules_python cannot tell apart, which is not supported. Use a separate hub for each of the " +
+            "conflicting groups."
         ).format(
             mapping[repo.config_setting],
             repo.config_setting,
@@ -572,6 +573,9 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
+    if pip_attr.pylock and _has_requirements_files(pip_attr):
+        logger.fail(lambda: "The 'pylock' cannot be used with the requirements files")
+        return
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -580,13 +584,17 @@ def _create_whl_repos(
             requirements_lock = pip_attr.requirements_lock,
             requirements_osx = pip_attr.requirements_darwin,
             requirements_windows = pip_attr.requirements_windows,
-            uv_lock = pip_attr.uv_lock,
+            # Either of the lock files can be used without the requirements
+            # files.
+            uv_lock = pip_attr.uv_lock or pip_attr.pylock,
             extra_pip_args = pip_attr.extra_pip_args,
             platforms = sorted(platforms),  # here we only need keys
             python_version = full_python_version,
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        pylock = pip_attr.pylock,
+        pylock_select = pip_attr.pylock_select,
         local_wheels = pip_attr.local_wheels,
         build_mode = self._build_mode,
         platforms = platforms,
@@ -681,6 +689,15 @@ def _create_whl_repos(
                 "so it is not available on them"
             ).format(whl.name, sorted(dropped_platforms)))
             self._exposed_packages.pop(whl.name, None)
+
+def _has_requirements_files(pip_attr):
+    return bool(
+        pip_attr.requirements_lock or
+        pip_attr.requirements_by_platform or
+        pip_attr.requirements_linux or
+        pip_attr.requirements_darwin or
+        pip_attr.requirements_windows,
+    )
 
 def _is_built_by_pip(whl_library_args):
     """Tell if the `whl_library` builds the wheel instead of using one."""
