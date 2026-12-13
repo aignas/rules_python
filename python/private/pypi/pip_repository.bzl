@@ -213,14 +213,15 @@ def _pip_repository_impl(rctx):
     bzl_packages = sorted(selected_requirements.keys())
 
     # Normalize cycles first
+    groups = circular_dependencies(
+        rctx.attr,
+        context = "pip_parse(name = '{}')".format(rctx.attr.name),
+        warn = lambda msg: logger.warn(lambda: msg),
+        error = fail,
+    )
     requirement_cycles = {
         name: sorted(sets.to_list(sets.make(deps)))
-        for name, deps in circular_dependencies(
-            rctx.attr,
-            context = "pip_parse(name = '{}')".format(rctx.attr.name),
-            warn = lambda msg: logger.warn(lambda: msg),
-            error = fail,
-        ).items()
+        for name, deps in groups.items()
     }
 
     # Check for conflicts between cycles, a package and its extras can only be
