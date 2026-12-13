@@ -563,6 +563,16 @@ bzl_library(
 )
 
 bzl_library(
+    name = "variants",
+    srcs = ["variants.bzl"],
+    deps = [
+        "//python/private:common_labels",
+        "//python/private:text_util",
+        "@bazel_skylib//rules:common_settings",
+    ],
+)
+
+bzl_library(
     name = "uv_conflicts",
     srcs = ["uv_conflicts.bzl"],
     deps = ["//python/private:normalize_name"],
