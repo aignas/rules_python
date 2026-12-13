@@ -53,6 +53,10 @@ def _test_srcs_impl(env, target):
             target.label.package,
         ),
     ])
+    py_info.direct_pyi_files().contains_exactly([
+        "{package}/site-packages/example/module.pyi",
+        "{package}/site-packages/example/py.typed",
+    ])
 
 _tests.append(_test_srcs)
 
@@ -78,25 +82,6 @@ def _test_namespace_pkgs_venvs_site_packages_impl(env, target):
     ])
 
 _tests.append(_test_namespace_pkgs_venvs_site_packages)
-
-def _test_pyi_srcs(name):
-    analysis_test(
-        name = name,
-        impl = _test_pyi_srcs_impl,
-        target = _WHEEL + ":pkg",
-        config_settings = _CONFIG_SETTINGS,
-    )
-
-def _test_pyi_srcs_impl(env, target):
-    env.expect.that_target(target).provider(
-        PyInfo,
-        factory = py_info_subject,
-    ).direct_pyi_files().contains_exactly([
-        "{package}/site-packages/example/module.pyi",
-        "{package}/site-packages/example/py.typed",
-    ])
-
-_tests.append(_test_pyi_srcs)
 
 def _test_runfiles(name):
     analysis_test(
