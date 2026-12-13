@@ -218,9 +218,9 @@ def _conflicting_uv_lock_failures(env, uv_lock):
     return logs.get("rules_python:unit-test FAIL:", [])
 
 _CONFLICT_CAUSE = (
-    "This usually happens with the uv `[tool.uv] conflicts` setting, which is not supported yet " +
-    "(see https://github.com/bazel-contrib/rules_python/issues/4644); until then use a separate lock file " +
-    "(project) and hub for each of the conflicting groups."
+    "This is a bug in rules_python: the lock file, including its uv `[tool.uv] conflicts`, should " +
+    "select one entry per platform. Please report it at https://github.com/bazel-contrib/rules_python/issues " +
+    "with the lock file."
 )
 
 def _test_uv_lock_conflicting_versions(env):
