@@ -19,12 +19,13 @@ keep working.
 
 ## The default
 
-Without any flag, the hub resolves like `uv sync` without `--extra` and
-`--group`: no item of a conflict is enabled, except that a conflict set
-defaults to its only group that is in the `[tool.uv] default-groups` of the
-project. The default groups are read from {attr}`pip.parse.pyproject_toml`,
-otherwise the uv default `["dev"]` of the project in the directory of the lock
-file applies. Extras are never enabled by default.
+Without any flag, no item of a conflict is enabled, like `uv sync
+--no-default-groups` without `--extra` and `--group`, except that a conflict
+set defaults to its only group that is in the `[tool.uv] default-groups` of the
+project, as in `rules_pycross`. The default groups are read from
+{attr}`pip.parse.pyproject_toml`. Without them no group is a default, which
+differs from `uv sync`, whose default is `["dev"]`. Extras are never enabled by
+default.
 
 A package that only the items that are not enabled use is incompatible, so
 `bazel build //...` skips the targets that depend on it, and building one of
@@ -119,6 +120,7 @@ on a binary. A venv set on a target wins over the `_variants` flags.
 | a repo that requests one item of a set selects it automatically | not supported, a hub has all of the items: set the flag or a default group |
 | no item of a requested set is enabled: an analysis error | the packages of the items are incompatible, see above |
 | `--@rules_pycross//pycross/settings:unavailable_package_mode` | {flag}`--unavailable_package_mode` |
+| `[tool.uv] default-groups` of the selected `pyproject.toml` | the same, from {attr}`pip.parse.pyproject_toml`; no default without it |
 
 :::{versionadded} VERSION_NEXT_FEATURE
 :::
