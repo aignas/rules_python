@@ -381,6 +381,11 @@ def test_self_extras_alternative_paths_with_excluded_versions(env):
 _tests.append(test_self_extras_alternative_paths_with_excluded_versions)
 
 def test_self_extras_excluded_versions(env):
+    """The excluded versions are simplified exactly.
+
+    Args:
+        env: the test environment.
+    """
     got = deps(
         "foo",
         requires_dist = [
@@ -402,9 +407,33 @@ def test_self_extras_excluded_versions(env):
     env.expect.that_collection(got.deps).contains_exactly([])
     env.expect.that_dict(got.deps_select).contains_exactly({
         "b_dep": "python_version != \"3.10\"",
-        "c_dep": "(python_version < \"3.10\") and (python_version >= \"3.9\")",
-        "d_dep": "python_version != \"3.11\"",
+        "c_dep": " and ".join([
+            "(python_version != \"3.10\")",
+            "(python_version <= \"3.10\")",
+            "(python_version >= \"3.9\")",
+        ]),
+        "d_dep": " or ".join([
+            "(python_version < \"3.10\")",
+            "(python_version == \"3.10\")",
+            "(python_version > \"3.10\" and python_version != \"3.11\")",
+        ]),
     })
+
+    # The pre- and post-releases of `3.10` are compared like in the markers
+    # as they are written.
+    for python_version, want in {
+        "3.10.post1": {"c_dep": False, "d_dep": False},
+        "3.10rc1": {"c_dep": True, "d_dep": False},
+        "3.9": {"c_dep": True, "d_dep": True},
+    }.items():
+        for dep, dep_want in want.items():
+            env.expect.where(
+                dep = dep,
+                python_version = python_version,
+            ).that_bool(evaluate(
+                got.deps_select[dep],
+                env = {"python_version": python_version},
+            )).equals(dep_want)
 
 _tests.append(test_self_extras_excluded_versions)
 
@@ -671,8 +700,10 @@ def test_local_version_equality_is_not_simplified(env):
 
 _tests.append(test_local_version_equality_is_not_simplified)
 
-def test_pre_release_bound_is_not_simplified(env):
+def test_pre_release_bounds_are_simplified_exactly(env):
     """`< "3.13.0"` does not hold for the pre-releases of `3.13.0`.
+
+    So it implies `< "3.13.0rc2"`, which holds for `3.13.0rc1`.
 
     Args:
         env: the test environment.
@@ -687,7 +718,7 @@ def test_pre_release_bound_is_not_simplified(env):
 
     env.expect.that_collection(got.deps).contains_exactly([])
     env.expect.that_dict(got.deps_select).contains_exactly({
-        "dep": "(python_full_version < \"3.13.0\") or (python_full_version < \"3.13.0rc2\")",
+        "dep": "python_full_version < \"3.13.0rc2\"",
     })
     for python_full_version, want in {
         "3.12.0": True,
@@ -699,7 +730,7 @@ def test_pre_release_bound_is_not_simplified(env):
             env = {"python_full_version": python_full_version},
         )).equals(want)
 
-_tests.append(test_pre_release_bound_is_not_simplified)
+_tests.append(test_pre_release_bounds_are_simplified_exactly)
 
 def test_self_extras_excluded_upper_bound_is_not_made_strict(env):
     """`<= "3.13.0"` and `!= "3.13.0"` hold for the pre-releases of `3.13.0`.
