@@ -23,6 +23,8 @@ Not every agent harness discovers `.agents/` automatically. Before writing a
 helper script or doing a multi-step task by hand, check for an existing skill
 and use it. Read the skill's `SKILL.md` before running its scripts.
 
+* `.agents/skills/address-review-findings`: fix review findings on local
+  branches and reply after the owner picks a fix.
 * `.agents/skills/analyze-ci-failure`: download a CI failure log and extract
   the errors.
 * `.agents/skills/buildkite-get-results`: get Buildkite build results and job
