@@ -65,6 +65,16 @@ def get_pr_checks(pr_number):
         return []
 
 
+def get_head_sha(pr_number):
+    """Returns the head commit SHA of the PR, or "" if `gh` fails."""
+    cmd = ["gh", "pr", "view", str(pr_number), "--json", "headRefOid"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"⚠️ Error fetching PR head: {res.stderr}", file=sys.stderr)
+        return ""
+    return json.loads(res.stdout).get("headRefOid", "")
+
+
 def _has_do_not_merge_label(pr_number):
     cmd = ["gh", "pr", "view", str(pr_number), "--json", "labels"]
     try:
@@ -208,7 +218,15 @@ def main():
         print(
             f"🔍 [Cycle {i + 1}/{args.max_iterations}] Polling GitHub PR #{args.pr} checks..."
         )
+        head_sha = get_head_sha(args.pr)
         checks = get_pr_checks(args.pr)
+        # Right after a push, GitHub lists no checks for the new head until
+        # the CI providers register them; an empty list is not a pass.
+        if not checks:
+            print(f"⏳ No checks registered yet for head {head_sha}; waiting...")
+            time.sleep(args.interval)
+            continue
+        print(f"ℹ️ {len(checks)} checks registered for head {head_sha}.")
 
         for check in checks:
             name = check.get("name", "unknown")
