@@ -7,7 +7,9 @@ distribution for each target platform and returns the same structs as
 """
 
 load("//python/private:normalize_name.bzl", "normalize_name")
+load(":parse_whl_name.bzl", "parse_whl_name")
 load(":select_whl.bzl", "select_whl")
+load(":version_eq.bzl", "version_eq")
 
 def lock_dist(*, filename, url, digest, requirement = "", file = ""):
     """A distribution file (a wheel or an sdist) of a locked package.
@@ -80,6 +82,74 @@ def lock_entry(
 
 # The file names of the lock files by their format, see `lock_format`.
 LOCK_FILE_NAMES = ["uv.lock", "pylock.toml", "pylock.<name>.toml"]
+
+def lock_local_wheels(labels):
+    """Group the local wheels by the normalized package name.
+
+    Args:
+        labels: {type}`list[Label]` the local wheels.
+
+    Returns:
+        {type}`dict[str, list[struct]]` the wheels of each package, see the
+        fields below.
+    """
+    ret = {}
+    for label in labels:
+        # The label may be in a subdirectory of the package.
+        _, _, filename = label.name.rpartition("/")
+        parsed = parse_whl_name(filename)
+        ret.setdefault(normalize_name(parsed.distribution), []).append(struct(
+            # str: the version in the file name of the wheel.
+            version = parsed.version,
+            # struct: the `lock_dist` of the wheel.
+            dist = lock_dist(
+                filename = filename,
+                url = "",
+                digest = "",
+                file = str(label),
+            ),
+        ))
+    return ret
+
+def lock_local_wheels_of(local_wheels, name, version, used):
+    """Get the local wheels of a locked package version.
+
+    Args:
+        local_wheels: {type}`dict[str, list[struct]]` from
+            {obj}`lock_local_wheels`.
+        name: {type}`str` the package name.
+        version: {type}`str` the locked version.
+        used: {type}`dict[str, None]` the labels of the used local wheels,
+            which is updated.
+
+    Returns:
+        {type}`list[struct]` the {obj}`lock_dist` of the wheels.
+    """
+    ret = []
+    for whl in local_wheels.get(normalize_name(name), []):
+        if version_eq(whl.version, version):
+            used[whl.dist.file] = None
+            ret.append(whl.dist)
+    return ret
+
+def lock_check_local_wheels(local_wheels, used, *, _fail = fail):
+    """Fail if a local wheel matches no locked package version.
+
+    Args:
+        local_wheels: {type}`dict[str, list[struct]]` from
+            {obj}`lock_local_wheels`.
+        used: {type}`dict[str, None]` the labels of the used local wheels.
+        _fail: {type}`callable` the function to call on errors, for tests.
+
+    Returns:
+        {type}`bool` whether all of the local wheels are used.
+    """
+    for whls in local_wheels.values():
+        for whl in whls:
+            if whl.dist.file not in used:
+                _fail("The local wheel '{}' does not match the version of any package in the lock file".format(whl.dist.file))
+                return False
+    return True
 
 def lock_vcs_requirement(*, kind, url, revision, subdirectory = ""):
     """Get the pip direct reference of a VCS source.

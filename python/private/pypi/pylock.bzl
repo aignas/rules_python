@@ -3,10 +3,8 @@
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
+load(":lock_model.bzl", "lock_check_local_wheels", "lock_dist", "lock_entry", "lock_local_wheels", "lock_local_wheels_of", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
-load(":uv_lock.bzl", "local_wheels_by_name")
-load(":version_eq.bzl", "version_eq")
 
 def pylock_entries(
         pylock,
@@ -68,7 +66,7 @@ def pylock_entries(
     if envs == None:
         return None
 
-    local_by_name = local_wheels_by_name(local_wheels)
+    local_by_name = lock_local_wheels(local_wheels)
     used_local_wheels = {}
 
     entries = []
@@ -110,13 +108,7 @@ def pylock_entries(
         if target_platforms == None:
             return None
 
-        local = [
-            whl
-            for whl in local_by_name.get(normalize_name(name), [])
-            if version_eq(whl.version, version)
-        ]
-        for whl in local:
-            used_local_wheels[whl.dist.file] = None
+        local = lock_local_wheels_of(local_by_name, name, version, used_local_wheels)
 
         sdist = pkg.get("sdist")
         wheels = pkg.get("wheels", [])
@@ -135,16 +127,13 @@ def pylock_entries(
             target_platforms = target_platforms,
             index_url = index_url,
             wheels = [_dist(wheel) for wheel in wheels if "url" in wheel or not local],
-            local_wheels = [whl.dist for whl in local],
+            local_wheels = local,
             sdist = _dist(sdist) if sdist and ("url" in sdist or not local) else None,
             direct_requirement = direct_requirement,
         ))
 
-    for whls in local_by_name.values():
-        for whl in whls:
-            if whl.dist.file not in used_local_wheels:
-                _fail("The local wheel '{}' does not match the version of any package in the lock file".format(whl.dist.file))
-                return None
+    if not lock_check_local_wheels(local_by_name, used_local_wheels, _fail = _fail):
+        return None
 
     return struct(
         # list[struct]: the `lock_entry` values.

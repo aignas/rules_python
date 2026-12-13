@@ -3,10 +3,8 @@
 load("//python/private:normalize_name.bzl", "normalize_name")
 load("//python/uv/private:uv_lock_to_requirements.bzl", "uv_lock_extras_map")  # buildifier: disable=bzl-visibility
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry")
-load(":parse_whl_name.bzl", "parse_whl_name")
+load(":lock_model.bzl", "lock_check_local_wheels", "lock_dist", "lock_entry", "lock_local_wheels", "lock_local_wheels_of")
 load(":pep508_evaluate.bzl", "evaluate")
-load(":version_eq.bzl", "version_eq")
 
 def _uv_lock_package_dependencies(pkg):
     """Collect regular, optional, and development dependency edges."""
@@ -103,7 +101,7 @@ def uv_lock_entries(uv_lock, *, all_platforms, platforms, logger, local_wheels =
     extras_map = uv_lock_extras_map(uv_lock)
     package_platforms = _uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)
 
-    local_by_name = local_wheels_by_name(local_wheels)
+    local_by_name = lock_local_wheels(local_wheels)
     used_local_wheels = {}
 
     entries = []
@@ -128,13 +126,7 @@ def uv_lock_entries(uv_lock, *, all_platforms, platforms, logger, local_wheels =
             continue
         version = pkg["version"]
 
-        local = [
-            whl
-            for whl in local_by_name.get(normalize_name(name), [])
-            if version_eq(whl.version, version)
-        ]
-        for whl in local:
-            used_local_wheels[whl.dist.file] = None
+        local = lock_local_wheels_of(local_by_name, name, version, used_local_wheels)
 
         wheels = []
         has_local_files = False
@@ -179,45 +171,13 @@ def uv_lock_entries(uv_lock, *, all_platforms, platforms, logger, local_wheels =
             index_url = index_url,
             extras = sorted(extras_map.get(name, [])),
             wheels = wheels,
-            local_wheels = [whl.dist for whl in local],
+            local_wheels = local,
             sdist = sdist,
             direct_requirement = _uv_lock_git_requirement(git) if git else "",
         ))
 
-    for whls in local_by_name.values():
-        for whl in whls:
-            if whl.dist.file not in used_local_wheels:
-                _fail("The local wheel '{}' does not match the version of any package in the lock file".format(whl.dist.file))
-
+    lock_check_local_wheels(local_by_name, used_local_wheels, _fail = _fail)
     return entries
-
-def local_wheels_by_name(local_wheels):
-    """Group the local wheels by the normalized package name.
-
-    Args:
-        local_wheels: {type}`list[Label]` the local wheels.
-
-    Returns:
-        {type}`dict[str, list[struct]]` the wheels of each package, see the
-        fields below.
-    """
-    ret = {}
-    for label in local_wheels:
-        # The label may be in a subdirectory of the package.
-        _, _, filename = label.name.rpartition("/")
-        parsed = parse_whl_name(filename)
-        ret.setdefault(normalize_name(parsed.distribution), []).append(struct(
-            # str: the version in the file name of the wheel.
-            version = parsed.version,
-            # struct: the `lock_dist` of the wheel.
-            dist = lock_dist(
-                filename = filename,
-                url = "",
-                digest = "",
-                file = str(label),
-            ),
-        ))
-    return ret
 
 def _uv_lock_dist(dist):
     url = dist["url"]
