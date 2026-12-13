@@ -47,6 +47,8 @@ and use it. Read the skill's `SKILL.md` before running its scripts.
 * `.agents/skills/rule-creator`: create a rule in `.agents/rules/`.
 * `.agents/skills/sync-git-branch-continuously`: keep a Git branch pulled and
   pushed in the background.
+* `.agents/skills/watch-pr-comments`: report new review comments on pull
+  requests in the background.
 * `.agents/scripts/`: shared scripts, e.g. `gh_pr_stack.py` for stacked pull
   requests.
 * `.agents/rules/`: rules per topic. Read the ones that match the files being
