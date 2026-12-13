@@ -2454,7 +2454,8 @@ def _uv_lock_conflicts_ctx():
     """A lock of a project with a CPU/CUDA extra and a dev/old group conflict.
 
     The forks of `torch` are only in the extras and the forks of `pytest` are
-    in the groups. The `nvidia` package is only used by the CUDA fork.
+    in the groups. The `nvidia` package is only used by the CUDA fork. The
+    `lib` package has an extra that uses the old `pytest`.
     """
     cpu = "extra-4-proj-cpu"
     cu = "extra-4-proj-cu"
@@ -2477,10 +2478,14 @@ def _uv_lock_conflicts_ctx():
             ],
         ],
         "package": [
+            _uv_lock_conflicts_pkg("lib", "1.0.0") | {"optional-dependencies": {
+                "x": [{"name": "pytest", "source": registry, "version": "7.0.0"}],
+            }},
             _uv_lock_conflicts_pkg("numpy", "1.0.0"),
             _uv_lock_conflicts_pkg("nvidia", "1.0.0"),
             {
                 "dependencies": [
+                    {"name": "lib"},
                     {"name": "numpy"},
                     # uv also writes the impossible combinations.
                     {"marker": "extra == '{}' and extra == '{}'".format(cpu, cu), "name": "six"},
@@ -2541,9 +2546,11 @@ def _test_uv_lock_conflicts_default(env):
         uv_conflicts_out = out,
     )
 
-    # The `dev` group is a default group of uv. The `six` package is only
-    # used by an impossible combination of the items.
+    # The `dev` group is a default group of uv. The extra of `lib` does not
+    # add the old `pytest`. The `six` package is only used by an impossible
+    # combination of the items.
     env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
         "nvidia": ("", []),
         "proj": ("", []),
@@ -2566,6 +2573,7 @@ def _test_uv_lock_conflicts_default(env):
         "8": ["extra_proj_cu", "group_proj_old"],
     })
     env.expect.that_dict(_uv_lock_conflicts_summary(got, "8")).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
         "nvidia": ("", ["nvidia==1.0.0"]),
         "proj": ("", []),
@@ -2574,9 +2582,11 @@ def _test_uv_lock_conflicts_default(env):
         "torch": ("", ["torch==2.0.0+cu"]),
     })
     env.expect.that_dict(_uv_lock_conflicts_summary(got, "2")).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
         "nvidia": ("", []),
         "proj": ("", []),
+        # The old `pytest` is only for the `old` group.
         "pytest": ("", []),
         "six": ("conflict_only", []),
         "torch": ("", ["torch==2.0.0+cpu"]),
@@ -2588,6 +2598,7 @@ def _test_uv_lock_conflicts_default(env):
     env.expect.that_bool(got["numpy"].is_exposed).equals(True)
     env.expect.that_bool(got["torch"].is_exposed).equals(False)
     env.expect.that_bool(got["pytest"].is_exposed).equals(False)
+    env.expect.that_bool(got["nvidia"].is_exposed).equals(False)
     env.expect.that_collection([
         hasattr(src, "variant")
         for src in got["numpy"].srcs
@@ -2603,6 +2614,7 @@ def _test_uv_lock_conflicts_default_groups(env):
         uv_default_groups = ["old"],
     )
     env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
         "nvidia": ("", []),
         "proj": ("", []),
@@ -2623,6 +2635,7 @@ def _test_uv_lock_conflicts_default_groups(env):
             **kwargs
         )
         env.expect.where(kwargs = kwargs).that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+            "lib": ("", ["lib[x]==1.0.0"]),
             "numpy": ("", ["numpy==1.0.0"]),
             "nvidia": ("", []),
             "proj": ("", []),

@@ -185,34 +185,48 @@ def _parse_requirements_with_uv_lock(
         logger = logger,
     )
 
-def _uv_lock_package_dependencies(pkg, inactive):
+def _uv_lock_package_dependencies(pkg, inactive, *, is_root):
     """Collect regular, optional, and development dependency edges.
 
     Args:
         pkg: {type}`dict` the lock entry.
-        inactive: {type}`dict[tuple[str, str, str], None]` the extras and the
-            groups of the `conflicts` that are not enabled, see
-            {obj}`uv_conflicts.inactive_tables`.
+        inactive: {type}`dict[tuple[str, str, str], None] | None` the extras
+            and the groups of the `conflicts` that are not enabled, see
+            {obj}`uv_conflicts.inactive_tables`. If `None`, then the lock has
+            no `conflicts`.
+        is_root: {type}`bool` whether the entry is a workspace member.
 
     Returns:
-        {type}`list[dict]` the dependency edges.
+        {type}`tuple[list[dict], list[dict]]` the required and the optional
+        dependency edges. The optional ones are the extras of the packages
+        that are not workspace members, if the lock has `conflicts`,
+        otherwise all of the edges are required.
     """
     deps = list(pkg.get("dependencies", []))
+    optional = []
     package = uv_conflicts.canonical(pkg["name"]) if inactive else ""
     for table, kind in [("optional-dependencies", "extra"), ("dev-dependencies", "group")]:
         for name, group in pkg.get(table, {}).items():
             if inactive and (package, kind, uv_conflicts.canonical(name)) in inactive:
                 continue
-            deps.extend(group)
-    return deps
+            if inactive != None and kind == "extra" and not is_root:
+                optional.extend(group)
+            else:
+                deps.extend(group)
+    return deps, optional
 
-def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = None, inactive = {}):
+def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = None, inactive = None):
     """Find each lock entry's platforms by walking dependency edges from roots.
 
     Follow all optional dependencies because uv_lock_extras_map enables every
     recorded extra. Development dependency groups must also remain available.
     The extras and the groups of the `conflicts` that are not enabled are the
     exception.
+
+    With `conflicts`, the extras of the dependencies are walked after all of
+    the required edges and they do not add another entry of a package that is
+    already used, because uv only enables the extras that are requested, so
+    they do not change which fork of a package is used.
 
     Args:
         packages: {type}`list[dict]` the lock entries.
@@ -221,8 +235,9 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
         extra: {type}`list[str] | None` the value of the `extra` marker
             variable, i.e. the uv encoding of the enabled `conflicts` items.
             If `None`, then the conflict markers are not evaluated.
-        inactive: {type}`dict[tuple[str, str, str], None]` the tables that
-            are not walked, see {obj}`uv_conflicts.inactive_tables`.
+        inactive: {type}`dict[tuple[str, str, str], None] | None` the tables
+            that are not walked, see {obj}`uv_conflicts.inactive_tables`.
+            `None` if the lock has no `conflicts`.
 
     Returns:
         {type}`list[list[str]]` the platforms of each lock entry.
@@ -230,12 +245,16 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
     by_name = {}
     roots = []
     dependencies = []
+    optional_dependencies = []
     for i, pkg in enumerate(packages):
         by_name.setdefault(normalize_name(pkg["name"]), []).append(i)
-        dependencies.append(_uv_lock_package_dependencies(pkg, inactive))
         source = pkg.get("source", {})
-        if "virtual" in source or "editable" in source:
+        is_root = "virtual" in source or "editable" in source
+        if is_root:
             roots.append(i)
+        deps, optional = _uv_lock_package_dependencies(pkg, inactive, is_root = is_root)
+        dependencies.append(deps)
+        optional_dependencies.append(optional)
 
     result = [[] for _ in packages]
     for p in all_platforms:
@@ -261,33 +280,56 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
             continue
 
         visited = {i: None for i in roots if i in compatible}
+        visited_names = {normalize_name(packages[i]["name"]): None for i in visited}
         queue = list(visited)
 
-        # Mark packages when enqueuing so cycles and diamonds cannot exceed
-        # the number of packages. Starlark has no while loops.
-        for _ in range(len(packages)):
-            if not queue:
-                break
-            i = queue.pop()
-            result[i].append(p)
-            for dep in dependencies[i]:
-                # Unknown values (notably `extra`) may remain as expressions;
-                # only a definitively false platform marker excludes an edge.
-                marker = dep.get("marker", "")
-                if marker and evaluate(marker, env = marker_env, strict = False) == False:
-                    continue
-                for target in by_name.get(normalize_name(dep["name"]), []):
-                    if target not in compatible or target in visited:
-                        continue
+        # The required edges first, then the optional ones from all of the
+        # visited entries, see above.
+        walked_optional = {}
+        for phase in ["required", "optional"]:
+            if phase == "optional":
+                queue = list(visited)
 
-                    # Forked entries can share a name but differ in identity.
-                    pkg = packages[target]
-                    if "version" in dep and dep["version"] != pkg["version"]:
+            # Mark packages when enqueuing so cycles and diamonds cannot
+            # exceed the number of packages. Starlark has no while loops.
+            for _ in range(len(packages)):
+                if not queue:
+                    break
+                i = queue.pop()
+                if phase == "required" or i not in walked_optional:
+                    edges = []
+                    if phase == "required" or len(result[i]) == 0 or result[i][-1] != p:
+                        result[i].append(p)
+                        edges = dependencies[i]
+                    if phase == "optional":
+                        walked_optional[i] = None
+                        edges = edges + optional_dependencies[i]
+                else:
+                    continue
+                for dep in edges:
+                    # Unknown values (notably `extra`) may remain as
+                    # expressions; only a definitively false platform marker
+                    # excludes an edge.
+                    marker = dep.get("marker", "")
+                    if marker and evaluate(marker, env = marker_env, strict = False) == False:
                         continue
-                    if "source" in dep and dep["source"] != pkg.get("source", {}):
-                        continue
-                    visited[target] = None
-                    queue.append(target)
+                    name = normalize_name(dep["name"])
+                    for target in by_name.get(name, []):
+                        if target not in compatible or target in visited:
+                            continue
+
+                        # Forked entries can share a name but differ in identity.
+                        pkg = packages[target]
+                        if "version" in dep and dep["version"] != pkg["version"]:
+                            continue
+                        if "source" in dep and dep["source"] != pkg.get("source", {}):
+                            continue
+                        if phase == "optional" and name in visited_names:
+                            # An extra does not change the fork of a package.
+                            continue
+                        visited[target] = None
+                        visited_names[name] = None
+                        queue.append(target)
     return result
 
 def _parse_uv_lock_json(
