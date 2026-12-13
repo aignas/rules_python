@@ -128,7 +128,10 @@ globs: "*.bzl,BUILD,BUILD.bazel,*.bazel"
 * **Do Not Export `BUILD` Files Unnecessarily**: Do not add `BUILD` or
   `BUILD.bazel` to `exports_files(...)` unless strictly required.
 * **No Nested List Comprehensions**: Do not write nested list comprehensions
-  (`[x for y in ... for x in ...]`). Use explicit `for` loops instead.
+  (`[x for y in ... for x in ...]`) or comprehensions that contain another
+  comprehension. Use explicit `for` loops instead. `//dev/lint` enforces this
+  in the build (an aspect on `bzl_library`), pre-commit and CI; existing code
+  is marked with `# lint: allow-nested-comprehension`, do not add new ones.
 * **Direct Attribute Access**: Use normal attribute access (`x.field`) instead
   of `getattr(x, "field", default)` for fields defined on a provider or struct
   schema. When an object may be one of multiple provider/struct variants with

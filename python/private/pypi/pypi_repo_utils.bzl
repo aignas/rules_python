@@ -97,6 +97,8 @@ def _construct_pypath(mrctx, *, entries):
 
     os = repo_utils.get_platforms_os_name(mrctx)
     separator = ";" if "windows" in os else ":"
+
+    # lint: allow-nested-comprehension
     pypath = separator.join([
         str(mrctx.path(entry).dirname)
         # Use a dict as a way to remove duplicates and then sort it.

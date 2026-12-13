@@ -1914,6 +1914,7 @@ def _create_shared_native_deps_dso(
         feature_configuration,
         requested_features,
         cc_toolchain):
+    # lint: allow-nested-comprehension
     linkstamps = [
         py_internal.linkstamp_file(linkstamp)
         for linker_input in cc_info.linking_context.linker_inputs.to_list()
@@ -1931,12 +1932,14 @@ def _create_shared_native_deps_dso(
     )
     dso_hash = _get_shared_native_deps_hash(
         linker_inputs = cc_helper.get_static_mode_params_for_dynamic_library_libraries(
+            # lint: allow-nested-comprehension
             depset([
                 lib
                 for linker_input in cc_info.linking_context.linker_inputs.to_list()
                 for lib in linker_input.libraries
             ]),
         ),
+        # lint: allow-nested-comprehension
         link_opts = [
             flag
             for input in cc_info.linking_context.linker_inputs.to_list()

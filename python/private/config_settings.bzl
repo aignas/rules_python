@@ -249,6 +249,7 @@ def _flag_value(s):
         return s[BuildSettingInfo].value
 
 def _print_current_config_impl(ctx):
+    # lint: allow-nested-comprehension
     flags = "\n".join([
         "{}: \"{}\"".format(k, v)
         for k, v in sorted({

@@ -257,6 +257,7 @@ def _add_group_map(self, group_map):
     # cycles for different abis/oses? For now we will need the users to
     # assume the same groups across all versions/platforms until we start
     # using an alternative cycle resolution strategy.
+    # lint: allow-nested-comprehension
     group_map = {
         name: [normalize_name(whl_name) for whl_name in whls]
         for name, whls in group_map.items()
@@ -265,6 +266,8 @@ def _add_group_map(self, group_map):
     self._group_name_by_whl.clear()
 
     self._group_map.update(group_map)
+
+    # lint: allow-nested-comprehension
     self._group_name_by_whl.update({
         whl_name: group_name
         for group_name, group_whls in self._group_map.items()

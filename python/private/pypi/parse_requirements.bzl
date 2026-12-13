@@ -691,6 +691,8 @@ def select_requirement(requirements, *, platform):
         parse_requirements function. The requirement that should be downloaded
         by the host platform will be returned.
     """
+
+    # lint: allow-nested-comprehension
     maybe_requirement = [
         req
         for req in requirements

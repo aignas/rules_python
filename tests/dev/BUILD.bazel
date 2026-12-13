@@ -27,3 +27,9 @@ pytest_test(
         "//python/runfiles",
     ],
 )
+
+pytest_test(
+    name = "nested_comprehensions_test",
+    srcs = ["nested_comprehensions_test.py"],
+    deps = ["//dev/lint:nested_comprehensions"],
+)

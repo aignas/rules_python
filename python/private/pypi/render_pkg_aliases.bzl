@@ -123,11 +123,13 @@ def render_pkg_aliases(
 
     whl_group_mapping = {}
     if requirement_cycles:
+        # lint: allow-nested-comprehension
         requirement_cycles = {
             name: [normalize_name(whl_name) for whl_name in whls]
             for name, whls in requirement_cycles.items()
         }
 
+        # lint: allow-nested-comprehension
         whl_group_mapping = {
             whl_name: group_name
             for group_name, group_whls in requirement_cycles.items()
@@ -222,6 +224,7 @@ def render_multiplatform_pkg_aliases(*, aliases, platform_config_settings = {}, 
     """
 
     flag_versions = get_whl_flag_versions(
+        # lint: allow-nested-comprehension
         settings = [
             a
             for bunch in aliases.values()

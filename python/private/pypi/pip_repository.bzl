@@ -134,6 +134,7 @@ def _pip_repository_impl(rctx):
             platforms = platforms,
         ),
         extra_pip_args = rctx.attr.extra_pip_args,
+        # lint: allow-nested-comprehension
         platforms = {
             p: struct(
                 env = marker_env,
@@ -220,6 +221,7 @@ def _pip_repository_impl(rctx):
     # platform-conditional requirements. Otherwise we'll blindly generate a
     # label referencing a package which may not be installed on the current
     # platform.
+    # lint: allow-nested-comprehension
     requirement_cycles = {
         normalize_name(name): sorted([normalize_name(d) for d in group if normalize_name(d) in bzl_packages])
         for name, group in requirement_cycles.items()

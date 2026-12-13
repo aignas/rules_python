@@ -141,6 +141,8 @@ def _whl_config_settings_from_json(repo_mapping_json):
     Returns:
         What `whl_config_settings_to_json` accepts.
     """
+
+    # lint: allow-nested-comprehension
     return {
         whl_config_setting(**v): repo
         for repo, values in json.decode(repo_mapping_json).items()
@@ -157,6 +159,8 @@ def whl_config_settings_to_json(repo_mapping):
     Returns:
         A deserializable JSON string
     """
+
+    # lint: allow-nested-comprehension
     return json.encode({
         repo: [_whl_config_setting_dict(s) for s in settings]
         for repo, settings in repo_mapping.items()
