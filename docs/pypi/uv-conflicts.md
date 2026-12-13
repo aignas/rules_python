@@ -24,8 +24,7 @@ Without any flag, no item of a conflict is enabled, like `uv sync
 set defaults to its only group that is in the `[tool.uv] default-groups` of the
 project, as in `rules_pycross`. The default groups are read from
 {attr}`pip.parse.pyproject_toml`. Without them no group is a default, which
-differs from `uv sync`, whose default is `["dev"]`. Extras are never enabled by
-default.
+differs from `uv sync`, whose default is `["dev"]`.
 
 A package that only the items that are not enabled use is incompatible, so
 `bazel build //...` skips the targets that depend on it, and building one of
@@ -109,13 +108,13 @@ on a binary. A venv set on a target wins over the `_variants` flags.
 
 ## Migrating from `rules_pycross`
 
+The `_variants` flags, the `is_<flag>` config settings and the
+`config_settings` transition work the same. The other differences are:
+
 | `rules_pycross` | `rules_python` |
 |---|---|
 | `uv.workspace(name = "pypi", lock_file = "//:uv.lock")` | `pip.parse(hub_name = "pypi", uv_lock = "//:uv.lock", pyproject_toml = "//:pyproject.toml")` |
 | `uv.repo(workspace = "pypi", dependency_groups = [...])` | `pip.configure(hub_name = "pypi", dependency_groups = [...])` for the public packages; the conflict items are selected with the flags |
-| `--@pypi//_variants:extra_cu124=True`, `--@pypi//_variants=extra_cu124` | the same |
-| `@pypi//_variants:is_extra_cu124` in a `select` | the same |
-| `config.add_transition_setting(setting = "@pypi//_variants")` and `config_settings` on a binary | the same |
 | `uv.repo(flags = ..., settings = ..., platform = ...)` | not supported, use `config_settings` on the binary, `platform(flags = ...)` or `.bazelrc` |
 | a repo that requests one item of a set selects it automatically | not supported, a hub has all of the items: set the flag or a default group |
 | no item of a requested set is enabled: an analysis error | the packages of the items are incompatible, see above |
