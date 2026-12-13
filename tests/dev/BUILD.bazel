@@ -33,3 +33,9 @@ pytest_test(
     srcs = ["nested_comprehensions_test.py"],
     deps = ["//dev/lint:nested_comprehensions"],
 )
+
+pytest_test(
+    name = "new_file_copyright_test",
+    srcs = ["new_file_copyright_test.py"],
+    deps = ["//dev/lint:new_file_copyright"],
+)

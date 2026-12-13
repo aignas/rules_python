@@ -61,6 +61,10 @@ repos:
         entry: ./dev/lint/nested_comprehensions.py
         files: (\.bzl|\.py|\.bazel|(^|/)BUILD)$
         exclude: testdata
+      - id: no-copyright-in-new-files
+        name: No copyright headers in new files
+        language: system
+        entry: ./dev/lint/new_file_copyright.py
       - id: update-deleted-packages
         name: Update deleted packages
         language: system

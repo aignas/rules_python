@@ -16,6 +16,12 @@ py_binary(
     main = "nested_comprehensions.py",
 )
 
+py_library(
+    name = "new_file_copyright",
+    srcs = ["new_file_copyright.py"],
+    imports = ["../.."],
+)
+
 bzl_library(
     name = "lint",
     srcs = ["lint.bzl"],

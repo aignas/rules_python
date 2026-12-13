@@ -47,6 +47,11 @@ jobs:
         run: >-
           git ls-files -z '*.bzl' '*.py' '*.bazel' '*BUILD' ':(exclude)**/testdata/**'
           | xargs -0 ./dev/lint/nested_comprehensions.py
+      - name: No copyright headers in new files
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: ./dev/lint/new_file_copyright.py --base "$BASE_SHA"
 
   keep_sorted:
     name: keep-sorted
