@@ -2,7 +2,7 @@
 
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
-load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select")
+load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 
@@ -169,11 +169,11 @@ def _dists(pkg, *, _fail):
         if not url or not commit:
             _fail("The poetry.lock package '{}' needs a 'git' source with a 'url' and a 'resolved_reference'".format(name))
             return None
-        if not url.startswith("git+"):
-            url = "git+" + url
-        return struct(wheels = [], sdist = None, direct_requirement = _with_fragments(
-            "{}@{}".format(url, commit),
-            subdirectory = source.get("subdirectory"),
+        return struct(wheels = [], sdist = None, direct_requirement = lock_vcs_requirement(
+            kind = "git",
+            url = url,
+            revision = commit,
+            subdirectory = source.get("subdirectory", ""),
         ))
 
     if source_type == "url":
@@ -184,12 +184,16 @@ def _dists(pkg, *, _fail):
 
         # Let pip build the archive from its URL with the hash, so that it
         # verifies the download.
-        algo, _, hex_digest = files[0].digest.partition(":") if files else ("", "", "")
-        return struct(wheels = [], sdist = None, direct_requirement = _with_fragments(
-            url,
-            hash = "{}={}".format(algo, hex_digest) if hex_digest else "",
-            subdirectory = source.get("subdirectory"),
-        ))
+        fragments = []
+        if files:
+            algo, _, hex_digest = files[0].digest.partition(":")
+            if hex_digest:
+                fragments.append("{}={}".format(algo, hex_digest))
+        if source.get("subdirectory"):
+            fragments.append("subdirectory={}".format(source["subdirectory"]))
+        if fragments:
+            url = "{}#{}".format(url, "&".join(fragments))
+        return struct(wheels = [], sdist = None, direct_requirement = url)
 
     if source_type not in ["", "legacy"]:
         _fail("The poetry.lock package '{}' has a '{}' source, which is not supported".format(name, source_type))
@@ -205,12 +209,6 @@ def _dists(pkg, *, _fail):
         direct_requirement = "",
     )
 
-def _with_fragments(url, hash = "", subdirectory = ""):
-    fragments = [f for f in [hash, "subdirectory={}".format(subdirectory) if subdirectory else ""] if f]
-    if not fragments:
-        return url
-    return "{}#{}".format(url, "&".join(fragments))
-
 def _dependencies(pkg):
     """Get the `(name, extras, marker, extra)` edges of a package.
 
@@ -219,7 +217,9 @@ def _dependencies(pkg):
     """
     edges = []
     for dep_name, specs in pkg.get("dependencies", {}).items():
-        for spec in specs if type(specs) == "list" else [specs]:
+        if type(specs) != "list":
+            specs = [specs]
+        for spec in specs:
             if type(spec) == "string":
                 edges.append((normalize_name(dep_name), (), "", ""))
             elif not spec.get("optional"):
