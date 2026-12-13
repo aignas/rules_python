@@ -1,0 +1,9 @@
+load("//python:py_library.bzl", "py_library")
+
+package(default_visibility = ["//:__subpackages__"])
+
+py_library(
+    name = "new_file_copyright",
+    srcs = ["new_file_copyright.py"],
+    imports = ["../.."],
+)

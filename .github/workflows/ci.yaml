@@ -36,6 +36,17 @@ jobs:
           args: format --check --exclude testdata
       # LINT.ThenChange(//.pre-commit-config.yaml:ruff)
 
+  new_file_copyright:
+    name: No copyright headers in new files
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pull request base is needed to find the added files.
+          fetch-depth: 0
+      - run: ./dev/lint/new_file_copyright.py
+
   keep_sorted:
     name: keep-sorted
     runs-on: ubuntu-latest
