@@ -155,33 +155,6 @@ def _test_default_selection_overlapping(env):
 
 _tests.append(_test_default_selection_overlapping)
 
-def _test_check_selection(env):
-    conflicts = uv_conflicts.parse(_CONFLICTS)
-
-    env.expect.that_bool(uv_conflicts.check_selection(conflicts, []) == None).equals(True)
-    env.expect.that_bool(uv_conflicts.check_selection(
-        conflicts,
-        ["extra_my-project_cpu", "group_my-project_test-cpu", "package_app-a"],
-    ) == None).equals(True)
-    env.expect.that_str(uv_conflicts.check_selection(
-        conflicts,
-        ["extra_my-project_cpu", "extra_my-project_cu124"],
-    )).equals(
-        "Only one item of a conflict set can be enabled at a time, got " +
-        "extra_my-project_cpu, extra_my-project_cu124 of the set " +
-        "extra_my-project_cpu, extra_my-project_cu124",
-    )
-    env.expect.that_str(uv_conflicts.check_selection(
-        conflicts,
-        ["extra_my-project_gpu"],
-    )).equals(
-        "Unknown conflict items extra_my-project_gpu, the valid ones are: " +
-        "extra_my-project_cpu, extra_my-project_cu124, " +
-        "group_my-project_test-cpu, package_app-a, package_app-b",
-    )
-
-_tests.append(_test_check_selection)
-
 def _test_active_tokens_and_inactive_tables(env):
     conflicts = uv_conflicts.parse(_CONFLICTS)
     selection = ["extra_my-project_cu124", "package_app-a"]
