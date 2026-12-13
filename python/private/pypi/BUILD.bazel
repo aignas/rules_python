@@ -286,6 +286,7 @@ bzl_library(
     deps = [
         ":pep508_evaluate",
         ":pep508_requirement",
+        ":version_ranges",
         "//python/private:normalize_name",
         "@bazel_skylib//lib:types",
         "@pypackaging.bzl//:pypackaging",

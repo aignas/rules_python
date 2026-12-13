@@ -20,6 +20,7 @@ load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
+load(":version_ranges.bzl", "ranges")
 
 def deps(
         name,
@@ -200,31 +201,20 @@ def _resolve_extras(self_name, reqs, extras):
 # the extras, which is exponential in the length of the chains.
 _MAX_CONDITIONS = 64
 
-# The variables that are compared as versions and are simplified to a single
-# interval without some versions.
+# The variables that are compared as versions and are simplified with the
+# version ranges, see `version_ranges.bzl`.
 _VERSION_VARIABLES = [
     "implementation_version",
     "python_full_version",
     "python_version",
 ]
 
-_VERSION_OPERATORS = ["!=", "<", "<=", "==", ">", ">="]
-
-# The version variables whose values are always final releases, e.g. `3.13`,
-# so that the strict bounds are folded with the excluded versions and the
-# adjacent intervals. PEP 440 compares the strict bounds of the other
-# variables differently, e.g. `<= "3.13.0"` and `!= "3.13.0"` hold for
-# `python_full_version` `3.13.0rc1`, but `< "3.13.0"` does not.
-_RELEASE_VARIABLES = [
-    "python_version",
-]
-
-def _condition(*, intervals = {}, opaque = (), text = None):
+def _condition(*, versions = {}, opaque = (), text = None):
     """Create a condition, the markers that all need to hold.
 
     Args:
-        intervals: {type}`dict[str, struct]` the interval of each version
-            variable, see `_interval`.
+        versions: {type}`dict[str, struct]` the range of each version
+            variable, see `_version`.
         opaque: {type}`tuple[str, ...]` the sorted markers that are not
             simplified, e.g. the comparisons of the string variables.
         text: {type}`str | None` the marker to render, if the condition is
@@ -233,47 +223,33 @@ def _condition(*, intervals = {}, opaque = (), text = None):
     Returns:
         {type}`struct` the condition, `_ALWAYS` if there are no markers.
     """
-    terms = []
-    for var, interval in intervals.items():
-        lower = interval.lower
-        upper = interval.upper
-        if lower and upper and lower.inclusive and upper.inclusive and lower.key == upper.key:
-            terms.append(_render_term(var, "==", lower.text))
-            continue
+    terms = list(opaque)
+    for version in versions.values():
+        for term, _ in version.atoms:
+            terms.append(term)
 
-        if lower:
-            terms.append(_render_term(var, ">=" if lower.inclusive else ">", lower.text))
-        if upper:
-            terms.append(_render_term(var, "<=" if upper.inclusive else "<", upper.text))
-        for bound in interval.excluded:
-            terms.append(_render_term(var, "!=", bound.text))
-
-    terms.extend(opaque)
     return struct(
-        intervals = intervals,
         opaque = opaque,
         # The simplified markers, sorted.
         terms = tuple(sorted(terms)),
         text = text,
+        versions = versions,
     )
 
 _ALWAYS = _condition()
 
-def _interval(lower = None, upper = None, excluded = ()):
-    """Create the interval of a version variable.
+def _version(range_, atoms):
+    """Create the range of a version variable.
 
     Args:
-        lower: {type}`struct | None` the lower bound, a struct with the
-            `key` (the version sort key), the `text` (the version as
-            written) and `inclusive` fields.
-        upper: {type}`struct | None` the upper bound.
-        excluded: {type}`tuple[struct, ...]` the versions within the bounds
-            that are not allowed, sorted by the `key`.
+        range_: {type}`list[tuple]` the range, see `version_ranges.bzl`.
+        atoms: {type}`tuple[tuple[str, list[tuple]], ...]` the markers and
+            their ranges, the intersection of which is the range.
 
     Returns:
-        {type}`struct` the interval.
+        {type}`struct` the range of the variable.
     """
-    return struct(lower = lower, upper = upper, excluded = excluded)
+    return struct(range = range_, atoms = atoms)
 
 def _render_term(var, op, version):
     return "{} {} \"{}\"".format(var, op, version)
@@ -356,7 +332,7 @@ def _parse_condition(marker):
             return None
 
     return _condition(
-        intervals = condition.intervals,
+        versions = condition.versions,
         opaque = condition.opaque,
         text = marker,
     )
@@ -374,47 +350,13 @@ def _item_condition(item):
     lhs, op, rhs = item
     if lhs.type == "variable" and rhs.type == "string":
         var = lhs.value
-        value = rhs.value
-        if var in _VERSION_VARIABLES and op in _VERSION_OPERATORS and "*" not in value:
-            version = pypackaging.version.try_parse(value)
-            if _is_release(version):
-                bound = struct(key = version.key, text = value, inclusive = op in ["!=", "<=", "==", ">="])
-                if op == "!=":
-                    return _condition(intervals = {var: _interval(excluded = (bound,))})
-
-                lower = None
-                upper = None
-                if op in [">", ">=", "=="]:
-                    lower = bound
-                if op in ["<", "<=", "=="]:
-                    upper = bound
-                return _condition(intervals = {var: _interval(lower, upper)})
+        if var in _VERSION_VARIABLES:
+            range_ = ranges.to_ranges(op, rhs.value)
+            if range_ != None:
+                atom = (_render_term(var, op, rhs.value), range_)
+                return _condition(versions = {var: _version(range_, (atom,))})
 
     return _condition(opaque = (pypackaging.markers.to_string([item]),))
-
-def _is_release(version):
-    """Check if a version is a final release without an epoch or a local label.
-
-    The comparisons with the other versions are kept as they are written,
-    because PEP 440 compares them in ways that the intervals do not model,
-    e.g. `< "3.13.0"` does not hold for `3.13.0rc1`, `== "3.13.0"` holds
-    for `3.13.0+local` and `>= "3.10+local"` is compared as a string.
-
-    Args:
-        version: {type}`struct | None` the parsed version.
-
-    Returns:
-        {type}`bool` `True` if the version is a final release.
-    """
-    if version == None:
-        return False
-    return (
-        version.epoch == 0 and
-        version.pre == None and
-        version.post == None and
-        version.dev == None and
-        version.local == None
-    )
 
 def _and(condition, other):
     """AND two conditions.
@@ -432,166 +374,59 @@ def _and(condition, other):
     if condition == _ALWAYS:
         return other
 
-    intervals = dict(condition.intervals)
-    for var, interval in other.intervals.items():
-        if var in intervals:
-            interval = _intersect_intervals(intervals[var], interval, fold = var in _RELEASE_VARIABLES)
-            if interval == None:
+    versions = dict(condition.versions)
+    for var, version in other.versions.items():
+        if var in versions:
+            range_ = ranges.intersection(versions[var].range, version.range)
+            if not range_:
                 return None
-        intervals[var] = interval
+            atoms = versions[var].atoms + version.atoms
+            version = _version(range_, _cover(atoms, range_))
+        versions[var] = version
 
     opaque = {m: None for m in condition.opaque}
     for m in other.opaque:
         opaque[m] = None
 
     return _condition(
-        intervals = intervals,
+        versions = versions,
         opaque = tuple(sorted(opaque)),
     )
 
-def _intersect_intervals(interval, other, *, fold):
-    """Intersect two version intervals.
+def _cover(atoms, range_):
+    """Select the fewest markers that give a version range.
 
     Args:
-        interval: {type}`struct` the interval, see `_condition`.
-        other: {type}`struct` the other interval.
-        fold: {type}`bool` whether the values are always final releases,
-            see `_RELEASE_VARIABLES`.
+        atoms: {type}`tuple[tuple[str, list[tuple]], ...]` the markers and
+            their ranges, see `_version`.
+        range_: {type}`list[tuple]` the range to give.
 
     Returns:
-        {type}`struct | None` the intersection or `None` if it is empty.
+        {type}`tuple[tuple[str, list[tuple]], ...] | None` the markers, the
+        intersection of which is the range, or `None` if there are none.
     """
-    lower = interval.lower
-    if lower == None or (other.lower != None and _is_tighter(other.lower, lower, 1)):
-        lower = other.lower
+    by_term = {term: r for term, r in atoms}
+    chosen = []
+    covered = ranges.FULL
+    for term in sorted(by_term):
+        r = by_term[term]
+        if ranges.is_subset(range_, r) and not ranges.is_subset(covered, r):
+            chosen.append((term, r))
+            covered = ranges.intersection(covered, r)
 
-    upper = interval.upper
-    if upper == None or (other.upper != None and _is_tighter(other.upper, upper, -1)):
-        upper = other.upper
-
-    return _normalize_interval(lower, upper, interval.excluded + other.excluded, fold = fold)
-
-def _normalize_interval(lower, upper, excluded, *, fold):
-    """Create an interval with only the excluded versions within the bounds.
-
-    Args:
-        lower: {type}`struct | None` the lower bound, see `_interval`.
-        upper: {type}`struct | None` the upper bound.
-        excluded: {type}`list[struct]` the excluded versions, in any order
-            and possibly outside of the bounds.
-        fold: {type}`bool` whether to fold the excluded versions into the
-            inclusive bounds, see `_RELEASE_VARIABLES`.
-
-    Returns:
-        {type}`struct | None` the interval or `None` if it is empty.
-    """
-    if fold:
-        for bound in excluded:
-            if lower != None and lower.inclusive and bound.key == lower.key:
-                lower = struct(key = lower.key, text = lower.text, inclusive = False)
-            if upper != None and upper.inclusive and bound.key == upper.key:
-                upper = struct(key = upper.key, text = upper.text, inclusive = False)
-
-    if lower != None and upper != None:
-        if lower.key > upper.key:
-            return None
-        if lower.key == upper.key and not (lower.inclusive and upper.inclusive):
-            return None
-
-    bounds = _interval(lower, upper)
-    kept = []
-    for bound in sorted(excluded, key = lambda b: b.key):
-        if kept and kept[-1].key == bound.key:
-            continue
-        if _contains(bounds, bound.key):
-            kept.append(bound)
-
-    if kept and lower != None and upper != None and lower.key == upper.key:
-        # The only allowed version is excluded.
+    if not ranges.is_subset(covered, range_):
         return None
 
-    return _interval(lower, upper, tuple(kept))
+    # Drop the markers that the other chosen markers imply.
+    for atom in list(chosen):
+        others = [a for a in chosen if a != atom]
+        covered = ranges.FULL
+        for _, r in others:
+            covered = ranges.intersection(covered, r)
+        if ranges.is_subset(covered, range_):
+            chosen = others
 
-def _contains(interval, key):
-    """Check if an interval contains a version.
-
-    Args:
-        interval: {type}`struct` the interval, see `_interval`.
-        key: the version sort key.
-
-    Returns:
-        {type}`bool` `True` if the version is allowed.
-    """
-    lower = interval.lower
-    if lower != None and (key < lower.key or (key == lower.key and not lower.inclusive)):
-        return False
-
-    upper = interval.upper
-    if upper != None and (key > upper.key or (key == upper.key and not upper.inclusive)):
-        return False
-
-    for bound in interval.excluded:
-        if bound.key == key:
-            return False
-    return True
-
-def _union_intervals(interval, other, *, fold):
-    """Unite two version intervals.
-
-    Args:
-        interval: {type}`struct` the interval, see `_interval`.
-        other: {type}`struct` the other interval.
-        fold: {type}`bool` whether to unite the intervals that meet at a
-            strict bound, see `_RELEASE_VARIABLES`.
-
-    Returns:
-        {type}`struct | None` the union or `None` if it is not a single
-        interval, e.g. `< 3.9` or `> 3.10`.
-    """
-    if other.lower == None or (interval.lower != None and _is_tighter(interval.lower, other.lower, 1)):
-        interval, other = other, interval
-
-    # Now `interval` starts first.
-    excluded = list(interval.excluded) + list(other.excluded)
-    first_upper = interval.upper
-    if first_upper != None and other.lower != None:
-        if first_upper.key < other.lower.key:
-            return None
-        if first_upper.key == other.lower.key and not (first_upper.inclusive and other.lower.inclusive):
-            if not fold:
-                return None
-            if not first_upper.inclusive and not other.lower.inclusive:
-                # The intervals meet at a version that neither of them allows.
-                excluded.append(first_upper)
-
-    upper = first_upper
-    if upper != None and (other.upper == None or _is_tighter(upper, other.upper, -1)):
-        upper = other.upper
-
-    kept = []
-    for bound in excluded:
-        if not _contains(interval, bound.key) and not _contains(other, bound.key):
-            kept.append(bound)
-
-    return _normalize_interval(interval.lower, upper, kept, fold = fold)
-
-def _is_tighter(bound, other, direction):
-    """Check if a bound is tighter than another one.
-
-    Args:
-        bound: {type}`struct` the bound, see `_condition`.
-        other: {type}`struct` the other bound of the same side.
-        direction: {type}`int` `1` for the lower bounds and `-1` for the
-            upper bounds.
-
-    Returns:
-        {type}`bool` `True` if the bound allows fewer versions.
-    """
-    if bound.key == other.key:
-        return other.inclusive and not bound.inclusive
-    if direction > 0:
-        return bound.key > other.key
-    return bound.key < other.key
+    return tuple(chosen)
 
 def _implies(condition, other):
     """Check if a condition implies another one.
@@ -603,20 +438,11 @@ def _implies(condition, other):
     Returns:
         {type}`bool` `True` if `other` holds wherever `condition` holds.
     """
-    for var, interval in other.intervals.items():
-        if var not in condition.intervals:
+    for var, version in other.versions.items():
+        if var not in condition.versions:
             return False
-
-        inner = condition.intervals[var]
-        if interval.lower != None:
-            if inner.lower == None or _is_tighter(interval.lower, inner.lower, 1):
-                return False
-        if interval.upper != None:
-            if inner.upper == None or _is_tighter(interval.upper, inner.upper, -1):
-                return False
-        for bound in interval.excluded:
-            if _contains(inner, bound.key):
-                return False
+        if not ranges.is_subset(condition.versions[var].range, version.range):
+            return False
 
     for m in other.opaque:
         if m not in condition.opaque:
@@ -637,28 +463,30 @@ def _merge(condition, other):
     """
     if condition.opaque != other.opaque:
         return None
-    if sorted(condition.intervals) != sorted(other.intervals):
+    if sorted(condition.versions) != sorted(other.versions):
         return None
 
-    intervals = dict(condition.intervals)
+    versions = dict(condition.versions)
     differing = 0
-    for var, interval in other.intervals.items():
-        if intervals[var] == interval:
+    for var, version in other.versions.items():
+        if versions[var].range == version.range:
             continue
         differing += 1
-        union = _union_intervals(intervals[var], interval, fold = var in _RELEASE_VARIABLES)
-        if union == None:
+        range_ = ranges.union(versions[var].range, version.range)
+        if range_ == ranges.FULL:
+            versions.pop(var)
+            continue
+
+        atoms = _cover(versions[var].atoms + version.atoms, range_)
+        if atoms == None:
             return None
-        if union == _interval():
-            intervals.pop(var)
-        else:
-            intervals[var] = union
+        versions[var] = _version(range_, atoms)
 
     if differing != 1:
         return None
 
     return _condition(
-        intervals = intervals,
+        versions = versions,
         opaque = condition.opaque,
     )
 
