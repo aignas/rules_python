@@ -165,6 +165,19 @@ load("@dev_pip//:requirements.bzl", dev_pip_requirements = "all_requirements", d
 docs_install_deps()
 
 #####################
+# A hub for an empty requirements file, for //tests/pypi/empty_hub
+
+pip_parse(
+    name = "pip_empty",
+    python_interpreter_target = interpreter,
+    requirements_lock = "//tests/pypi/empty_hub:requirements.txt",
+)
+
+load("@pip_empty//:requirements.bzl", pip_empty_install_deps = "install_deps")
+
+pip_empty_install_deps()
+
+#####################
 # Pypi repos for //tests/multi_pypi
 
 pip_parse(

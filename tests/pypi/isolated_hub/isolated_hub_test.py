@@ -1,7 +1,4 @@
-"""
-Verify that a dependency added using an isolated extension can be imported.
-See MODULE.bazel.
-"""
+"""Checks that a package from an isolated `pip` extension usage imports."""
 
 import unittest
 

@@ -99,6 +99,10 @@ common --incompatible_no_implicit_file_export
 
 build --lockfile_mode=update
 
+# Allow `use_extension(..., isolate = True)`, which MODULE.bazel uses for
+# //tests/pypi/isolated_hub.
+common --experimental_isolated_extension_usages
+
 # Silence spammy C++ compile warnings
 build:linux --copt=-Wno-deprecated-declarations
 build:linux --copt=-Wno-stringop-overread

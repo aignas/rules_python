@@ -1,0 +1,12 @@
+load("//python:py_test.bzl", "py_test")
+load("//python/private:bzlmod_enabled.bzl", "BZLMOD_ENABLED")  # buildifier: disable=bzl-visibility
+load("//tests/support:support.bzl", "SUPPORTS_BZLMOD")
+
+# Checks that a hub from a `pip` extension usage with `isolate = True` works.
+# The hub is set up in MODULE.bazel.
+py_test(
+    name = "isolated_hub_test",
+    srcs = ["isolated_hub_test.py"],
+    target_compatible_with = SUPPORTS_BZLMOD,
+    deps = ["@pypi_isolated//six"] if BZLMOD_ENABLED else [],
+)
