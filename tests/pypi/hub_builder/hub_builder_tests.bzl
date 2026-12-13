@@ -21,7 +21,8 @@ load("//python/private/pypi:default_platforms.bzl", "default_platforms")  # buil
 load("//python/private/pypi:hub_builder.bzl", _hub_builder = "hub_builder")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:parse_simpleapi_html.bzl", "parse_simpleapi_html")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:platform.bzl", _plat = "platform")  # buildifier: disable=bzl-visibility
-load("//python/private/pypi:simpleapi_download.bzl", "simpleapi_download")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:pypi_cache.bzl", "pypi_cache")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:simpleapi_download.bzl", "download_metadata", "simpleapi_download")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:whl_config_setting.bzl", "whl_config_setting")  # buildifier: disable=bzl-visibility
 load("//tests/pypi/extension:pip_parse.bzl", _parse = "pip_parse")
 load("//tests/support/mocks:mocks.bzl", "mocks")
@@ -54,7 +55,9 @@ def hub_builder(
         whl_overrides = {},
         simpleapi_download_fn = None,
         log_printer = None,
-        available_interpreters = {}):
+        available_interpreters = {},
+        simpleapi_cache = None,
+        metadata_download_fn = None):
     builder = _hub_builder(
         name = "pypi",
         module_name = "unit_test",
@@ -102,7 +105,8 @@ def hub_builder(
             "unit-test",
             printer = log_printer,
         ),
-        simpleapi_cache = {},
+        simpleapi_cache = simpleapi_cache if simpleapi_cache != None else {},
+        metadata_download_fn = metadata_download_fn or (lambda *a, **k: {}),
     )
     self = struct(
         build = lambda: env.expect.that_struct(
@@ -113,6 +117,7 @@ def hub_builder(
                 whl_map = subjects.dict,
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
+                metadata_graph = subjects.dict,
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -1118,6 +1123,8 @@ simple==0.0.1 --hash=sha256:deadb00f
                 "simple": struct(
                     whls = {
                         "sha256:deadb00f": struct(
+                            metadata_sha256 = "",
+                            metadata_url = "",
                             yanked = None,
                             filename = "simple-0.0.1-py3-none-any.whl",
                             digest = "sha256:deadb00f",
@@ -1308,6 +1315,8 @@ def _test_simple_get_index(env):
             "plat_pkg": struct(
                 whls = {
                     "sha256:deadb44f": struct(
+                        metadata_sha256 = "",
+                        metadata_url = "",
                         yanked = None,
                         filename = "plat-pkg-0.0.4-py3-none-linux_x86_64.whl",
                         digest = "sha256:deadb44f",
@@ -1323,6 +1332,8 @@ def _test_simple_get_index(env):
             "simple": struct(
                 whls = {
                     "sha256:deadb00f": struct(
+                        metadata_sha256 = "",
+                        metadata_url = "",
                         yanked = None,
                         filename = "simple-0.0.1-py3-none-any.whl",
                         digest = "sha256:deadb00f",
@@ -1331,6 +1342,8 @@ def _test_simple_get_index(env):
                 },
                 sdists = {
                     "sha256:deadbeef": struct(
+                        metadata_sha256 = "",
+                        metadata_url = "",
                         yanked = None,
                         filename = "simple-0.0.1.tar.gz",
                         digest = "sha256:deadbeef",
@@ -1342,6 +1355,8 @@ def _test_simple_get_index(env):
             "some_other_pkg": struct(
                 whls = {
                     "sha256:deadb33f": struct(
+                        metadata_sha256 = "",
+                        metadata_url = "",
                         yanked = None,
                         filename = "some-other-pkg-0.0.1-py3-none-any.whl",
                         digest = "sha256:deadb33f",
@@ -1872,6 +1887,171 @@ Attempting to create a duplicate library pypi_315_foo for foo with different arg
     ]).in_order()
 
 _tests.append(_test_err_duplicate_repos)
+
+_METADATA_A = 64 * "a"
+_METADATA_B = 64 * "b"
+
+_METADATA_A_CONTENTS = """\
+Metadata-Version: 2.1
+Name: pkg-a
+Version: 1.0
+Requires-Dist: pkg-b>=2
+Requires-Dist: pkg-c[extra];
+    extra == "c"
+Requires-Dist: not-in-hub; python_version < "3.8"
+Provides-Extra: c
+"""
+
+# The Simple API pages and the METADATA files of the index.
+_METADATA_GRAPH_FILES = {
+    "https://example.com/files/pkg_b-2.0-py3-none-any.whl.metadata": """\
+Metadata-Version: 2.1
+Name: pkg-b
+Version: 2.0
+Requires-Dist: pkg-a; sys_platform == "linux"
+""",
+    "https://example.com/simple/pkg-a/": """\
+<a href="https://files.example.com/pkg_a-1.0-py3-none-manylinux_2_17_x86_64.whl#sha256=a1" data-core-metadata="sha256={a}">pkg_a-1.0-py3-none-manylinux_2_17_x86_64.whl</a>
+<a href="https://files.example.com/pkg_a-1.0-py3-none-macosx_11_0_arm64.whl#sha256=a2" data-dist-info-metadata="sha256={a}" data-core-metadata="sha256={a}">pkg_a-1.0-py3-none-macosx_11_0_arm64.whl</a>
+""".format(a = _METADATA_A),
+    "https://example.com/simple/pkg-b/": """\
+<a href="/files/pkg_b-2.0-py3-none-any.whl#sha256=b1" data-core-metadata="sha256={b}">pkg_b-2.0-py3-none-any.whl</a>
+""".format(b = _METADATA_B),
+    "https://example.com/simple/pkg-c/": """\
+<a href="https://files.example.com/pkg_c-3.0.tar.gz#sha256=c1">pkg_c-3.0.tar.gz</a>
+""",
+    "https://files.example.com/pkg_a-1.0-py3-none-macosx_11_0_arm64.whl.metadata": _METADATA_A_CONTENTS,
+    "https://files.example.com/pkg_a-1.0-py3-none-manylinux_2_17_x86_64.whl.metadata": _METADATA_A_CONTENTS,
+}
+
+def _mctx_with_downloads(files, calls, facts = None):
+    """A module_ctx with a `download` that records the calls."""
+    mctx = mocks.mctx(
+        mock_files = {
+            "requirements.txt": """\
+pkg-a==1.0 --hash=sha256:a1 --hash=sha256:a2
+pkg-b==2.0 --hash=sha256:b1
+pkg-c==3.0 --hash=sha256:c1
+""",
+        },
+        facts = facts,
+    )
+
+    def download(url, output, sha256 = "", auth = None, allow_fail = False, block = True, **kwargs):
+        _ = auth, kwargs  # @unused
+        calls.append(struct(url = url, sha256 = sha256, allow_fail = allow_fail, block = block))
+        content = files.get(url[0])
+        if content != None:
+            mctx.mock_files[output._path] = content
+        result = struct(success = content != None)
+        if block:
+            return result
+        return struct(wait = lambda: result)
+
+    return struct(**({
+        k: getattr(mctx, k)
+        for k in dir(mctx)
+        if k not in ("to_json", "to_proto")
+    } | {"download": download}))
+
+def _metadata_graph_builder(env, mctx, logs):
+    get_auth = lambda ctx, urls, ctx_attr: {}
+    return hub_builder(
+        env,
+        debug = True,
+        log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message),
+        simpleapi_cache = pypi_cache(mctx = mctx),
+        simpleapi_download_fn = lambda *a, **k: simpleapi_download(get_auth = get_auth, *a, **k),
+        metadata_download_fn = lambda *a, **k: download_metadata(get_auth = get_auth, *a, **k),
+    )
+
+def _metadata_graph_pip_parse(builder, mctx):
+    builder.pip_parse(
+        mctx,
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = "requirements.txt",
+            experimental_index_url = "https://example.com/simple",
+            target_platforms = ["linux_x86_64", "osx_aarch64"],
+        ),
+    )
+
+_WANT_METADATA_GRAPH = {
+    "pkg_a": {"pkg_b": ""},
+    "pkg_a[c]": {"pkg_a": "", "pkg_c": "", "pkg_c[extra]": ""},
+    "pkg_b": {"pkg_a": "sys_platform == \"linux\""},
+}
+
+def _test_metadata_graph(env):
+    calls = []
+    logs = {}
+    mctx = _mctx_with_downloads(_METADATA_GRAPH_FILES, calls, facts = {})
+    builder = _metadata_graph_builder(env, mctx, logs)
+    _metadata_graph_pip_parse(builder, mctx)
+    builder.build().metadata_graph().contains_exactly(_WANT_METADATA_GRAPH)
+
+    # The METADATA of `pkg_a` is the same for both wheels, it is downloaded
+    # once.
+    env.expect.that_collection([
+        (c.sha256, c.allow_fail, c.block)
+        for c in calls
+        if c.url[0].endswith(".metadata")
+    ]).contains_exactly([
+        (_METADATA_A, True, False),
+        (_METADATA_B, True, False),
+    ])
+    env.expect.that_collection(logs.get("rules_python:unit-test INFO:", [])).contains(
+        "The dependency graph of the hub 'pypi' does not have the dependencies " +
+        "of the following packages, because the index does not have the " +
+        "METADATA files of their wheels or they are built from sdists: pkg_c",
+    )
+
+_tests.append(_test_metadata_graph)
+
+def _test_metadata_graph_facts_round_trip(env):
+    calls = []
+    mctx = _mctx_with_downloads(_METADATA_GRAPH_FILES, calls, facts = {})
+    cache = pypi_cache(mctx = mctx)
+    get_auth = lambda ctx, urls, ctx_attr: {}
+    builder = hub_builder(
+        env,
+        simpleapi_cache = cache,
+        simpleapi_download_fn = lambda *a, **k: simpleapi_download(get_auth = get_auth, *a, **k),
+        metadata_download_fn = lambda *a, **k: download_metadata(get_auth = get_auth, *a, **k),
+    )
+    _metadata_graph_pip_parse(builder, mctx)
+    builder.build().metadata_graph().contains_exactly(_WANT_METADATA_GRAPH)
+    env.expect.that_int(len(calls)).equals(5)
+    facts = cache.get_facts()
+    env.expect.that_dict(facts["metadata@sha256:" + _METADATA_A]).contains_exactly({
+        "name": "pkg-a",
+        "provides_extra": ["c"],
+        "requires_dist": [
+            "pkg-b",
+            "pkg-c[extra]; extra == \"c\"",
+            "not-in-hub; python_version < \"3.8\"",
+        ],
+        "version": "1.0",
+    })
+
+    # The second run has everything in the facts and does not download
+    # anything.
+    calls2 = []
+    mctx2 = _mctx_with_downloads({}, calls2, facts = facts)
+    cache2 = pypi_cache(mctx = mctx2)
+    builder2 = hub_builder(
+        env,
+        simpleapi_cache = cache2,
+        simpleapi_download_fn = lambda *a, **k: simpleapi_download(get_auth = get_auth, *a, **k),
+        metadata_download_fn = lambda *a, **k: download_metadata(get_auth = get_auth, *a, **k),
+    )
+    _metadata_graph_pip_parse(builder2, mctx2)
+    builder2.build().metadata_graph().contains_exactly(_WANT_METADATA_GRAPH)
+    env.expect.that_collection(calls2).contains_exactly([])
+    env.expect.that_dict(cache2.get_facts()).contains_exactly(facts)
+
+_tests.append(_test_metadata_graph_facts_round_trip)
 
 def hub_builder_test_suite(name):
     """Create the test suite.

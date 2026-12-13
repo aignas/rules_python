@@ -16,7 +16,7 @@
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("//python/private/pypi:pypi_cache.bzl", "pypi_cache")  # buildifier: disable=bzl-visibility
-load("//python/private/pypi:simpleapi_download.bzl", "simpleapi_download")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:simpleapi_download.bzl", "download_metadata", "simpleapi_download")  # buildifier: disable=bzl-visibility
 load("//tests/support/mocks:mocks.bzl", "mocks")
 
 _tests = []
@@ -348,6 +348,95 @@ def _test_download_envsubst_url(env):
     })
 
 _tests.append(_test_download_envsubst_url)
+
+def _test_download_metadata(env):
+    calls = []
+    sha_a = 64 * "a"
+    sha_b = 64 * "b"
+    sha_missing = 64 * "c"
+    files = {
+        "https://example.org/files/a.whl.metadata": "Name: a",
+        "https://secret.example.org/files/b.whl.metadata": "Name: b",
+    }
+    mctx = mocks.mctx(environ = {"HOST": "secret.example.org"})
+
+    def download(url, output, sha256, auth, allow_fail, block):
+        calls.append(struct(
+            url = url,
+            output = output._path,
+            sha256 = sha256,
+            auth = auth,
+            allow_fail = allow_fail,
+            block = block,
+        ))
+        content = files.get(url[0])
+        if content != None:
+            mctx.mock_files[output._path] = content
+        return struct(wait = lambda: struct(success = content != None))
+
+    got = download_metadata(
+        struct(
+            download = download,
+            getenv = mctx.getenv,
+            path = mctx.path,
+            read = mctx.read,
+            report_progress = mctx.report_progress,
+        ),
+        attr = struct(
+            envsubst = ["HOST"],
+            netrc = None,
+            auth_patterns = None,
+        ),
+        sources = {
+            sha_a: "https://example.org/files/a.whl.metadata",
+            sha_b: "https://$HOST/files//b.whl.metadata",
+            sha_missing: "https://example.org/files/missing.whl.metadata",
+        },
+        get_auth = lambda ctx, urls, ctx_attr: {"auth": urls},
+    )
+
+    env.expect.that_dict(got).contains_exactly({
+        sha_a: "Name: a",
+        sha_b: "Name: b",
+    })
+    env.expect.that_collection(calls).contains_exactly([
+        struct(
+            url = ["https://example.org/files/a.whl.metadata"],
+            output = "pypi_metadata/{}.METADATA".format(sha_a),
+            sha256 = sha_a,
+            auth = {"auth": ["https://example.org/files/a.whl.metadata"]},
+            allow_fail = True,
+            block = False,
+        ),
+        struct(
+            url = ["https://secret.example.org/files/b.whl.metadata"],
+            output = "pypi_metadata/{}.METADATA".format(sha_b),
+            sha256 = sha_b,
+            auth = {"auth": ["https://secret.example.org/files/b.whl.metadata"]},
+            allow_fail = True,
+            block = False,
+        ),
+        struct(
+            url = ["https://example.org/files/missing.whl.metadata"],
+            output = "pypi_metadata/{}.METADATA".format(sha_missing),
+            sha256 = sha_missing,
+            auth = {"auth": ["https://example.org/files/missing.whl.metadata"]},
+            allow_fail = True,
+            block = False,
+        ),
+    ])
+
+_tests.append(_test_download_metadata)
+
+def _test_download_metadata_nothing(env):
+    got = download_metadata(
+        struct(),
+        attr = struct(envsubst = [], netrc = None, auth_patterns = None),
+        sources = {},
+    )
+    env.expect.that_dict(got).contains_exactly({})
+
+_tests.append(_test_download_metadata_nothing)
 
 def simpleapi_download_test_suite(name):
     """Create the test suite.

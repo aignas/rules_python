@@ -852,9 +852,17 @@ lock-file or {obj}`pip.parse.extra_pip_args`.
             doc = """\
 May be removed in future releases.
 
+The wheel METADATA files of the selected wheels are downloaded from the index
+and recorded in the `MODULE.bazel.lock` file, see
+{ref}`bazel-downloader`.
+
 :::{versionchanged} 2.0.0
 This is deprecated, please use {obj}`pip.default.index_url` or pass the `--index-url` parameter via the
 lock-file or {obj}`pip.parse.extra_pip_args`.
+:::
+
+:::{versionchanged} VERSION_NEXT_FEATURE
+The wheel METADATA files are downloaded and recorded in the lock file.
 :::
 """,
         ),
