@@ -478,7 +478,31 @@ dev_pip.parse(
     python_version = "3.14",
     uv_lock = "//tests/multi_pypi/beta:uv.lock",
 )
-use_repo(dev_pip, "dev_pip", "pypi_alpha", "pypi_beta", "pypiserver")
+
+# For testing a hub for an empty requirements file.
+# See //tests/pypi/empty_hub:empty_hub_test
+dev_pip.parse(
+    hub_name = "pip_empty",
+    python_version = "3.14",
+    requirements_lock = "//tests/pypi/empty_hub:requirements.txt",
+)
+use_repo(dev_pip, "dev_pip", "pip_empty", "pypi_alpha", "pypi_beta", "pypiserver")
+
+# For testing a `pip` extension usage with `isolate = True`; it needs
+# `--experimental_isolated_extension_usages`, see .bazelrc.
+# See //tests/pypi/isolated_hub:isolated_hub_test
+dev_pip_isolated = use_extension(
+    "//python/extensions:pip.bzl",
+    "pip",
+    dev_dependency = True,
+    isolate = True,
+)
+dev_pip_isolated.parse(
+    hub_name = "pypi_isolated",
+    python_version = "3.14",
+    requirements_lock = "//tests/pypi/isolated_hub:requirements_lock.txt",
+)
+use_repo(dev_pip_isolated, "pypi_isolated")
 
 # Bazel integration test setup below
 

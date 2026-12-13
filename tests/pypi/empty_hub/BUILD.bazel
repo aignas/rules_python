@@ -1,9 +1,11 @@
 load("@pip_empty//:requirements.bzl", "all_data_requirements", "all_requirements", "all_whl_requirements")
-load("@rules_python//python:py_test.bzl", "py_test")
+load("//python:py_test.bzl", "py_test")
 
+# Checks that a hub for an empty requirements file has no packages. The hub
+# is set up in MODULE.bazel and WORKSPACE.
 py_test(
-    name = "test_empty",
-    srcs = ["test_empty.py"],
+    name = "empty_hub_test",
+    srcs = ["empty_hub_test.py"],
     env = {
         "REQUIREMENTS": ",".join(all_requirements),
         "REQUIREMENTS_DATA": ",".join(all_data_requirements),
