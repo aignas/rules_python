@@ -1,0 +1,3 @@
+load(":variants_tests.bzl", "variants_test_suite")
+
+variants_test_suite(name = "variants_tests")
