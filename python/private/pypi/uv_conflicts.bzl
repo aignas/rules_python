@@ -54,7 +54,7 @@ def _parse(conflicts):
         {type}`struct | None` `None` if there are no conflicts, otherwise a
         struct with:
         * `items`: {type}`dict[str, struct]` the items by their name, each
-          has `kind`, `package`, `name`, `qname` and `token`.
+          has `kind`, `package`, `name` and `token`.
         * `sets`: {type}`list[list[str]]` the names of the items of each
           conflict set, in the order of the lock file.
         * `rivals`: {type}`dict[str, list[str]]` the items that are in a set
@@ -86,8 +86,6 @@ def _parse(conflicts):
                     # str: the canonical name of the extra or the group, empty
                     # for a `project` item.
                     name = name,
-                    # str: the name of the item, e.g. `extra_project_cu124`.
-                    qname = qname,
                     # str: the uv encoding, e.g. `extra-7-project-cu124`.
                     token = _token(kind = kind, package = package, name = name),
                 )
