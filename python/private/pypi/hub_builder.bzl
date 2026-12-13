@@ -444,9 +444,9 @@ def _add_whl_library(self, *, python_version, whl, repo):
         self._logger.fail(lambda: (
             "The lock file has more than one entry of '{name}' for Python {version} on the same platforms ({platforms}): " +
             "'{first}' and '{second}'.\n" +
-            "This usually happens with the uv `[tool.uv] conflicts` setting, which is not supported yet " +
-            "(see https://github.com/bazel-contrib/rules_python/issues/4644); until then use a separate lock file " +
-            "(project) and hub for each of the conflicting groups."
+            "This is a bug in rules_python: the lock file, including its uv `[tool.uv] conflicts`, should " +
+            "select one entry per platform. Please report it at https://github.com/bazel-contrib/rules_python/issues " +
+            "with the lock file."
         ).format(
             name = whl.name,
             version = python_version,

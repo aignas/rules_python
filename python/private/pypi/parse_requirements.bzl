@@ -80,7 +80,8 @@ def parse_requirements(
             the lock file.
         uv_default_groups: {type}`list[str] | str | None` the
             `[tool.uv] default-groups` of the `uv_project`, `"all"`, or `None`
-            for the uv default, which is `["dev"]`.
+            if it is not set. Like in `rules_pycross`, no group is a default
+            then, which differs from the `["dev"]` default of `uv sync`.
         uv_venvs: {type}`dict[str, list[str]]` the `pip.configure`
             `dependency_groups` of the venvs of the hub. Their conflict
             items get a variant of the hub.
@@ -380,7 +381,7 @@ def _parse_uv_lock_json(
         defaults = uv_conflicts.default_selection(
             conflicts,
             owner = owner,
-            default_groups = ["dev"] if uv_default_groups == None else uv_default_groups,
+            default_groups = uv_default_groups or [],
         )
         venv_selections = {}
         for venv, specs in uv_venvs.items():
