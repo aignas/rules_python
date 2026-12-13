@@ -197,6 +197,7 @@ bzl_library(
     deps = [
         ":attrs",
         ":hash",
+        ":lock_model",
         ":parse_requirements",
         ":parse_whl_name",
         ":pep508_env",

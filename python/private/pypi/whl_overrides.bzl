@@ -33,6 +33,7 @@ def parse_whl_overrides(modules, *, _fail = fail):
     files = {}
     packages = {}
     settings = {}
+    build_modes = {}
     seen_files = {}
     seen_packages = {}
     for module in modules:
@@ -49,7 +50,7 @@ def parse_whl_overrides(modules, *, _fail = fail):
             if attr.file:
                 _add_file_override(files, seen_files, attr, _fail = _fail)
             else:
-                _add_package_override(packages, settings, seen_packages, attr, _fail = _fail)
+                _add_package_override(packages, settings, build_modes, seen_packages, attr, _fail = _fail)
 
     return struct(
         # dict[str, dict[Label, struct]]: the patches by the normalized name
@@ -64,10 +65,14 @@ def parse_whl_overrides(modules, *, _fail = fail):
         # with the `ignore_dependencies`, `extra_dependencies` and
         # `extra_tags` lists of strings.
         settings = settings,
+        # dict[str, dict[str, str]]: the build modes by the hub name (an
+        # empty string for all hubs) and the normalized name of the package
+        # or `*` for all of the packages.
+        build_modes = build_modes,
     )
 
 def _add_file_override(files, seen_files, attr, *, _fail):
-    if attr.ignore_dependencies or attr.extra_dependencies or attr.tags:
+    if attr.ignore_dependencies or attr.extra_dependencies or attr.tags or attr.build_mode:
         _fail("pip.override(file = '{}') only supports 'patches', use 'package' for the other settings".format(attr.file))
         return
 
@@ -93,14 +98,14 @@ def _add_file_override(files, seen_files, attr, *, _fail):
         patches = files.setdefault(whl_name, {})
         patches.setdefault(patch, _patch_args(attr.patch_strip)).whls.append(attr.file)
 
-def _add_package_override(packages, settings, seen_packages, attr, *, _fail):
+def _add_package_override(packages, settings, build_modes, seen_packages, attr, *, _fail):
     name, sep, version = attr.package.partition("@")
     has_invalid_chars = bool([
         c
         for c in _INVALID_NAME_CHARS.elems()
         if c in name
     ])
-    if (sep and not version) or not name or has_invalid_chars:
+    if (sep and not version) or not name or has_invalid_chars or (name == "*" and version):
         _fail("pip.override(package = '{}') needs to be a package name or '<name>@<version>'".format(attr.package))
         return
 
@@ -124,6 +129,16 @@ def _add_package_override(packages, settings, seen_packages, attr, *, _fail):
         return
     seen_packages[key] = None
 
+    if name == "*" and (attr.patches or attr.ignore_dependencies or attr.extra_dependencies or attr.tags):
+        _fail("pip.override(package = '*') only supports 'build_mode'")
+        return
+
+    if attr.build_mode:
+        if version:
+            _fail("pip.override(package = '{}') cannot set 'build_mode' for a single version".format(attr.package))
+            return
+        build_modes.setdefault(attr.hub_name, {})[whl_name] = attr.build_mode
+
     if attr.ignore_dependencies or attr.extra_dependencies or attr.tags:
         if version:
             _fail("pip.override(package = '{}') cannot set 'ignore_dependencies', 'extra_dependencies' or 'tags' for a single version".format(attr.package))
@@ -145,11 +160,16 @@ def _add_package_override(packages, settings, seen_packages, attr, *, _fail):
             extra_dependencies = attr.extra_dependencies,
             extra_tags = attr.tags,
         )
-    elif not attr.patches:
+    elif not attr.patches and not attr.build_mode:
         _fail("pip.override(package = '{}') does not set anything".format(attr.package))
         return
 
-    patches = packages.setdefault(attr.hub_name, {}).setdefault(whl_name, {})
+    hub_packages = packages.setdefault(attr.hub_name, {})
+    if name == "*":
+        # It matches all of the packages, only the hub needs to exist.
+        return
+
+    patches = hub_packages.setdefault(whl_name, {})
     for patch in attr.patches:
         args = patches.setdefault(patch, _patch_args(attr.patch_strip))
         if args.patch_strip != attr.patch_strip:
@@ -164,6 +184,29 @@ def _hub_keys(hub_names):
         if hub_name not in keys:
             keys.append(hub_name)
     return keys
+
+def build_mode_for_hub(overrides, hub_names):
+    """Get the build modes of the packages in a hub.
+
+    A package uses the first of: the build mode of the package for the hub, of
+    `*` for the hub, of the package for all hubs and of `*` for all hubs.
+
+    Args:
+        overrides: {type}`struct` the result of {obj}`parse_whl_overrides`.
+        hub_names: {type}`list[str]` the names that `pip.override.hub_name`
+            can use for the hub: the name of the hub and the name declared in
+            `pip.parse` if the hub was renamed.
+
+    Returns:
+        {type}`callable` that returns the build mode of a normalized package
+        name or an empty string.
+    """
+    hub = {}
+    for hub_name in hub_names:
+        for name, build_mode in overrides.build_modes.get(hub_name, {}).items():
+            hub.setdefault(name, build_mode)
+    all_hubs = overrides.build_modes.get("", {})
+    return lambda name: hub.get(name) or hub.get("*") or all_hubs.get(name) or all_hubs.get("*") or ""
 
 def package_settings_for_hub(overrides, hub_names):
     """Get the settings of the packages in a hub.

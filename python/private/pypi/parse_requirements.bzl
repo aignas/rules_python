@@ -31,7 +31,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load(":argparse.bzl", "argparse")
 load(":hash.bzl", "hash")
 load(":index_sources.bzl", "index_sources")
-load(":lock_model.bzl", "lock_requirements")
+load(":lock_model.bzl", "auto_build_mode", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
@@ -47,6 +47,7 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
+        build_mode = auto_build_mode,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -70,6 +71,8 @@ def parse_requirements(
             If provided, the function will use the uv.lock file as the primary
             source for package metadata and perform a consistency check against
             requirements files if both are provided.
+        build_mode: {type}`callable` returns the build mode of a normalized
+            package name, `always` ignores the wheels.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -106,6 +109,7 @@ def parse_requirements(
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             logger = logger,
+            build_mode = build_mode,
         )
         logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
         return ret
@@ -117,6 +121,7 @@ def parse_requirements(
         platforms = platforms,
         get_index_urls = get_index_urls,
         extract_url_srcs = extract_url_srcs,
+        build_mode = build_mode,
         logger = logger,
     )
 
@@ -136,6 +141,7 @@ def _parse_requirements_from_req_files(
         platforms,
         get_index_urls,
         extract_url_srcs,
+        build_mode,
         logger):
     """Parse requirements from requirements.txt files (existing behavior)."""
     options = {}
@@ -263,6 +269,7 @@ def _parse_requirements_from_req_files(
             pkg_sources = pkg_sources,
             platforms = platforms,
             extract_url_srcs = extract_url_srcs,
+            build_from_sdist = build_mode(normalize_name(name)) == "always",
             logger = logger,
         )
 
@@ -292,7 +299,8 @@ def _package_srcs(
         pkg_sources,
         platforms,
         logger,
-        extract_url_srcs):
+        extract_url_srcs,
+        build_from_sdist):
     """A function to return sources for a particular package."""
     srcs = {}
     for r in sorted(reqs.values(), key = lambda r: r.requirement_line):
@@ -310,6 +318,7 @@ def _package_srcs(
                 target_platform = platforms.get(target_platform),
                 index_urls = pkg_sources,
                 logger = logger,
+                build_from_sdist = build_from_sdist,
             )
             logger.debug(lambda: "The whl dist is: {}".format(dist.filename if dist else dist))
 
@@ -400,7 +409,7 @@ def host_platform(ctx):
         repo_utils.get_platforms_cpu_name(ctx),
     )
 
-def _add_dists(*, requirement, index_urls, target_platform, logger = None):
+def _add_dists(*, requirement, index_urls, target_platform, logger = None, build_from_sdist = False):
     """Populate dists based on the information from the PyPI index.
 
     This function will modify the given requirements_by_platform data structure.
@@ -410,6 +419,7 @@ def _add_dists(*, requirement, index_urls, target_platform, logger = None):
         index_urls: The result of simpleapi_download.
         target_platform: The target_platform information.
         logger: A logger for printing diagnostic info.
+        build_from_sdist: {type}`bool` Ignore the wheels and use the sdist.
 
     Returns:
         (dist, can_fallback_to_pip): a struct with distribution details and how to fetch
@@ -426,6 +436,10 @@ def _add_dists(*, requirement, index_urls, target_platform, logger = None):
                 requirement.srcs.url,
             ))
             return None, True
+
+        if build_from_sdist and requirement.srcs.filename.endswith(".whl"):
+            logger.fail(lambda: "The package '{}' has 'build_mode = \"always\"', but it is a direct reference to a wheel".format(requirement.distribution))
+            return None, False
 
         # Handle direct URLs in requirements
         dist = struct(
@@ -478,6 +492,12 @@ def _add_dists(*, requirement, index_urls, target_platform, logger = None):
             "reason: {}\n  {}".format(reason, "\n".join(sorted(dists)))
             for reason, dists in yanked.items()
         ]))
+
+    if build_from_sdist:
+        if not sdist:
+            logger.fail(lambda: "The package '{}' has 'build_mode = \"always\"', but there is no sdist on the index".format(requirement.distribution))
+            return None, False
+        whls = []
 
     if not target_platform:
         # The pipstar platforms are undefined here, so we cannot do any matching

@@ -137,8 +137,10 @@ def _override(
         patch_strip = 0,
         ignore_dependencies = [],
         extra_dependencies = [],
-        tags = []):
+        tags = [],
+        build_mode = ""):
     return struct(
+        build_mode = build_mode,
         extra_dependencies = extra_dependencies,
         file = file,
         hub_name = hub_name,
