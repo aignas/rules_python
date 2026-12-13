@@ -2531,18 +2531,19 @@ def _test_uv_lock_conflicts_default(env):
     """Only the default items of the uv conflicts are enabled."""
     got = parse_requirements(ctx = _uv_lock_conflicts_ctx(), uv_lock = "uv.lock")
 
-    # The `dev` group is a default group of uv.
+    # Without `[tool.uv] default-groups`, no group is a default, like in
+    # rules_pycross and unlike the `["dev"]` default of `uv sync`.
     env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
         "numpy": ("", ["numpy==1.0.0"]),
         "nvidia": ("conflict_only", []),
         "proj": ("", []),
-        "pytest": ("", ["pytest==8.0.0"]),
+        "pytest": ("conflict_only", []),
         "six": ("conflict_only", []),
         "torch": ("conflict_only", []),
     })
     got = {pkg.name: pkg for pkg in got}
     env.expect.that_bool(got["torch"].is_exposed).equals(False)
-    env.expect.that_bool(got["pytest"].is_exposed).equals(True)
+    env.expect.that_bool(got["numpy"].is_exposed).equals(True)
 
 _tests.append(_test_uv_lock_conflicts_default)
 
@@ -2558,6 +2559,19 @@ def _test_uv_lock_conflicts_default_groups(env):
         "nvidia": ("conflict_only", []),
         "proj": ("", []),
         "pytest": ("", ["pytest==7.0.0"]),
+        "six": ("conflict_only", []),
+        "torch": ("conflict_only", []),
+    })
+    got = parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_default_groups = ["dev"],
+    )
+    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("conflict_only", []),
+        "proj": ("", []),
+        "pytest": ("", ["pytest==8.0.0"]),
         "six": ("conflict_only", []),
         "torch": ("conflict_only", []),
     })

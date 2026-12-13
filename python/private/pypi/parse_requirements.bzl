@@ -78,7 +78,8 @@ def parse_requirements(
             the lock file.
         uv_default_groups: {type}`list[str] | str | None` the
             `[tool.uv] default-groups` of the `uv_project`, `"all"`, or `None`
-            for the uv default, which is `["dev"]`.
+            if it is not set. Like in `rules_pycross`, no group is a default
+            then, which differs from the `["dev"]` default of `uv sync`.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -308,7 +309,7 @@ def _parse_uv_lock_json(
         selection = uv_conflicts.default_selection(
             conflicts,
             owner = uv_project or _uv_lock_workspace_root(uv_lock["package"]),
-            default_groups = ["dev"] if uv_default_groups == None else uv_default_groups,
+            default_groups = uv_default_groups or [],
         )
         logger.debug(lambda: "uv.lock conflicts: enabled by default: {}".format(
             ", ".join(selection) or "nothing",
