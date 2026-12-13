@@ -21,7 +21,11 @@ to a subagent. NEVER create or draft PRs directly in the main conversation.
    - **PR Body**: Explain *why* and conceptual *how*. Wrap body prose strictly
      at 72 columns max (excluding long URLs, Markdown links, fenced code
      blocks, and Markdown tables). Use concise, active phrasing (Strunk &
-     White).
+     White). Write the body to a file and rewrap it in place before
+     `gh pr create --body-file=<path>`:
+     ```bash
+     .agents/skills/review-code/scripts/wrap_pr_body.py --body-file=<path>
+     ```
    - **AI Disclosure Comment**: Draft (and post via `gh pr comment` if creating
      the PR) the AI disclosure comment explaining how PR comments will be
      handled. When posted automatically during `create pr` without prior user

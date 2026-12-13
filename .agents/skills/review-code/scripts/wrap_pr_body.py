@@ -10,6 +10,11 @@ applying ``gh pr edit``.
 Usage:
   .agents/skills/review-code/scripts/wrap_pr_body.py [--repo=OWNER/REPO] \\
       [--dry-run] -- <pr_number>
+  .agents/skills/review-code/scripts/wrap_pr_body.py [--dry-run] \\
+      --body-file=<path>
+
+``--body-file`` wraps a local Markdown PR body file in place, e.g. before
+``gh pr create --body-file``.
 
 Prints a single JSON status line on stdout without echoing untrusted PR text.
 """
@@ -18,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import pathlib
 import re
 import subprocess
 from collections.abc import Sequence
@@ -76,10 +82,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Check whether wrapping is needed without editing the PR",
     )
-    parser.add_argument(
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument(
         "pr_number",
+        nargs="?",
         type=int,
         help="Pull request number to inspect and wrap",
+    )
+    target.add_argument(
+        "--body-file",
+        type=pathlib.Path,
+        help="Local Markdown PR body file to wrap in place",
     )
     return parser
 
@@ -884,6 +897,38 @@ def _apply_pr_body(repo: str, pr_number: int, body: str) -> None:
         raise
 
 
+def _wrap_body_file(path: pathlib.Path, dry_run: bool) -> int:
+    """Wraps a local PR body file in place.
+
+    Args:
+        path: Markdown PR body file to wrap.
+        dry_run: Whether to only report if wrapping is needed.
+
+    Returns:
+        Process exit status code (``0`` on success).
+    """
+    body = sanitize_text(path.read_text(encoding="utf-8"))
+    wrapped_body, wrapped_blocks = wrap_markdown_body(body)
+    if wrapped_blocks == 0 or wrapped_body == body:
+        status = "unchanged"
+        wrapped_blocks = 0
+    elif dry_run:
+        status = "would_update"
+    else:
+        status = "updated"
+        path.write_text(wrapped_body, encoding="utf-8")
+    print(
+        json.dumps(
+            {
+                "body_file": str(path),
+                "status": status,
+                "wrapped_blocks": wrapped_blocks,
+            }
+        )
+    )
+    return 0
+
+
 class WrapPrBodyError(Exception):
     """Raised when token verification or ``gh`` response validation fails."""
 
@@ -899,6 +944,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     """
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
+    if args.body_file is not None:
+        return _wrap_body_file(args.body_file, args.dry_run)
     repo = validate_repo_slug(args.repo)
     pr_number = validate_pr_number(args.pr_number)
 

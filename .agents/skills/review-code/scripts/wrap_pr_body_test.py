@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import io
 import json
+import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -489,6 +491,40 @@ class WrapPrBodyTest(unittest.TestCase):
         self.assertNotIn("[31m", tnotes)
         self.assertNotIn("[32m", tnotes)
         self.assertNotIn("\x9b", tnotes)
+
+    def _wrap_body_file(self, body: str, *flags: str) -> tuple[str, dict]:
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            path = pathlib.Path(tmp_dir) / "body.md"
+            path.write_text(body, encoding="utf-8")
+            stdout = io.StringIO()
+            with mock.patch.object(subprocess, "run", autospec=True) as mock_run:
+                with mock.patch.object(sys, "stdout", stdout):
+                    rc = wrap_pr_body.main([*flags, f"--body-file={path}"])
+            mock_run.assert_not_called()
+            status = json.loads(stdout.getvalue())
+            self.assertEqual(status.pop("body_file"), str(path))
+            self.assertEqual(rc, 0)
+            return path.read_text(encoding="utf-8"), status
+
+    def test_body_file_wrapped_in_place(self) -> None:
+        body, status = self._wrap_body_file("Word " * 25 + "end.\n")
+        self.assertEqual(
+            body,
+            "Word Word Word Word Word Word Word Word Word Word Word Word Word Word\n"
+            "Word Word Word Word Word Word Word Word Word Word Word end.\n",
+        )
+        self.assertEqual(status, {"status": "updated", "wrapped_blocks": 1})
+
+    def test_body_file_dry_run_keeps_file(self) -> None:
+        original = "Word " * 25 + "end.\n"
+        body, status = self._wrap_body_file(original, "--dry-run")
+        self.assertEqual(body, original)
+        self.assertEqual(status, {"status": "would_update", "wrapped_blocks": 1})
+
+    def test_body_file_and_pr_number_are_exclusive(self) -> None:
+        with mock.patch.object(sys, "stderr", io.StringIO()):
+            with self.assertRaises(SystemExit):
+                wrap_pr_body.main(["--body-file=body.md", "--", "4519"])
 
 
 if __name__ == "__main__":
