@@ -9,8 +9,15 @@ distribution for each target platform and returns the same structs as
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":select_whl.bzl", "select_whl")
 
-def _auto_build_mode(_name):
-    """The build mode of the packages when it is not set."""
+def auto_build_mode(_name):
+    """The build mode of the packages without a `pip.override.build_mode`.
+
+    Args:
+        _name: {type}`str` the normalized package name.
+
+    Returns:
+        {type}`str` an empty string, i.e. `auto`.
+    """
     return ""
 
 def lock_dist(*, filename, url, digest, requirement = ""):
@@ -82,7 +89,7 @@ def lock_requirements(
         platforms,
         logger,
         extra_pip_args = None,
-        build_mode = _auto_build_mode):
+        build_mode = auto_build_mode):
     """Select the distributions of the locked packages for each platform.
 
     Args:

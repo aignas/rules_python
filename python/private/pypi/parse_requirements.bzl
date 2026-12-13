@@ -31,16 +31,12 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load(":argparse.bzl", "argparse")
 load(":hash.bzl", "hash")
 load(":index_sources.bzl", "index_sources")
-load(":lock_model.bzl", "lock_requirements")
+load(":lock_model.bzl", "auto_build_mode", "lock_requirements")
 load(":parse_requirements_txt.bzl", "parse_requirements_txt")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 load(":select_whl.bzl", "select_whl")
 load(":uv_lock.bzl", "uv_lock_entries")
-
-def _auto_build_mode(_name):
-    """The build mode of the packages when it is not set."""
-    return ""
 
 def parse_requirements(
         ctx,
@@ -51,7 +47,7 @@ def parse_requirements(
         get_index_urls = None,
         extract_url_srcs = True,
         uv_lock = None,
-        build_mode = _auto_build_mode,
+        build_mode = auto_build_mode,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.

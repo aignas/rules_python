@@ -9,6 +9,7 @@ load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
 load(":hash.bzl", "hash")
+load(":lock_model.bzl", "auto_build_mode")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":parse_whl_name.bzl", "parse_whl_name")
 load(":pep508_env.bzl", "env")
@@ -23,10 +24,6 @@ def _major_minor_version(version_str):
     ver = pypackaging.version.parse(version_str)
     return "{}.{}".format(ver.release[0], ver.release[1])
 
-def _auto_build_mode(_name):
-    """The build mode of the packages when it is not set."""
-    return ""
-
 def hub_builder(
         *,
         name,
@@ -34,7 +31,7 @@ def hub_builder(
         config,
         whl_overrides,
         package_settings = {},
-        build_mode = _auto_build_mode,
+        build_mode = auto_build_mode,
         minor_mapping,
         available_interpreters,
         simpleapi_download_fn,
