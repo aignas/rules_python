@@ -14,10 +14,12 @@ py_library(
         "//:__subpackages__",
     ],
     deps = [
-        "@pypi__installer//:lib",
+        # keep-sorted start
         "@pypi__packaging//:lib",
         "@pypi__pip//:lib",
         "@pypi__setuptools//:lib",
+        "@pypi__wheel//:lib",
+        # keep-sorted end
     ],
 )
 

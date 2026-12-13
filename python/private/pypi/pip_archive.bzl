@@ -6,7 +6,7 @@ load("//python/private:envvars.bzl", "envvars")
 load("//python/private:is_standalone_interpreter.bzl", "is_standalone_interpreter")
 load("//python/private:repo_utils.bzl", "repo_utils")
 load(":attrs.bzl", "ATTRS", "use_isolated")
-load(":deps.bzl", "all_repo_names", "record_files")
+load(":deps.bzl", "legacy_tool_metadata_files")
 load(":patch_and_extract_whl.bzl", "patch_and_extract_whl")
 load(":pypi_repo_utils.bzl", "pypi_repo_utils")
 load(":urllib.bzl", "urllib")
@@ -223,11 +223,17 @@ def _create_repository_execution_environment(rctx, python_interpreter, logger = 
         Dictionary of environment variable suitable to pass to rctx.execute.
     """
 
+    entries = [str(rctx.path(e)) for e in rctx.attr._python_path_entries]
+    for metadata in rctx.attr._legacy_tools:
+        # The wheels are extracted into `site-packages`, which is the dirname
+        # of the `.dist-info` directory that `construct_pythonpath` takes.
+        entries.append(str(rctx.path(metadata).dirname))
+
     env = {
         "PYTHONHOME": _get_python_home(rctx, python_interpreter, logger),
         "PYTHONPATH": pypi_repo_utils.construct_pythonpath(
             rctx,
-            entries = rctx.attr._python_path_entries,
+            entries = entries,
         ),
     }
 
@@ -324,7 +330,7 @@ def _pip_archive_impl(rctx):
         op = op_tmpl.format(name = rctx.attr.name, requirement = rctx.attr.requirement.split(" ", 1)[0]),
         arguments = args,
         environment = environment,
-        srcs = rctx.attr._python_srcs,
+        srcs = rctx.attr._python_srcs + rctx.attr._legacy_tools,
         quiet = rctx.attr.quiet,
         timeout = rctx.attr.timeout,
         logger = logger,
@@ -363,6 +369,12 @@ pip_archive_attrs = {
 
 pip_archive = repository_rule(
     attrs = pip_archive_attrs | {
+        "_legacy_tools": attr.label_list(
+            # The `METADATA` files of the wheels needed to build sdists, kept
+            # as a default attribute in order to avoid unnecessary repository
+            # fetching restarts.
+            default = legacy_tool_metadata_files("sdist-build"),
+        ),
         "_python_path_entries": attr.label_list(
             # Get the root directory of these rules and keep them as a default attribute
             # in order to avoid unnecessary repository fetching restarts.
@@ -370,10 +382,6 @@ pip_archive = repository_rule(
             # This is very similar to what was done in https://github.com/bazelbuild/rules_go/pull/3478
             default = [
                 Label("//:BUILD.bazel"),
-            ] + [
-                # Includes all the external dependencies from repositories.bzl
-                Label("@" + repo + "//:BUILD.bazel")
-                for repo in all_repo_names
             ],
         ),
         "_python_srcs": attr.label_list(
@@ -381,7 +389,7 @@ pip_archive = repository_rule(
             default = [
                 Label("//python/private/pypi/whl_installer:wheel_installer.py"),
                 Label("//python/private/pypi/whl_installer:arguments.py"),
-            ] + record_files.values(),
+            ],
         ),
         "_rule_name": attr.string(default = "pip_archive"),
     },

@@ -47,26 +47,6 @@ py_binary(
     ],
 )
 
-py_binary(
-    name = "update_pip_deps",
-    srcs = ["update_pip_deps.py"],
-    data = [
-        "//python/private/pypi:deps.bzl",
-        "//python/private/pypi:requirements_txt",
-    ],
-    env = {
-        "DEPS_BZL": "$(rlocationpath //python/private/pypi:deps.bzl)",
-        "REQUIREMENTS_TXT": "$(rlocationpath //python/private/pypi:requirements_txt)",
-    },
-    imports = ["../.."],
-    python_version = "3.10",
-    visibility = ["//:__subpackages__"],
-    deps = [
-        ":args",
-        ":update_file",
-    ],
-)
-
 pytest_test(
     name = "update_file_test",
     srcs = ["update_file_test.py"],
