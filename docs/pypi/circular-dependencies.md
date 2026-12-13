@@ -34,14 +34,13 @@ ERROR: .../external/pypi_sphinxcontrib_serializinghtml/BUILD.bazel:44:6: in alia
 ## Detected cycles
 
 The cycles are detected automatically from the dependency graph of the
-`uv.lock` files of {attr}`pip.parse.uv_lock` and `pip_parse`. The packages of
-each cycle are put into a group, which is named after the alphabetically first
-package of the cycle, e.g. `sphinx`, or `sphinx_2` if the name is taken. The
-cycles that go through extras, e.g. `foo[bar]`, and the ones that only exist
-on some platforms or for some Python versions are detected too, and their
-members get the extras and the environment markers described in
+`uv.lock` files of {attr}`pip.parse.uv_lock` and `pip_parse`. Each cycle
+becomes a group named after its alphabetically first package, e.g. `sphinx`,
+or `sphinx_2` if the name is taken. The cycles through extras, e.g.
+`foo[bar]`, and the ones on some platforms only are detected too. Their
+members get the extras and the markers described in
 [Extras and platforms](#extras-and-platforms), so that the group brings the
-packages of the cycle only on the platforms where they depend on each other.
+packages of the cycle only where they depend on each other.
 
 The groups of the `experimental_requirement_cycles` attribute below are
 combined with the detected ones:
