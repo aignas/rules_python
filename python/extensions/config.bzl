@@ -2,7 +2,7 @@
 
 load("@bazel_features//:features.bzl", "bazel_features")
 load("//python/private:internal_config_repo.bzl", "internal_config_repo")
-load("//python/private/pypi:deps.bzl", "pypi_deps")
+load("//python/private/pypi:legacy_tools_repos.bzl", "legacy_tools_repos")
 load("//python/private/toolchains:repo.bzl", "configure_tool_toolchains")
 
 _add_transition_setting = tag_class(
@@ -98,7 +98,7 @@ def _config_impl(module_ctx):
         toolchain_type_in_rules_python = bazel_features.rules._toolchain_type_in_rules_python,
     )
 
-    pypi_deps()
+    legacy_tools_repos()
 
     if bazel_features.external_deps.extension_metadata_has_reproducible:
         return module_ctx.extension_metadata(reproducible = True)

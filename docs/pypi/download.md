@@ -445,6 +445,34 @@ available flags:
 [pep600]: https://peps.python.org/pep-0600/
 [pep656]: https://peps.python.org/pep-0656/
 
+(building-sdists)=
+## Building sdists
+
+When a package has no compatible wheel, `rules_python` builds one from the
+sdist by running `pip wheel` while it fetches the package repository.
+
+By default, `pip` builds the sdist in an isolated environment and installs the
+build dependencies that the sdist declares in the `[build-system] requires`
+table of its `pyproject.toml` from the index. To fetch them from a mirror, pass
+`--index-url`, `--extra-index-url` or `--find-links` in
+{attr}`pip.parse.extra_pip_args`.
+
+When you pass `--no-build-isolation` in {attr}`pip.parse.extra_pip_args`, `pip`
+does not install any build dependencies, and only `pip`, `setuptools`, `wheel`
+and `packaging` can be imported during the build. There is no attribute to add
+more packages to this environment. If the sdist needs other build dependencies,
+either:
+
+* keep build isolation, so that `pip` installs them from the index, or
+* build the wheel yourself, publish it to your index (or point `--find-links`
+  at it), and lock the wheel instead of the sdist.
+
+:::{versionchanged} VERSION_NEXT_FEATURE
+Non-isolated sdist builds can no longer import `build`, `click`, `colorama`,
+`importlib_metadata`, `installer`, `more_itertools`, `pep517`, `pip_tools`,
+`pyproject_hooks`, `tomli`, `typing_extensions` and `zipp`.
+:::
+
 ## Internal dependencies and private repositories
 
 The `rules_python` Bazel module downloads Python interpreters and

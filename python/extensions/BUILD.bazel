@@ -29,7 +29,7 @@ bzl_library(
     visibility = ["//:__subpackages__"],
     deps = [
         "//python/private:internal_config_repo",
-        "//python/private/pypi:deps",
+        "//python/private/pypi:legacy_tools_repos",
         "//python/private/toolchains:repo",
         "@bazel_features//:features",
     ],

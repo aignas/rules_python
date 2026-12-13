@@ -77,8 +77,8 @@ alias(
 )
 
 exports_files(
-    srcs = ["deps.bzl"],
-    visibility = ["//:__subpackages__"],
+    srcs = ["legacy_tools.bzl"],
+    visibility = ["//dev/legacy_tools:__pkg__"],
 )
 
 distribution_filegroup(
@@ -92,12 +92,6 @@ filegroup(
     visibility = ["//:__subpackages__"],
 )
 
-filegroup(
-    name = "requirements_txt",
-    srcs = ["requirements.txt"],
-    visibility = ["//:__subpackages__"],
-)
-
 bzl_library(
     name = "config_settings",
     srcs = ["config_settings.bzl"],
@@ -107,7 +101,10 @@ bzl_library(
 bzl_library(
     name = "deps",
     srcs = ["deps.bzl"],
-    deps = ["//python/private:bazel_tools"],
+    deps = [
+        ":legacy_tools",
+        "//python/private:bazel_tools",
+    ],
 )
 
 bzl_library(
@@ -320,9 +317,19 @@ bzl_library(
 )
 
 bzl_library(
+    name = "legacy_tools_repos",
+    srcs = ["legacy_tools_repos.bzl"],
+    deps = [
+        ":legacy_tools",
+        ":whl_archive",
+    ],
+)
+
+bzl_library(
     name = "pip_compile",
     srcs = ["pip_compile.bzl"],
     deps = [
+        ":deps",
         "//python:py_binary",
         "//python:py_test",
     ],
@@ -699,6 +706,11 @@ bzl_library(
 bzl_library(
     name = "hash",
     srcs = ["hash.bzl"],
+)
+
+bzl_library(
+    name = "legacy_tools",
+    srcs = ["legacy_tools.bzl"],
 )
 
 bzl_library(

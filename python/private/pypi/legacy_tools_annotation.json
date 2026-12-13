@@ -1,0 +1,8 @@
+{
+  "additive_build_content": "alias(\n    name = \"lib\",\n    actual = \":srcs\",\n)\n",
+  "copy_executables": {},
+  "copy_files": {},
+  "data": [],
+  "data_exclude_glob": ["**/*.dist-info/RECORD"],
+  "srcs_exclude_glob": []
+}

@@ -21,6 +21,7 @@ make it possible to have multiple tools inside the `pypi` directory
 
 load("//python:py_binary.bzl", _py_binary = "py_binary")
 load("//python:py_test.bzl", _py_test = "py_test")
+load(":deps.bzl", "legacy_tool_labels")
 
 # The `data` attribute does not allow duplicate labels, but user-provided `data`
 # can overlap with labels added from attributes like `src`.
@@ -143,21 +144,7 @@ def pip_compile(
         args.append("--constraint=$(location {})".format(constraint))
     args.extend(extra_args)
 
-    deps = [
-        Label("@pypi__build//:lib"),
-        Label("@pypi__click//:lib"),
-        Label("@pypi__colorama//:lib"),
-        Label("@pypi__importlib_metadata//:lib"),
-        Label("@pypi__more_itertools//:lib"),
-        Label("@pypi__packaging//:lib"),
-        Label("@pypi__pep517//:lib"),
-        Label("@pypi__pip//:lib"),
-        Label("@pypi__pip_tools//:lib"),
-        Label("@pypi__pyproject_hooks//:lib"),
-        Label("@pypi__setuptools//:lib"),
-        Label("@pypi__tomli//:lib"),
-        Label("@pypi__typing_extensions//:lib"),
-        Label("@pypi__zipp//:lib"),
+    deps = legacy_tool_labels("pip-compile") + [
         Label("//python/runfiles:runfiles"),
     ] + extra_deps
 
