@@ -801,11 +801,10 @@ def _whl_repo(
             args["python_interpreter_target"] = interpreter.target
 
     # Only the local wheels of the lock files have the label of the file.
-    whl_file = getattr(src, "whl_file", "")
-    if whl_file:
+    if hasattr(src, "whl_file"):
         # A local wheel, it is extracted without pip.
         args.pop("download_only", None)
-        args["whl_file"] = whl_file
+        args["whl_file"] = src.whl_file
         args["filename"] = src.filename
         target_platforms = src.target_platforms if is_multiple_versions else []
         return struct(
