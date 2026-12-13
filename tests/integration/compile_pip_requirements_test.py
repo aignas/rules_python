@@ -14,6 +14,21 @@ _HOST_LOCK_FILE = {
     "win32": "requirements_lock_windows.txt",
 }[sys.platform]
 
+# Windows programs need these, e.g. Python's ssl module needs `SYSTEMROOT`.
+# `bazel run` passes them on, but `runner.TestCase.bazel_env` doesn't have
+# them.
+_WINDOWS_SYSTEM_ENV = (
+    "APPDATA",
+    "COMSPEC",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "PROGRAMDATA",
+    "SYSTEMDRIVE",
+    "SYSTEMROOT",
+    "USERPROFILE",
+    "WINDIR",
+)
+
 
 class CompilePipRequirementsTest(runner.TestCase):
     def _run_update(self, target: str) -> None:
@@ -29,6 +44,10 @@ class CompilePipRequirementsTest(runner.TestCase):
 
         env = dict(self.bazel_env)
         del env["TEST_TMPDIR"]
+        if os.name == "nt":
+            for name in _WINDOWS_SYSTEM_ENV:
+                if name in os.environ:
+                    env[name] = os.environ[name]
         args = [str(script)]
         result = runner.ExecuteResult(
             args,
