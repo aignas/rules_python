@@ -2454,7 +2454,8 @@ def _uv_lock_conflicts_ctx():
     """A lock of a project with a CPU/CUDA extra and a dev/old group conflict.
 
     The forks of `torch` are only in the extras and the forks of `pytest` are
-    in the groups. The `nvidia` package is only used by the CUDA fork.
+    in the groups. The `nvidia` package is only used by the CUDA fork. The
+    `lib` package has an extra that uses the old `pytest`.
     """
     cpu = "extra-4-proj-cpu"
     cu = "extra-4-proj-cu"
@@ -2477,10 +2478,14 @@ def _uv_lock_conflicts_ctx():
             ],
         ],
         "package": [
+            _uv_lock_conflicts_pkg("lib", "1.0.0") | {"optional-dependencies": {
+                "x": [{"name": "pytest", "source": registry, "version": "7.0.0"}],
+            }},
             _uv_lock_conflicts_pkg("numpy", "1.0.0"),
             _uv_lock_conflicts_pkg("nvidia", "1.0.0"),
             {
                 "dependencies": [
+                    {"name": "lib"},
                     {"name": "numpy"},
                     # uv also writes the impossible combinations.
                     {"marker": "extra == '{}' and extra == '{}'".format(cpu, cu), "name": "six"},
@@ -2518,78 +2523,107 @@ def _uv_lock_conflicts_ctx():
         mock_files = {"uv.lock": json.encode(lock)},
     )
 
-def _uv_lock_conflicts_summary(got):
+def _uv_lock_conflicts_summary(got, variant = "0"):
+    """The requirements of each package in a variant of the hub."""
     return {
         pkg.name: (
             "conflict_only" if hasattr(pkg, "conflict_only") else "",
-            [src.requirement_line for src in pkg.srcs],
+            [
+                src.requirement_line
+                for src in pkg.srcs
+                if not hasattr(src, "variant") or src.variant == variant
+            ],
         )
         for pkg in got
     }
 
 def _test_uv_lock_conflicts_default(env):
-    """Only the default items of the uv conflicts are enabled."""
-    got = parse_requirements(ctx = _uv_lock_conflicts_ctx(), uv_lock = "uv.lock")
+    """Only the default items of the uv conflicts are enabled by default."""
+    out = {}
+    got = parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_conflicts_out = out,
+    )
 
     # Without `[tool.uv] default-groups`, no group is a default, like in
-    # rules_pycross and unlike the `["dev"]` default of `uv sync`.
+    # rules_pycross and unlike the `["dev"]` default of `uv sync`. The `six`
+    # package is only used by an impossible combination of the items.
     env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
-        "nvidia": ("conflict_only", []),
+        "nvidia": ("", []),
         "proj": ("", []),
-        "pytest": ("conflict_only", []),
+        "pytest": ("", []),
         "six": ("conflict_only", []),
-        "torch": ("conflict_only", []),
+        "torch": ("", []),
     })
+
+    # The default variant is the first one.
+    env.expect.that_collection(out["defaults"]).contains_exactly([])
+    env.expect.that_dict(out["variants"]).contains_exactly({
+        "0": [],
+        "1": ["extra_proj_cpu"],
+        "2": ["extra_proj_cu"],
+        "3": ["group_proj_dev"],
+        "4": ["extra_proj_cpu", "group_proj_dev"],
+        "5": ["extra_proj_cu", "group_proj_dev"],
+        "6": ["group_proj_old"],
+        "7": ["extra_proj_cpu", "group_proj_old"],
+        "8": ["extra_proj_cu", "group_proj_old"],
+    })
+    env.expect.that_dict(_uv_lock_conflicts_summary(got, "8")).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("", ["nvidia==1.0.0"]),
+        "proj": ("", []),
+        "pytest": ("", ["pytest==7.0.0"]),
+        "six": ("conflict_only", []),
+        "torch": ("", ["torch==2.0.0+cu"]),
+    })
+
+    # The extra of `lib` does not add the old `pytest` to the `dev` group.
+    env.expect.that_dict(_uv_lock_conflicts_summary(got, "4")).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
+        "numpy": ("", ["numpy==1.0.0"]),
+        "nvidia": ("", []),
+        "proj": ("", []),
+        "pytest": ("", ["pytest==8.0.0"]),
+        "six": ("conflict_only", []),
+        "torch": ("", ["torch==2.0.0+cpu"]),
+    })
+
+    # Only the packages that are the same in all of the variants and are
+    # available on all of the platforms are exposed.
     got = {pkg.name: pkg for pkg in got}
-    env.expect.that_bool(got["torch"].is_exposed).equals(False)
     env.expect.that_bool(got["numpy"].is_exposed).equals(True)
+    env.expect.that_bool(got["torch"].is_exposed).equals(False)
+    env.expect.that_bool(got["pytest"].is_exposed).equals(False)
+    env.expect.that_bool(got["nvidia"].is_exposed).equals(False)
+    env.expect.that_collection([
+        hasattr(src, "variant")
+        for src in got["numpy"].srcs
+    ]).contains_exactly([False])
 
 _tests.append(_test_uv_lock_conflicts_default)
 
 def _test_uv_lock_conflicts_default_groups(env):
     """The `[tool.uv] default-groups` of the project select the defaults."""
-    got = parse_requirements(
-        ctx = _uv_lock_conflicts_ctx(),
-        uv_lock = "uv.lock",
-        uv_default_groups = ["old"],
-    )
-    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
-        "numpy": ("", ["numpy==1.0.0"]),
-        "nvidia": ("conflict_only", []),
-        "proj": ("", []),
-        "pytest": ("", ["pytest==7.0.0"]),
-        "six": ("conflict_only", []),
-        "torch": ("conflict_only", []),
-    })
-    got = parse_requirements(
-        ctx = _uv_lock_conflicts_ctx(),
-        uv_lock = "uv.lock",
-        uv_default_groups = ["dev"],
-    )
-    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
-        "numpy": ("", ["numpy==1.0.0"]),
-        "nvidia": ("conflict_only", []),
-        "proj": ("", []),
-        "pytest": ("", ["pytest==8.0.0"]),
-        "six": ("conflict_only", []),
-        "torch": ("conflict_only", []),
-    })
-
-    # No group is enabled, so no `pytest` is used.
-    got = parse_requirements(
-        ctx = _uv_lock_conflicts_ctx(),
-        uv_lock = "uv.lock",
-        uv_default_groups = [],
-    )
-    env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
-        "numpy": ("", ["numpy==1.0.0"]),
-        "nvidia": ("conflict_only", []),
-        "proj": ("", []),
-        "pytest": ("conflict_only", []),
-        "six": ("conflict_only", []),
-        "torch": ("conflict_only", []),
-    })
+    for groups, pytest in [(["old"], ["pytest==7.0.0"]), (["dev"], ["pytest==8.0.0"])]:
+        got = parse_requirements(
+            ctx = _uv_lock_conflicts_ctx(),
+            uv_lock = "uv.lock",
+            uv_default_groups = groups,
+        )
+        env.expect.where(groups = groups).that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+            "lib": ("", ["lib[x]==1.0.0"]),
+            "numpy": ("", ["numpy==1.0.0"]),
+            "nvidia": ("", []),
+            "proj": ("", []),
+            "pytest": ("", pytest),
+            "six": ("conflict_only", []),
+            "torch": ("", []),
+        })
 
     # The default groups of another project do not apply.
     got = parse_requirements(
@@ -2599,15 +2633,35 @@ def _test_uv_lock_conflicts_default_groups(env):
         uv_default_groups = ["old"],
     )
     env.expect.that_dict(_uv_lock_conflicts_summary(got)).contains_exactly({
+        "lib": ("", ["lib[x]==1.0.0"]),
         "numpy": ("", ["numpy==1.0.0"]),
-        "nvidia": ("conflict_only", []),
+        "nvidia": ("", []),
         "proj": ("", []),
-        "pytest": ("conflict_only", []),
+        "pytest": ("", []),
         "six": ("conflict_only", []),
-        "torch": ("conflict_only", []),
+        "torch": ("", []),
     })
 
 _tests.append(_test_uv_lock_conflicts_default_groups)
+
+def _test_uv_lock_conflicts_venvs(env):
+    """The venvs select the conflict items with their dependency groups."""
+    out = {}
+    parse_requirements(
+        ctx = _uv_lock_conflicts_ctx(),
+        uv_lock = "uv.lock",
+        uv_venvs = {
+            "dev": ["default"],
+            "gpu": ["optional:cu", "old", "default"],
+        },
+        uv_conflicts_out = out,
+    )
+    env.expect.that_dict(out["venvs"]).contains_exactly({
+        "dev": "0",
+        "gpu": "8",
+    })
+
+_tests.append(_test_uv_lock_conflicts_venvs)
 
 def parse_requirements_test_suite(name):
     """Create the test suite.

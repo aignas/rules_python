@@ -102,7 +102,24 @@ def _unified_hub_repo_impl(rctx):
             ),
         )
 
-    # 4. Optionally generate requirements.bzl with a concrete hub's per-package
+    # 4. Forward the `_variants` flags of the uv `conflicts` of the only hub
+    # that has them.
+    if rctx.attr.variants_hub:
+        rctx.file(
+            "_variants/BUILD.bazel",
+            "\n".join([
+                'package(default_visibility = ["//visibility:public"])',
+                "",
+            ] + [
+                'alias(\n    name = "{name}",\n    actual = "@{hub}//_variants:{name}",\n)\n'.format(
+                    name = name,
+                    hub = rctx.attr.variants_hub,
+                )
+                for name in rctx.attr.variants_targets
+            ]),
+        )
+
+    # 5. Optionally generate requirements.bzl with a concrete hub's per-package
     # macros, so a hub renamed away from the reserved "pypi" name keeps its
     # `load("@pypi//:requirements.bzl", "requirement")` users working. The
     # macros return labels in this repo, so they route through the venv flag
@@ -143,6 +160,14 @@ unified_hub_repo = repository_rule(
         "testonly_packages": attr.string_list(
             default = [],
             doc = "Packages that are testonly in all of the hubs that have them.",
+        ),
+        "variants_hub": attr.string(
+            default = "",
+            doc = "The only hub that has the `_variants` flags of the uv `conflicts`.",
+        ),
+        "variants_targets": attr.string_list(
+            default = [],
+            doc = "The targets of the `_variants` package of `variants_hub`.",
         ),
         "venvs": attr.string_dict(
             default = {},

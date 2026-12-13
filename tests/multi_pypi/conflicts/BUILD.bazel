@@ -1,0 +1,33 @@
+load("//python/uv:lock.bzl", "lock")
+load("//tests/support:py_reconfig.bzl", "py_reconfig_test")
+
+lock(
+    name = "requirements",
+    srcs = ["pyproject.toml"],
+    out = "uv.lock",
+    visibility = ["//:__subpackages__"],
+)
+
+# The `_variants` flag of the hub selects the extra, like in rules_pycross,
+# with the short or the qualified name of the item.
+py_reconfig_test(
+    name = "old_test",
+    srcs = ["conflicts_test.py"],
+    args = ["10.8.0"],
+    config_settings = {
+        "@pypi_conflicts//_variants": "extra_old",
+    },
+    main = "conflicts_test.py",
+    deps = ["@pypi_conflicts//more_itertools"],
+)
+
+py_reconfig_test(
+    name = "new_test",
+    srcs = ["conflicts_test.py"],
+    args = ["11.2.1"],
+    config_settings = {
+        "@pypi_conflicts//_variants": "extra_multi-pypi-test-conflicts_new",
+    },
+    main = "conflicts_test.py",
+    deps = ["@pypi_conflicts//more_itertools"],
+)

@@ -369,6 +369,9 @@ dev_rules_python_config.add_transition_setting(
 dev_rules_python_config.add_transition_setting(
     setting = "//tests/multi_pypi:external_deps_name",
 )
+dev_rules_python_config.add_transition_setting(
+    setting = "@pypi_conflicts//_variants",
+)
 
 local_path_override(
     module_name = "other",
@@ -478,7 +481,12 @@ dev_pip.parse(
     python_version = "3.14",
     uv_lock = "//tests/multi_pypi/beta:uv.lock",
 )
-use_repo(dev_pip, "dev_pip", "pypi_alpha", "pypi_beta", "pypiserver")
+dev_pip.parse(
+    hub_name = "pypi_conflicts",
+    python_version = "3.14",
+    uv_lock = "//tests/multi_pypi/conflicts:uv.lock",
+)
+use_repo(dev_pip, "dev_pip", "pypi_alpha", "pypi_beta", "pypi_conflicts", "pypiserver")
 
 # Bazel integration test setup below
 

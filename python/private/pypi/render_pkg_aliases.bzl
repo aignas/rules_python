@@ -46,11 +46,12 @@ def _repr_dict(*, value_repr = repr, **kwargs):
     return {k: value_repr(v) for k, v in kwargs.items() if v}
 
 def _repr_config_setting(alias):
-    if alias.target_platforms:
+    if alias.target_platforms or alias.variant:
         return render.call(
             "whl_config_setting",
             **_repr_dict(
                 target_platforms = alias.target_platforms,
+                variant = alias.variant,
                 version = alias.version,
             )
         )
@@ -72,6 +73,9 @@ def _render_common_aliases(*, name, aliases, visibility, testonly_visibility = N
     if has_target_platforms and type(aliases) != type(""):
         # All of the packages use the same value, so it is defined once.
         rendered_kwargs["target_platforms"] = "TARGET_PLATFORMS"
+    if type(aliases) != type("") and [s for s in aliases if type(s) == "struct" and s.variant]:
+        # The package differs between the variants of the uv `conflicts`.
+        rendered_kwargs["variants"] = "VARIANTS"
 
     pkg_aliases = render.call(
         "pkg_aliases",
@@ -85,6 +89,9 @@ def _render_common_aliases(*, name, aliases, visibility, testonly_visibility = N
         extra_loads += "\n"
     if "target_platforms" in rendered_kwargs:
         extra_loads += """load("//_config:target_platforms.bzl", "TARGET_PLATFORMS")"""
+        extra_loads += "\n"
+    if "variants" in rendered_kwargs:
+        extra_loads += """load("//_variants:variants.bzl", "VARIANTS")"""
         extra_loads += "\n"
 
     return """\

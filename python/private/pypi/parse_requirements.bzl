@@ -49,6 +49,8 @@ def parse_requirements(
         uv_lock = None,
         uv_project = None,
         uv_default_groups = None,
+        uv_venvs = {},
+        uv_conflicts_out = None,
         toml_decode = None,
         logger):
     """Get the requirements with platforms that the requirements apply to.
@@ -80,6 +82,14 @@ def parse_requirements(
             `[tool.uv] default-groups` of the `uv_project`, `"all"`, or `None`
             if it is not set. Like in `rules_pycross`, no group is a default
             then, which differs from the `["dev"]` default of `uv sync`.
+        uv_venvs: {type}`dict[str, list[str]]` the `pip.configure`
+            `dependency_groups` of the venvs of the hub. Their conflict
+            items get a variant of the hub.
+        uv_conflicts_out: {type}`dict | None` if the `uv_lock` has
+            `conflicts`, then it is updated with `conflicts`, the struct
+            from {obj}`uv_conflicts.parse`, `defaults`, the default items,
+            `variants`, the selection of each variant by its name, and
+            `venvs`, the variant of each venv.
         toml_decode: {type}`callable | None` A function to decode TOML
             content (e.g. `toml.decode`). Required when `uv_lock` is provided.
         logger: repo_utils.logger, a simple struct to log diagnostic messages.
@@ -97,8 +107,11 @@ def parse_requirements(
            `target_platforms`, `filename`, `digest`, `url`, `yanked`. The `digest`
            is a `<algo>:<digest>` string or empty if the artifact digest is unknown.
          * `conflict_only`: {type}`bool` only set for a `uv_lock` package that
-           is only used by the `conflicts` items that are not enabled. Its
-           `srcs` are empty.
+           no variant of the `conflicts` uses, e.g. because only an
+           impossible combination of the items uses it. Its `srcs` are empty.
+         * The `srcs` of a `uv_lock` package that depends on the `conflicts`
+           items have a `variant` field, the name of the variant of the hub
+           that they are for.
     """
     if uv_lock and toml_decode:
         uv_lock = toml_decode(ctx.read(uv_lock))
@@ -112,6 +125,8 @@ def parse_requirements(
             uv_lock = uv_lock,
             uv_project = uv_project,
             uv_default_groups = uv_default_groups,
+            uv_venvs = uv_venvs,
+            uv_conflicts_out = uv_conflicts_out,
             logger = logger,
         )
 
@@ -144,6 +159,8 @@ def _parse_requirements_with_uv_lock(
         uv_lock,
         uv_project,
         uv_default_groups,
+        uv_venvs,
+        uv_conflicts_out,
         logger):
     """Parse requirements using uv.lock as the primary source."""
     if uv_lock:
@@ -151,6 +168,8 @@ def _parse_requirements_with_uv_lock(
             uv_lock = uv_lock,
             uv_project = uv_project,
             uv_default_groups = uv_default_groups,
+            uv_venvs = uv_venvs,
+            uv_conflicts_out = uv_conflicts_out,
             all_platforms = _get_all_platforms(requirements_by_platform) if requirements_by_platform else sorted(platforms.keys()),
             platforms = platforms,
             extra_pip_args = extra_pip_args,
@@ -167,34 +186,48 @@ def _parse_requirements_with_uv_lock(
         logger = logger,
     )
 
-def _uv_lock_package_dependencies(pkg, inactive):
+def _uv_lock_package_dependencies(pkg, inactive, *, is_root):
     """Collect regular, optional, and development dependency edges.
 
     Args:
         pkg: {type}`dict` the lock entry.
-        inactive: {type}`dict[tuple[str, str, str], None]` the extras and the
-            groups of the `conflicts` that are not enabled, see
-            {obj}`uv_conflicts.inactive_tables`.
+        inactive: {type}`dict[tuple[str, str, str], None] | None` the extras
+            and the groups of the `conflicts` that are not enabled, see
+            {obj}`uv_conflicts.inactive_tables`. If `None`, then the lock has
+            no `conflicts`.
+        is_root: {type}`bool` whether the entry is a workspace member.
 
     Returns:
-        {type}`list[dict]` the dependency edges.
+        {type}`tuple[list[dict], list[dict]]` the required and the optional
+        dependency edges. The optional ones are the extras of the packages
+        that are not workspace members, if the lock has `conflicts`,
+        otherwise all of the edges are required.
     """
     deps = list(pkg.get("dependencies", []))
+    optional = []
     package = uv_conflicts.canonical(pkg["name"]) if inactive else ""
     for table, kind in [("optional-dependencies", "extra"), ("dev-dependencies", "group")]:
         for name, group in pkg.get(table, {}).items():
             if inactive and (package, kind, uv_conflicts.canonical(name)) in inactive:
                 continue
-            deps.extend(group)
-    return deps
+            if inactive != None and kind == "extra" and not is_root:
+                optional.extend(group)
+            else:
+                deps.extend(group)
+    return deps, optional
 
-def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = None, inactive = {}):
+def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = None, inactive = None):
     """Find each lock entry's platforms by walking dependency edges from roots.
 
     Follow all optional dependencies because uv_lock_extras_map enables every
     recorded extra. Development dependency groups must also remain available.
     The extras and the groups of the `conflicts` that are not enabled are the
     exception.
+
+    With `conflicts`, the extras of the dependencies are walked after all of
+    the required edges and they do not add another entry of a package that is
+    already used, because uv only enables the extras that are requested, so
+    they do not change which fork of a package is used.
 
     Args:
         packages: {type}`list[dict]` the lock entries.
@@ -203,8 +236,9 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
         extra: {type}`list[str] | None` the value of the `extra` marker
             variable, i.e. the uv encoding of the enabled `conflicts` items.
             If `None`, then the conflict markers are not evaluated.
-        inactive: {type}`dict[tuple[str, str, str], None]` the tables that
-            are not walked, see {obj}`uv_conflicts.inactive_tables`.
+        inactive: {type}`dict[tuple[str, str, str], None] | None` the tables
+            that are not walked, see {obj}`uv_conflicts.inactive_tables`.
+            `None` if the lock has no `conflicts`.
 
     Returns:
         {type}`list[list[str]]` the platforms of each lock entry.
@@ -212,12 +246,16 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
     by_name = {}
     roots = []
     dependencies = []
+    optional_dependencies = []
     for i, pkg in enumerate(packages):
         by_name.setdefault(normalize_name(pkg["name"]), []).append(i)
-        dependencies.append(_uv_lock_package_dependencies(pkg, inactive))
         source = pkg.get("source", {})
-        if "virtual" in source or "editable" in source:
+        is_root = "virtual" in source or "editable" in source
+        if is_root:
             roots.append(i)
+        deps, optional = _uv_lock_package_dependencies(pkg, inactive, is_root = is_root)
+        dependencies.append(deps)
+        optional_dependencies.append(optional)
 
     result = [[] for _ in packages]
     for p in all_platforms:
@@ -243,33 +281,51 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
             continue
 
         visited = {i: None for i in roots if i in compatible}
-        queue = list(visited)
+        visited_names = {normalize_name(packages[i]["name"]): None for i in visited}
 
-        # Mark packages when enqueuing so cycles and diamonds cannot exceed
-        # the number of packages. Starlark has no while loops.
-        for _ in range(len(packages)):
-            if not queue:
-                break
-            i = queue.pop()
-            result[i].append(p)
-            for dep in dependencies[i]:
-                # Unknown values (notably `extra`) may remain as expressions;
-                # only a definitively false platform marker excludes an edge.
-                marker = dep.get("marker", "")
-                if marker and evaluate(marker, env = marker_env, strict = False) == False:
-                    continue
-                for target in by_name.get(normalize_name(dep["name"]), []):
-                    if target not in compatible or target in visited:
-                        continue
+        # The required edges first, then the optional ones from all of the
+        # visited entries, see above.
+        walked = {}
+        for phase in ["required", "optional"]:
+            queue = list(visited)
 
-                    # Forked entries can share a name but differ in identity.
-                    pkg = packages[target]
-                    if "version" in dep and dep["version"] != pkg["version"]:
+            # Mark packages when enqueuing so cycles and diamonds cannot
+            # exceed the number of packages. Starlark has no while loops.
+            for _ in range(len(packages)):
+                if not queue:
+                    break
+                i = queue.pop()
+                edges = []
+                if i not in walked:
+                    walked[i] = None
+                    result[i].append(p)
+                    edges = dependencies[i]
+                if phase == "optional":
+                    edges = edges + optional_dependencies[i]
+                for dep in edges:
+                    # Unknown values (notably `extra`) may remain as
+                    # expressions; only a definitively false platform marker
+                    # excludes an edge.
+                    marker = dep.get("marker", "")
+                    if marker and evaluate(marker, env = marker_env, strict = False) == False:
                         continue
-                    if "source" in dep and dep["source"] != pkg.get("source", {}):
-                        continue
-                    visited[target] = None
-                    queue.append(target)
+                    name = normalize_name(dep["name"])
+                    for target in by_name.get(name, []):
+                        if target not in compatible or target in visited:
+                            continue
+
+                        # Forked entries can share a name but differ in identity.
+                        pkg = packages[target]
+                        if "version" in dep and dep["version"] != pkg["version"]:
+                            continue
+                        if "source" in dep and dep["source"] != pkg.get("source", {}):
+                            continue
+                        if phase == "optional" and name in visited_names:
+                            # An extra does not change the fork of a package.
+                            continue
+                        visited[target] = None
+                        visited_names[name] = None
+                        queue.append(target)
     return result
 
 def _parse_uv_lock_json(
@@ -279,7 +335,9 @@ def _parse_uv_lock_json(
         extra_pip_args = None,
         platforms = {},
         uv_project = None,
-        uv_default_groups = None):
+        uv_default_groups = None,
+        uv_venvs = {},
+        uv_conflicts_out = None):
     """Parse uv.lock JSON and build the same return structs as parse_requirements.
 
     Args:
@@ -292,6 +350,8 @@ def _parse_uv_lock_json(
         uv_project: {type}`str | None` see {func}`parse_requirements`.
         uv_default_groups: {type}`list[str] | str | None` see
             {func}`parse_requirements`.
+        uv_venvs: {type}`dict[str, list[str]]` see {func}`parse_requirements`.
+        uv_conflicts_out: {type}`dict | None` see {func}`parse_requirements`.
 
     Returns:
         {type}`list[struct]` The same format as {func}`parse_requirements`.
@@ -305,34 +365,88 @@ def _parse_uv_lock_json(
 
     conflicts = uv_conflicts.parse(uv_lock.get("conflicts"))
     conflict_only = {}
+
+    # list[list[list[str]]]: the platforms of each lock entry in each variant.
+    variant_platforms = []
+
+    # dict[int, None]: the lock entries that differ between the variants.
+    variant_entries = {}
     if conflicts:
-        selection = uv_conflicts.default_selection(
+        owner = uv_project or _uv_lock_workspace_root(uv_lock["package"])
+        defaults = uv_conflicts.default_selection(
             conflicts,
-            owner = uv_project or _uv_lock_workspace_root(uv_lock["package"]),
+            owner = owner,
             default_groups = uv_default_groups or [],
         )
-        logger.debug(lambda: "uv.lock conflicts: enabled by default: {}".format(
-            ", ".join(selection) or "nothing",
+        venv_selections = {}
+        for venv, specs in uv_venvs.items():
+            explicit = _uv_lock_venv_items(conflicts, owner, specs)
+            err = uv_conflicts.check_selection(conflicts, explicit)
+            if err:
+                fail("pip.configure() venv '{}': {}".format(venv, err))
+            venv_selections[venv] = uv_conflicts.resolve(
+                conflicts,
+                explicit = explicit,
+                defaults = defaults,
+            )
+        selections = uv_conflicts.variants(conflicts, defaults = defaults, venvs = venv_selections)
+        logger.debug(lambda: "uv.lock conflicts: enabled by default: {}, variants: {}".format(
+            ", ".join(defaults) or "nothing",
+            len(selections),
         ))
-        package_platforms = _uv_lock_package_platforms(
-            uv_lock["package"],
-            all_platforms,
-            platforms,
-            extra = uv_conflicts.active_tokens(conflicts, selection),
-            inactive = uv_conflicts.inactive_tables(conflicts, selection),
-        )
+        for selection in selections:
+            variant_platforms.append(_uv_lock_package_platforms(
+                uv_lock["package"],
+                all_platforms,
+                platforms,
+                extra = uv_conflicts.active_tokens(conflicts, selection),
+                inactive = uv_conflicts.inactive_tables(conflicts, selection),
+            ))
+        package_platforms = variant_platforms[0]
 
-        # The packages that only the items that are not enabled use are
-        # still in the hub, so that the targets that depend on them are
-        # incompatible instead of failing to load.
+        # The variants of the packages, all of the entries of a package
+        # differ if one of them does, so that one variant always selects one
+        # entry per platform.
+        by_name = {}
+        for i, pkg in enumerate(uv_lock["package"]):
+            by_name.setdefault(normalize_name(pkg["name"]), []).append(i)
         found = {}
-        for i, plats in enumerate(package_platforms):
-            if plats:
-                found[normalize_name(uv_lock["package"][i]["name"])] = None
+        for name, entries in by_name.items():
+            first = [package_platforms[i] for i in entries]
+            for platforms_of_variant in variant_platforms:
+                got = [platforms_of_variant[i] for i in entries]
+                if got != first:
+                    for i in entries:
+                        variant_entries[i] = None
+                for plats in got:
+                    if plats:
+                        found[name] = None
+
+        # The packages that no variant uses are still in the hub, so that
+        # the targets that depend on them are incompatible instead of failing
+        # to load.
         for i, plats in enumerate(_uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)):
             name = normalize_name(uv_lock["package"][i]["name"])
             if plats and name not in found:
                 conflict_only[name] = None
+
+        if uv_conflicts_out != None:
+            variant_names = {
+                ",".join(selection): str(n)
+                for n, selection in enumerate(selections)
+            }
+            uv_conflicts_out.update(
+                conflicts = conflicts,
+                defaults = defaults,
+                variants = {
+                    str(n): selection
+                    for n, selection in enumerate(selections)
+                },
+                venvs = {
+                    venv: variant_names[",".join(selection)]
+                    for venv, selection in venv_selections.items()
+                },
+            )
     else:
         package_platforms = _uv_lock_package_platforms(uv_lock["package"], all_platforms, platforms)
     for i, pkg in enumerate(uv_lock["package"]):
@@ -361,7 +475,13 @@ def _parse_uv_lock_json(
         pkg_extras = sorted(extras_map.get(name, []))
         extra_str = "[{}]".format(",".join(pkg_extras)) if pkg_extras else ""
 
-        pkg_platforms = package_platforms[i]
+        if i in variant_entries:
+            runs = [
+                (str(n), platforms_of_variant[i])
+                for n, platforms_of_variant in enumerate(variant_platforms)
+            ]
+        else:
+            runs = [(None, package_platforms[i])]
 
         # Prepare candidates
         candidates = []
@@ -440,71 +560,90 @@ def _parse_uv_lock_json(
                 "the local wheels is planned."
             ).format(name))
 
-        plat_to_src = {}
-        for p in pkg_platforms:
-            platform = platforms.get(p)
-            if not platform:
-                continue
+        for variant, pkg_platforms in runs:
+            plat_to_src = {}
+            for p in pkg_platforms:
+                platform = platforms.get(p)
+                if not platform:
+                    continue
 
-            best_wheel = None
-            if candidates:
-                best_wheel = select_whl(
-                    whls = candidates,
-                    python_version = platform.env.get("python_full_version", "3"),
-                    whl_platform_tags = platform.whl_platform_tags,
-                    whl_abi_tags = platform.whl_abi_tags,
-                    implementation_name = platform.env.get("implementation_name", "cpython"),
-                    limit = 1,
-                    logger = logger,
+                best_wheel = None
+                if candidates:
+                    best_wheel = select_whl(
+                        whls = candidates,
+                        python_version = platform.env.get("python_full_version", "3"),
+                        whl_platform_tags = platform.whl_platform_tags,
+                        whl_abi_tags = platform.whl_abi_tags,
+                        implementation_name = platform.env.get("implementation_name", "cpython"),
+                        limit = 1,
+                        logger = logger,
+                    )
+
+                if best_wheel:
+                    plat_to_src[p] = best_wheel
+                elif sdist_struct:
+                    plat_to_src[p] = sdist_struct
+                elif git_struct:
+                    plat_to_src[p] = git_struct
+
+            # Group platforms by resolved source
+            src_to_plats = {}
+            for p, src in plat_to_src.items():
+                key = src.filename + src.digest
+                src_to_plats.setdefault(key, struct(src = src, plats = [])).plats.append(p)
+
+            # Build resolved_srcs
+            for key, val in src_to_plats.items():
+                src = val.src
+                plats = sorted(val.plats)
+                if src.requirement:
+                    requirement_line = "{name}{extras} @ {requirement}".format(
+                        name = name,
+                        extras = extra_str,
+                        requirement = src.requirement,
+                    )
+                else:
+                    requirement_line = "{name}{extras}=={version}".format(
+                        name = name,
+                        extras = extra_str,
+                        version = version,
+                    )
+                src_fields = dict(
+                    distribution = name,
+                    extra_pip_args = extra_pip_args or [],
+                    requirement_line = requirement_line,
+                    target_platforms = plats,
+                    filename = src.filename,
+                    digest = src.digest,
+                    url = src.url,
+                    yanked = None,
                 )
-
-            if best_wheel:
-                plat_to_src[p] = best_wheel
-            elif sdist_struct:
-                plat_to_src[p] = sdist_struct
-            elif git_struct:
-                plat_to_src[p] = git_struct
-
-        # Group platforms by resolved source
-        src_to_plats = {}
-        for p, src in plat_to_src.items():
-            key = src.filename + src.digest
-            src_to_plats.setdefault(key, struct(src = src, plats = [])).plats.append(p)
-
-        # Build resolved_srcs
-        for key, val in src_to_plats.items():
-            src = val.src
-            plats = sorted(val.plats)
-            if src.requirement:
-                requirement_line = "{name}{extras} @ {requirement}".format(
-                    name = name,
-                    extras = extra_str,
-                    requirement = src.requirement,
-                )
-            else:
-                requirement_line = "{name}{extras}=={version}".format(
-                    name = name,
-                    extras = extra_str,
-                    version = version,
-                )
-            entry["resolved_srcs"].append(struct(
-                distribution = name,
-                extra_pip_args = extra_pip_args or [],
-                requirement_line = requirement_line,
-                target_platforms = plats,
-                filename = src.filename,
-                digest = src.digest,
-                url = src.url,
-                yanked = None,
-            ))
+                if variant != None:
+                    # Only the packages that differ between the variants of
+                    # the uv `conflicts` have the field.
+                    src_fields["variant"] = variant
+                entry["resolved_srcs"].append(struct(**src_fields))
 
     ret = []
     for norm_name, info in sorted(uv_packages.items()):
         versions = sorted(info["versions"].keys())
-        resolved_platforms = {}
+
+        # The platforms of the variants of the uv `conflicts`, `None` for the
+        # packages that are the same in all of them.
+        resolved_by_variant = {}
         for src in info["resolved_srcs"]:
+            # Only the packages that differ between the variants have it.
+            variant = src.variant if hasattr(src, "variant") else None
             for p in src.target_platforms:
-                resolved_platforms[p] = None
+                resolved_by_variant.setdefault(variant, {})[p] = None
+
+        # A package that differs between the variants is only exposed if it
+        # is available on all of the platforms in all of the variants.
+        resolved_platforms = {}
+        if None in resolved_by_variant or len(resolved_by_variant) == len(variant_platforms):
+            for variant, plats in resolved_by_variant.items():
+                if variant == None or not resolved_platforms or len(plats) < len(resolved_platforms):
+                    resolved_platforms = plats
         if norm_name in conflict_only:
             ret.append(struct(
                 name = norm_name,
@@ -535,6 +674,39 @@ def _parse_uv_lock_json(
 
     logger.debug(lambda: "Parsed {} packages from uv.lock".format(len(ret)))
     return ret
+
+def _uv_lock_venv_items(conflicts, owner, specs):
+    """Return the conflict items that the `dependency_groups` of a venv name.
+
+    Args:
+        conflicts: {type}`struct` from {obj}`uv_conflicts.parse`.
+        owner: {type}`str | None` the project of the `dependency_groups`.
+        specs: {type}`list[str]` the `pip.configure.dependency_groups`.
+
+    Returns:
+        {type}`list[str]` the names of the items.
+    """
+    if not owner:
+        return []
+    owner = uv_conflicts.canonical(owner)
+    items = []
+    for spec in specs:
+        kind, _, name = spec.rpartition(":")
+        name = uv_conflicts.canonical(name)
+        if kind == "group":
+            candidates = ["group_{}_{}".format(owner, name)]
+        elif kind == "optional":
+            candidates = ["extra_{}_{}".format(owner, name)]
+        elif not kind:
+            # A dependency group, or an optional dependency group.
+            candidates = ["group_{}_{}".format(owner, name), "extra_{}_{}".format(owner, name)]
+        else:
+            candidates = []
+        for qname in candidates:
+            if qname in conflicts.items:
+                items.append(qname)
+                break
+    return items
 
 def _uv_lock_workspace_root(packages):
     """Return the name of the project in the directory of the lock file.
