@@ -222,7 +222,8 @@ def lock_find_files(ctx, entries, *, get_index_urls, lock_name, index_urls = {},
     """
     wanted = {}
     for entry in entries:
-        if not entry.target_platforms or not [d for d in _entry_dists(entry) if not d.url]:
+        without_url = [d for d in _entry_dists(entry) if not d.url]
+        if not entry.target_platforms or not without_url:
             continue
         name = normalize_name(entry.name)
         wanted.setdefault(index_urls.get(name, ""), {}).setdefault(name, {})[entry.version] = None
@@ -230,9 +231,12 @@ def lock_find_files(ctx, entries, *, get_index_urls, lock_name, index_urls = {},
         return entries
 
     if not get_index_urls:
+        names = []
+        for index_names in wanted.values():
+            names.extend(index_names)
         _fail("The {} has files without a URL, which are found on the index, but the index is not used because of 'simpleapi_skip = [\"*\"]': {}".format(
             lock_name,
-            sorted([name for names in wanted.values() for name in names]),
+            sorted(names),
         ))
         return None
 
@@ -289,7 +293,8 @@ def _find_file(dist, on_index, missing):
 
     found = on_index.get(dist.filename)
     algo, _, _ = dist.digest.partition(":")
-    if not found or (algo and found.digest.startswith(algo + ":") and found.digest != dist.digest):
+    same_algo = algo and found and found.digest.startswith(algo + ":")
+    if not found or (same_algo and found.digest != dist.digest):
         missing.append("{} ({})".format(dist.filename, dist.digest or "no hash"))
         return None
 

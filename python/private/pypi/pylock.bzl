@@ -215,7 +215,8 @@ def _target_platforms(pkg, envs, *, _fail):
 
 def _vcs_requirement(name, vcs, *, _fail):
     """Turn a `vcs` source into a pip direct reference, `None` on errors."""
-    if vcs.get("type") not in ["git", "hg", "svn", "bzr"] or not vcs.get("url") or not vcs.get("commit-id"):
+    is_supported = vcs.get("type") in ["git", "hg", "svn", "bzr"]
+    if not is_supported or not vcs.get("url") or not vcs.get("commit-id"):
         _fail("The pylock.toml package '{}' needs a 'vcs' source of the 'git', 'hg', 'svn' or 'bzr' type with a 'url' (not a 'path') and a 'commit-id'".format(name))
         return None
 
