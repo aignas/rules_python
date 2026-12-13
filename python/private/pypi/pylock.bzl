@@ -3,7 +3,7 @@
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select")
+load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":uv_lock.bzl", "local_wheels_by_name")
 load(":version_eq.bzl", "version_eq")
@@ -223,7 +223,9 @@ def _target_platforms(pkg, envs, *, _fail):
         if not pkg.get("marker") or evaluate(pkg["marker"], env = env)
     ]
     requires_python = pkg.get("requires-python")
-    for p in target_platforms if requires_python else []:
+    if not requires_python:
+        return target_platforms
+    for p in target_platforms:
         if not _requires_python(requires_python, envs[p]):
             _fail("The pylock.toml package '{}' has 'requires-python = \"{}\"', which does not match the Python version {} of the '{}' platform".format(
                 pkg["name"],
@@ -236,17 +238,17 @@ def _target_platforms(pkg, envs, *, _fail):
 
 def _vcs_requirement(name, vcs, *, _fail):
     """Turn a `vcs` source into a pip direct reference, `None` on errors."""
-    if vcs.get("type") not in ["git", "hg", "svn", "bzr"] or not vcs.get("url") or not vcs.get("commit-id"):
+    is_supported = vcs.get("type") in ["git", "hg", "svn", "bzr"]
+    if not is_supported or not vcs.get("url") or not vcs.get("commit-id"):
         _fail("The pylock.toml package '{}' needs a 'vcs' source of the 'git', 'hg', 'svn' or 'bzr' type with a 'url' (not a 'path') and a 'commit-id'".format(name))
         return None
 
-    url = vcs["url"]
-    if not url.startswith(vcs["type"] + "+"):
-        url = "{}+{}".format(vcs["type"], url)
-    requirement = "{}@{}".format(url, vcs["commit-id"])
-    if vcs.get("subdirectory"):
-        requirement += "#subdirectory={}".format(vcs["subdirectory"])
-    return requirement
+    return lock_vcs_requirement(
+        kind = vcs["type"],
+        url = vcs["url"],
+        revision = vcs["commit-id"],
+        subdirectory = vcs.get("subdirectory", ""),
+    )
 
 def _archive_requirement(archive):
     """Turn an `archive` source into a pip direct reference with its hash."""
