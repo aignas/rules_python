@@ -779,16 +779,17 @@ def _fetch_metadata(self, module_ctx, *, python_version, requirements):
         pkg_dists = index_dists.get(whl.name)
         for src in whl.srcs:
             dist = None
+            sha256 = ""
             if pkg_dists and src.url and src.filename.endswith(".whl"):
                 dist = pkg_dists.whls.get(src.digest)
-            if (not dist or not _is_sha256(dist.metadata_sha256) or
-                dist.metadata_sha256 in self._metadata_failed):
+                if dist and _is_sha256(dist.metadata_sha256):
+                    sha256 = dist.metadata_sha256
+            if not sha256 or sha256 in self._metadata_failed:
                 # An sdist, a direct URL or an index without the METADATA
                 # files, the edges are only known in the wheel repository.
                 self._metadata_missing[whl.name] = None
                 continue
 
-            sha256 = dist.metadata_sha256
             self._metadata_by_pkg.setdefault(whl.name, {})[sha256] = None
             if sha256 in self._metadata:
                 continue
