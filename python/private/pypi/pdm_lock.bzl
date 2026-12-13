@@ -2,7 +2,7 @@
 
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
-load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select")
+load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 
@@ -191,12 +191,12 @@ def _source(pkg, *, _fail):
         if not pkg.get("revision"):
             _fail("The pdm.lock package '{}' from '{}' has no 'revision'".format(name, vcs))
             return None
-        url = pkg[vcs]
-        if not url.startswith(vcs + "+"):
-            url = "{}+{}".format(vcs, url)
-        requirement = "{}@{}".format(url, pkg["revision"])
-        if pkg.get("subdirectory"):
-            requirement += "#subdirectory={}".format(pkg["subdirectory"])
+        requirement = lock_vcs_requirement(
+            kind = vcs,
+            url = pkg[vcs],
+            revision = pkg["revision"],
+            subdirectory = pkg.get("subdirectory", ""),
+        )
         return struct(wheels = [], sdist = None, direct_requirement = requirement)
 
     wheels = []
