@@ -359,13 +359,17 @@ def _add_term(terms, key, term):
     """
     existing = terms.setdefault(key, [])
     for other in existing:
-        if all([m in term for m in other]):
+        if _has_all(term, other):
             return False
-    terms[key] = [
-        other
-        for other in existing
-        if not all([m in other for m in term])
-    ] + [term]
+    kept = [other for other in existing if not _has_all(other, term)]
+    terms[key] = kept + [term]
+    return True
+
+def _has_all(term, other):
+    """Tell if the conjunction has all of the markers of the other one."""
+    for m in other:
+        if m not in term:
+            return False
     return True
 
 def _with(term, marker):
