@@ -62,14 +62,14 @@ def find_nested_comprehensions(source: str) -> list[int]:
     stack = [ast.parse(source)]
     while stack:
         node = stack.pop()
-        if isinstance(node, _COMPREHENSIONS) and (
-            len(node.generators) > 1 or _has_comprehension(node)
-        ):
-            if not _is_allowed(lines, node.lineno):
-                found.append(node.lineno)
-            # Do not report the inner comprehensions again.
+        if not isinstance(node, _COMPREHENSIONS):
+            stack.extend(ast.iter_child_nodes(node))
             continue
-        stack.extend(ast.iter_child_nodes(node))
+        if len(node.generators) == 1 and not _has_comprehension(node):
+            continue
+        # Do not descend: the inner comprehensions are not reported again.
+        if not _is_allowed(lines, node.lineno):
+            found.append(node.lineno)
     return sorted(found)
 
 
@@ -86,7 +86,7 @@ def check_files(paths: list[str]) -> list[str]:
         for lineno in linenos:
             errors.append(
                 f"{path}:{lineno}: nested comprehension, use explicit `for` "
-                + f"loops or add `# {ALLOW_COMMENT}`"
+                f"loops or add `# {ALLOW_COMMENT}`"
             )
     return errors
 
