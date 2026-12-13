@@ -218,6 +218,7 @@ bzl_library(
         "//python/private:envsubst",
         "//python/private:full_version",
         "//python/private:normalize_name",
+        "//python/private:pyproject_utils",
         "//python/private:repo_utils",
         "//python/private:text_util",
         "//python/private:version_label",
@@ -270,6 +271,7 @@ bzl_library(
         ":pep508_evaluate",
         ":pep508_requirement",
         ":select_whl",
+        ":uv_conflicts",
         "//python/private:normalize_name",
         "//python/private:repo_utils",
         "//python/uv/private:uv_lock_to_requirements",
@@ -558,6 +560,12 @@ bzl_library(
     name = "urllib",
     srcs = ["urllib.bzl"],
     deps = ["//python/private:envsubst"],
+)
+
+bzl_library(
+    name = "uv_conflicts",
+    srcs = ["uv_conflicts.bzl"],
+    deps = ["//python/private:normalize_name"],
 )
 
 bzl_library(

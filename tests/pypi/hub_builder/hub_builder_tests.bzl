@@ -216,9 +216,9 @@ def _conflicting_uv_lock_failures(env, uv_lock):
     return logs.get("rules_python:unit-test FAIL:", [])
 
 _CONFLICT_CAUSE = (
-    "This usually happens with the uv `[tool.uv] conflicts` setting, which is not supported yet " +
-    "(see https://github.com/bazel-contrib/rules_python/issues/4644); until then use a separate lock file " +
-    "(project) and hub for each of the conflicting groups."
+    "This is a bug in rules_python: the lock file, including its uv `[tool.uv] conflicts`, should " +
+    "select one entry per platform. Please report it at https://github.com/bazel-contrib/rules_python/issues " +
+    "with the lock file."
 )
 
 def _test_uv_lock_conflicting_versions(env):
@@ -245,6 +245,67 @@ def _test_uv_lock_conflicting_sources(env):
     ])
 
 _tests.append(_test_uv_lock_conflicting_sources)
+
+def _test_uv_lock_conflicts(env):
+    # The CPU and the CUDA builds of a package, each in an extra of the
+    # project, which uv records in the `conflicts`.
+    def _torch(local, hash):
+        return {
+            "name": "torch",
+            "resolution-markers": [
+                "extra == 'extra-4-proj-{}'".format(local),
+            ],
+            "source": {"registry": "https://download.pytorch.org/whl/" + local},
+            "version": "2.10.0+" + local,
+            "wheels": [{
+                "hash": "sha256:" + hash,
+                "url": "https://download.pytorch.org/whl/{}/torch-2.10.0+{}-py3-none-any.whl".format(local, local),
+            }],
+        }
+
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": json.encode({
+                    "conflicts": [[
+                        {"extra": "cpu", "package": "proj"},
+                        {"extra": "cu", "package": "proj"},
+                    ]],
+                    "package": [
+                        {
+                            "name": "proj",
+                            "optional-dependencies": {
+                                "cpu": [{"name": "torch", "version": "2.10.0+cpu"}],
+                                "cu": [{"name": "torch", "version": "2.10.0+cu"}],
+                            },
+                            "source": {"virtual": "."},
+                            "version": "0.0.0",
+                        },
+                        _torch("cpu", "deadbeef"),
+                        _torch("cu", "deadb11f"),
+                    ],
+                }),
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+        ),
+    )
+    pypi = builder.build()
+
+    # No extra is enabled by default, so `torch` has no repos and its
+    # targets in the hub are incompatible.
+    pypi.exposed_packages().contains_exactly([])
+    pypi.whl_map().contains_exactly({"torch": {}})
+    pypi.whl_libraries().contains_exactly({})
+
+_tests.append(_test_uv_lock_conflicts)
 
 def _test_target_platforms_all(env):
     builder = hub_builder(env)
