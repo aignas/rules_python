@@ -393,6 +393,69 @@ def _test_unavailable_everywhere(env):
 
 _tests.append(_test_unavailable_everywhere)
 
+def _test_variants(env):
+    got = {}
+    unavailable = {}
+
+    pkg_aliases(
+        name = "torch",
+        actual = {
+            whl_config_setting(
+                version = "3.11",
+                target_platforms = ("cp311_linux_x86_64",),
+                variant = "1",
+            ): "repo_cpu",
+            whl_config_setting(
+                version = "3.11",
+                target_platforms = ("cp311_linux_x86_64",),
+                variant = "2",
+            ): "repo_cu",
+            whl_config_setting(
+                version = "3.11",
+                target_platforms = ("cp311_linux_x86_64",),
+                variant = "3",
+            ): "repo_cpu",
+        },
+        target_platforms = {
+            "3.11": ["linux_x86_64"],
+        },
+        variants = {
+            "0": ["group_proj_dev"],
+            "1": ["extra_proj_cpu"],
+            "2": ["extra_proj_cu"],
+            "3": ["extra_proj_cpu", "group_proj_dev"],
+        },
+        native = struct(
+            alias = lambda *, name, actual, visibility = None, tags = None: got.update({name: actual}),
+        ),
+        rules = struct(
+            unavailable_package = lambda *, name, **kwargs: unavailable.update({name: kwargs}),
+        ),
+        select = lambda value, no_match_error = None: value,
+    )
+
+    # The variants with the same repos share the targets.
+    env.expect.that_str(repr(got["pkg"])).equals(repr({
+        "//_variants:_variant_0": ":_v0_pkg",
+        ("//_variants:_variant_1", "//_variants:_variant_3"): ":_v1_pkg",
+        "//_variants:_variant_2": ":_v2_pkg",
+    }))
+    env.expect.that_dict(got["_v1_pkg"]).contains_exactly({
+        "//_config:is_cp311_linux_x86_64": "@repo_cpu//:pkg",
+        "//conditions:default": "_v1__no_wheel_for_current_config_error",
+    })
+
+    # The package is not in the default variant.
+    env.expect.that_dict(got["_v0_pkg"]).contains_exactly({
+        "//_config:is_cp311_linux_x86_64": "_v0__no_wheel_for_current_config",
+        "//conditions:default": "_v0__no_wheel_for_current_config_error",
+    })
+    env.expect.that_str(unavailable["_v0__no_wheel_for_current_config"]["hint"]).contains(
+        "--@<hub>//_variants=<item>, where <item> is one of: extra_proj_cpu, extra_proj_cu",
+    )
+
+_tests.append(_test_variants)
+
 def _test_config_setting_aliases_many(env):
     # Use this function as it is used in pip_repository
     got = {}

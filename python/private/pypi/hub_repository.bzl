@@ -16,6 +16,7 @@
 
 load("//python/private:text_util.bzl", "render")
 load(":render_pkg_aliases.bzl", "render_multiplatform_pkg_aliases")
+load(":variants.bzl", "render_variants_package")
 load(":whl_config_setting.bzl", "whl_config_setting")
 
 _BUILD_FILE_CONTENTS = """\
@@ -46,6 +47,15 @@ def _impl(rctx):
         target_platforms = rctx.attr.target_platforms,
         testonly_packages = testonly_packages,
     )
+    if rctx.attr.variants:
+        aliases = aliases | render_variants_package(
+            hub = rctx.attr.repo_name,
+            sets = rctx.attr.variant_sets,
+            flags = rctx.attr.variant_flags,
+            variants = rctx.attr.variants,
+            defaults = rctx.attr.variant_defaults,
+            venvs = rctx.attr.variant_venvs,
+        )
     for path, contents in aliases.items():
         rctx.file(path, contents)
 
@@ -153,6 +163,25 @@ incompatible instead of failing the analysis.
             default = [],
             doc = "The packages whose aliases should be testonly.",
         ),
+        "variant_defaults": attr.string_list(
+            doc = "The uv `conflicts` items that are enabled by default.",
+        ),
+        "variant_flags": attr.string_list_dict(
+            doc = "The `_variants` flags mapped to their uv `conflicts` items.",
+        ),
+        "variant_sets": attr.string_list(
+            doc = "The comma separated items of each uv `conflicts` set.",
+        ),
+        "variant_venvs": attr.string_dict(
+            doc = "The `pip.configure` venvs of the hub mapped to their variants.",
+        ),
+        "variants": attr.string_list_dict(
+            doc = """
+The variants of the uv `conflicts` of the lock file mapped to their enabled
+items. If set, the hub has the `_variants` package with the flags that select
+them.
+""",
+        ),
         "whl_map": attr.string_dict(
             mandatory = True,
             doc = """\
@@ -207,4 +236,6 @@ def _whl_config_setting_dict(a):
         ret["target_platforms"] = a.target_platforms
     if a.version:
         ret["version"] = a.version
+    if a.variant:
+        ret["variant"] = a.variant
     return ret

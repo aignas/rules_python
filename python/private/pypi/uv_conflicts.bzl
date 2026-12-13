@@ -212,11 +212,110 @@ def _inactive_tables(conflicts, selection):
         if item.kind != "project" and qname not in selection
     }
 
+def _resolve(conflicts, *, explicit, defaults):
+    """Return the selection for the explicitly enabled items.
+
+    The defaults of the sets that have no enabled item apply, unless they
+    conflict with an enabled item, like in `rules_pycross`.
+
+    Args:
+        conflicts: {type}`struct` from {obj}`uv_conflicts.parse`.
+        explicit: {type}`list[str]` the enabled items.
+        defaults: {type}`list[str]` from {obj}`uv_conflicts.default_selection`.
+
+    Returns:
+        {type}`list[str]` the sorted selection.
+    """
+    selected = {qname: None for qname in explicit}
+    excluded = {}
+    for qname in explicit:
+        for rival in conflicts.rivals.get(qname, []):
+            excluded[rival] = None
+    for qname in defaults:
+        if qname not in excluded:
+            selected[qname] = None
+    return sorted(selected)
+
+# The most variants that are created for all of the combinations of the
+# conflict items. Above that, only the default and one variant per item are
+# created, and the other combinations need a `pip.configure` venv.
+_MAX_COMBINATIONS = 64
+
+def _variants(conflicts, *, defaults, venvs = {}):
+    """Return the selections that the hub has the packages for.
+
+    Args:
+        conflicts: {type}`struct` from {obj}`uv_conflicts.parse`.
+        defaults: {type}`list[str]` from {obj}`uv_conflicts.default_selection`.
+        venvs: {type}`dict[str, list[str]]` the selections of the venvs.
+
+    Returns:
+        {type}`list[list[str]]` the sorted distinct selections, the default
+        one first.
+    """
+
+    # All of the selections without two items of one set, i.e. each set has
+    # at most one enabled item.
+    combinations = [[]]
+    for qname in sorted(conflicts.items):
+        rivals = conflicts.rivals.get(qname, [])
+        extended = []
+        for combination in combinations:
+            conflicting = False
+            for other in combination:
+                if other in rivals:
+                    conflicting = True
+                    break
+            if not conflicting:
+                extended.append(combination + [qname])
+        combinations += extended
+        if len(combinations) > _MAX_COMBINATIONS:
+            combinations = None
+            break
+
+    if combinations == None:
+        combinations = [
+            _resolve(conflicts, explicit = [qname], defaults = defaults)
+            for qname in sorted(conflicts.items)
+        ]
+
+    ret = {",".join(defaults): sorted(defaults)}
+    for selection in combinations + list(venvs.values()):
+        selection = sorted(selection)
+        ret.setdefault(",".join(selection), selection)
+    return ret.values()
+
+def _flags(conflicts):
+    """Return the `_variants` flags of the hub, as in `rules_pycross`.
+
+    Each extra and group has a `<kind>_<name>` flag for all of the workspace
+    members that declare it and a `<kind>_<package>_<name>` flag for one
+    member. A workspace member has a `package_<package>` flag.
+
+    Args:
+        conflicts: {type}`struct` from {obj}`uv_conflicts.parse`.
+
+    Returns:
+        {type}`dict[str, list[str]]` the flag names mapped to the items that
+        they enable.
+    """
+    flags = {}
+    for qname, item in sorted(conflicts.items.items()):
+        if item.kind == "project":
+            flags.setdefault(qname, []).append(qname)
+            continue
+        flags.setdefault("{}_{}".format(item.kind, item.name), []).append(qname)
+        flags.setdefault(qname, []).append(qname)
+    return {flag: flags[flag] for flag in sorted(flags)}
+
 uv_conflicts = struct(
     active_tokens = _active_tokens,
     canonical = _canonical,
     check_selection = _check_selection,
     default_selection = _default_selection,
+    flags = _flags,
     inactive_tables = _inactive_tables,
     parse = _parse,
+    resolve = _resolve,
+    variants = _variants,
 )

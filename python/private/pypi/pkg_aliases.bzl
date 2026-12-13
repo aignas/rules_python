@@ -49,6 +49,7 @@ load(
     "WHEEL_FILE_PUBLIC_LABEL",
 )
 load(":unavailable_package.bzl", "unavailable_package")
+load(":variants.bzl", "variant_config_setting")
 load(":whl_library_deps_targets.bzl", "whl_library_deps_targets")
 
 _NO_MATCH_ERROR_TEMPLATE = """\
@@ -100,6 +101,7 @@ def pkg_aliases(
         testonly = False,
         testonly_visibility = ["//visibility:private"],
         target_platforms = None,
+        variants = None,
         **kwargs):
     """Create aliases for an actual package.
 
@@ -149,6 +151,10 @@ def pkg_aliases(
             that the hub is configured for by the Python version in the
             `X.Y` format. If not set, then the hub is treated as not
             configured for any configuration that has no repo in `actual`.
+        variants: {type}`dict[str, list[str]] | None` The variants of the uv
+            `conflicts` of the hub and their enabled items. The keys of
+            `actual` that have a `variant` are only used in that variant and
+            the targets select the variant first.
         **kwargs: extra kwargs to pass to {bzl:obj}`get_config_settings`.
     """
     _native = kwargs.pop("native", native)
@@ -218,86 +224,64 @@ def pkg_aliases(
         for x in extra_aliases or []
     }
 
-    actual = multiplatform_whl_aliases(aliases = actual, **kwargs)
-    if type(actual) == type({}) and "//conditions:default" not in actual:
-        # Building this target prints the values of the flags in the current
-        # configuration and fails with the list of the supported config
-        # settings.
-        _native.alias(
-            name = _NO_MATCH_ERROR,
-            actual = select(
-                {_LABEL_CURRENT_CONFIG_NO_MATCH: _LABEL_NONE},
-                no_match_error = _NO_MATCH_ERROR_TEMPLATE.format(
-                    config_settings = render.indent(
-                        "\n".join(_config_settings(actual)),
-                    ).lstrip(),
-                    current_flags = str(_LABEL_CURRENT_CONFIG),
-                ),
-            ),
-            visibility = ["//visibility:private"],
-            tags = ["manual"],
-        )
-
-        unavailable = _unavailable_config_settings(actual, target_platforms or {})
-        if unavailable:
-            # The hub is configured for these config settings, but the package
-            # is not available for them, so the targets are incompatible and
-            # the targets that depend on them are skipped, unless they are
-            # requested explicitly. No platform has the constraint value.
-            #
-            # In the `fail_at_execution` mode the target is compatible and
-            # building it fails.
-            getattr(rules, "unavailable_package", unavailable_package)(
-                name = _INCOMPATIBLE,
-                package = name,
-                config_settings = _config_settings(actual),
-                target_compatible_with = select({
-                    _LABEL_FAIL_AT_EXECUTION: [],
-                    _DEFAULT: [_LABEL_WHEEL_AVAILABLE],
-                }),
-                visibility = ["//visibility:private"],
-                tags = ["manual"],
-            )
-            actual = actual | {setting: _INCOMPATIBLE for setting in unavailable}
-
-        # The hub is not configured for anything else, which is an error.
-        actual[_DEFAULT] = _NO_MATCH_ERROR
-
-    for name, target_name in target_names.items():
-        if type(actual) == type(""):
-            _actual = "@{repo}//:{target_name}".format(
-                repo = actual,
-                target_name = name,
-            )
-        elif type(actual) == type({}):
-            _actual = select(
-                {
-                    v: "@{repo}//:{target_name}".format(
-                        repo = repo,
-                        target_name = name,
-                    ) if repo not in (_INCOMPATIBLE, _NO_MATCH_ERROR) else repo
-                    for v, repo in actual.items()
-                },
-            )
-        else:
-            fail("The `actual` arg must be a dictionary or a string")
-
-        kwargs = {}
-        if target_name.startswith("_"):
-            kwargs["visibility"] = ["//_groups:__subpackages__"]
-        elif target_name in (WHEEL_FILE, PY_SRCS_LABEL):
-            kwargs["visibility"] = ["//visibility:private"]
-
-        # The private targets are used by the non-testonly `//_groups` libraries.
-        _alias(
+    by_variant = _split_variants(actual, variants)
+    if by_variant == None:
+        _platform_aliases(
             _native,
             rules,
-            name = target_name,
-            actual = _actual,
-            testonly = testonly and not target_name.startswith("_"),
+            select,
+            name = name,
+            actual = actual,
+            target_names = target_names,
+            target_platforms = target_platforms,
+            testonly = testonly,
             testonly_visibility = testonly_visibility,
             **kwargs
         )
+    else:
+        # Only the packages that differ between the variants have a variant
+        # level, the variants with the same repos share the targets.
+        groups = {}
+        for variant in sorted(variants, key = int):
+            variant_actual = by_variant.get(variant, {})
+            key = repr(sorted([
+                (setting.version, setting.target_platforms, repo)
+                for setting, repo in variant_actual.items()
+            ]))
+            groups.setdefault(key, struct(actual = variant_actual, variants = []))
+            groups[key].variants.append(variant)
+
+        for i, group in enumerate(groups.values()):
+            _platform_aliases(
+                _native,
+                rules,
+                select,
+                name = name,
+                actual = group.actual,
+                target_names = target_names,
+                target_platforms = target_platforms,
+                testonly = False,
+                testonly_visibility = testonly_visibility,
+                prefix = "_v{}_".format(i),
+                hint = _variant_hint(name, variants, by_variant),
+                **kwargs
+            )
+        for target_name in target_names.values():
+            _alias(
+                _native,
+                rules,
+                name = target_name,
+                actual = select({
+                    tuple([
+                        variant_config_setting(v)
+                        for v in group.variants
+                    ]) if len(group.variants) > 1 else variant_config_setting(group.variants[0]): ":_v{}_{}".format(i, target_name)
+                    for i, group in enumerate(groups.values())
+                }),
+                testonly = testonly and not target_name.startswith("_"),
+                testonly_visibility = testonly_visibility,
+                **_target_visibility(target_name)
+            )
 
     if group_name:
         _alias(
@@ -316,6 +300,199 @@ def pkg_aliases(
             testonly = testonly,
             testonly_visibility = testonly_visibility,
         )
+
+def _platform_aliases(
+        _native,
+        rules,
+        select,
+        *,
+        name,
+        actual,
+        target_names,
+        target_platforms,
+        testonly,
+        testonly_visibility,
+        prefix = "",
+        hint = "",
+        **kwargs):
+    """Create the aliases that select the repo of the platform.
+
+    Args:
+        _native: the `native` module or a mock.
+        rules: the rules to use.
+        select: the `select` function.
+        name: {type}`str` the name of the package.
+        actual: see {obj}`pkg_aliases`.
+        target_names: {type}`dict[str, str]` the targets of the repos mapped
+            to the names of the aliases.
+        target_platforms: see {obj}`pkg_aliases`.
+        testonly: see {obj}`pkg_aliases`.
+        testonly_visibility: see {obj}`pkg_aliases`.
+        prefix: {type}`str` the prefix of the names of the targets. The
+            targets with a prefix are private.
+        hint: {type}`str` the text to add to the errors of the unavailable
+            packages.
+        **kwargs: extra kwargs to pass to {bzl:obj}`get_config_settings`.
+    """
+    actual = multiplatform_whl_aliases(aliases = actual, **kwargs)
+    if type(actual) == type({}) and "//conditions:default" not in actual:
+        # Building this target prints the values of the flags in the current
+        # configuration and fails with the list of the supported config
+        # settings.
+        _native.alias(
+            name = prefix + _NO_MATCH_ERROR,
+            actual = select(
+                {_LABEL_CURRENT_CONFIG_NO_MATCH: _LABEL_NONE},
+                no_match_error = _NO_MATCH_ERROR_TEMPLATE.format(
+                    config_settings = render.indent(
+                        "\n".join(_config_settings(actual)),
+                    ).lstrip(),
+                    current_flags = str(_LABEL_CURRENT_CONFIG),
+                ) + hint,
+            ),
+            visibility = ["//visibility:private"],
+            tags = ["manual"],
+        )
+
+        unavailable = _unavailable_config_settings(actual, target_platforms or {})
+        if unavailable:
+            # The hub is configured for these config settings, but the package
+            # is not available for them, so the targets are incompatible and
+            # the targets that depend on them are skipped, unless they are
+            # requested explicitly. No platform has the constraint value.
+            #
+            # In the `fail_at_execution` mode the target is compatible and
+            # building it fails.
+            getattr(rules, "unavailable_package", unavailable_package)(
+                name = prefix + _INCOMPATIBLE,
+                package = name,
+                config_settings = _config_settings(actual),
+                target_compatible_with = select({
+                    _LABEL_FAIL_AT_EXECUTION: [],
+                    _DEFAULT: [_LABEL_WHEEL_AVAILABLE],
+                }),
+                visibility = ["//visibility:private"],
+                tags = ["manual"],
+                **({"hint": hint} if hint else {})
+            )
+            actual = actual | {setting: prefix + _INCOMPATIBLE for setting in unavailable}
+
+        # The hub is not configured for anything else, which is an error.
+        actual[_DEFAULT] = prefix + _NO_MATCH_ERROR
+
+    for name, target_name in target_names.items():
+        if type(actual) == type(""):
+            _actual = "@{repo}//:{target_name}".format(
+                repo = actual,
+                target_name = name,
+            )
+        elif type(actual) == type({}):
+            _actual = select(
+                {
+                    v: "@{repo}//:{target_name}".format(
+                        repo = repo,
+                        target_name = name,
+                    ) if repo not in (prefix + _INCOMPATIBLE, prefix + _NO_MATCH_ERROR) else repo
+                    for v, repo in actual.items()
+                },
+            )
+        else:
+            fail("The `actual` arg must be a dictionary or a string")
+
+        if prefix:
+            # The public target selects the variant.
+            _native.alias(
+                name = prefix + target_name,
+                actual = _actual,
+                visibility = ["//visibility:private"],
+            )
+            continue
+
+        # The private targets are used by the non-testonly `//_groups` libraries.
+        _alias(
+            _native,
+            rules,
+            name = target_name,
+            actual = _actual,
+            testonly = testonly and not target_name.startswith("_"),
+            testonly_visibility = testonly_visibility,
+            **_target_visibility(target_name)
+        )
+
+def _target_visibility(target_name):
+    if target_name.startswith("_"):
+        return {"visibility": ["//_groups:__subpackages__"]}
+    elif target_name in (WHEEL_FILE, PY_SRCS_LABEL):
+        return {"visibility": ["//visibility:private"]}
+    return {}
+
+def _split_variants(actual, variants):
+    """Split the repos of a package by the variants of the uv `conflicts`.
+
+    Args:
+        actual: see {obj}`pkg_aliases`.
+        variants: see {obj}`pkg_aliases`.
+
+    Returns:
+        {type}`dict[str, dict[struct, str]] | None` the repos of each variant,
+        `None` if the package is the same in all of the variants.
+    """
+    if not variants or type(actual) != type({}):
+        return None
+
+    common = {}
+    by_variant = {}
+    for setting, repo in actual.items():
+        if type(setting) != "struct" or not setting.variant:
+            common[setting] = repo
+            continue
+        by_variant.setdefault(setting.variant, {})[struct(
+            target_platforms = setting.target_platforms,
+            version = setting.version,
+            variant = None,
+        )] = repo
+
+    if not by_variant:
+        return None
+
+    return {
+        variant: common | by_variant.get(variant, {})
+        for variant in variants
+    }
+
+def _variant_hint(name, variants, by_variant):
+    """Return the text that says which items of the uv `conflicts` use a package.
+
+    Args:
+        name: {type}`str` the name of the package.
+        variants: see {obj}`pkg_aliases`.
+        by_variant: the result of {obj}`_split_variants`.
+
+    Returns:
+        {type}`str` the text to add to the error messages.
+    """
+
+    # The items whose variants all have the package.
+    enabled_in = {}
+    missing_in = {}
+    for variant, items in variants.items():
+        for item in items:
+            if by_variant.get(variant):
+                enabled_in[item] = None
+            else:
+                missing_in[item] = None
+    enabled_in = {item: None for item in enabled_in if item not in missing_in}
+    if not enabled_in:
+        return ""
+
+    return (
+        "\nThe hub has '{name}' only for some of the uv `conflicts` items " +
+        "of the lock file. Enable one of them with the //_variants flags of " +
+        "the hub, e.g. --@<hub>//_variants={items}\n"
+    ).format(
+        name = name,
+        items = ",".join(sorted(enabled_in)) if len(enabled_in) == 1 else "<item>, where <item> is one of: " + ", ".join(sorted(enabled_in)),
+    )
 
 # The public targets that are wrapped in testonly targets, because Bazel does
 # not enforce `testonly` on aliases.

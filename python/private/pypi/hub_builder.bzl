@@ -15,6 +15,7 @@ load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":python_tag.bzl", "python_tag")
 load(":requirements_files_by_platform.bzl", "requirements_files_by_platform")
+load(":uv_conflicts.bzl", "uv_conflicts")
 load(":whl_config_setting.bzl", "whl_config_setting")
 load(":whl_repo_name.bzl", "pypi_repo_name", "whl_repo_name")
 
@@ -32,7 +33,8 @@ def hub_builder(
         available_interpreters,
         simpleapi_download_fn,
         logger,
-        simpleapi_cache):
+        simpleapi_cache,
+        uv_venvs = {}):
     """Return a hub builder instance
 
     Args:
@@ -48,6 +50,9 @@ def hub_builder(
         simpleapi_download_fn: the function used to download from SimpleAPI.
         simpleapi_cache: the cache for the download results.
         logger: the logger for this builder.
+        uv_venvs: {type}`dict[str, list[str]]` the `dependency_groups` of the
+            `pip.configure` venvs of the hub, which select the variants of the
+            uv `conflicts`.
     """
 
     # buildifier: disable=uninitialized
@@ -93,6 +98,10 @@ def hub_builder(
         # dict[str python_version, dict[str package_name, bool use_downloader]]
         _use_downloader = {},
         _simpleapi_cache = simpleapi_cache,
+        # The variants of the uv `conflicts` of the lock files, see
+        # `parse_requirements`. dict[str, object]
+        _variants = {},
+        _uv_venvs = uv_venvs,
 
         # Instance constants passed in by callers
         _config = config,
@@ -116,6 +125,7 @@ def _build(self):
         exposed_packages = [],
         whl_libraries = {},
         target_platforms = {},
+        variants = None,
     )
     if self._logger.failed():
         return ret
@@ -163,6 +173,24 @@ def _build(self):
             python_version: sorted(platforms)
             for python_version, platforms in target_platforms.items()
         },
+        # The variants of the uv `conflicts`, `None` if there are none.
+        # struct | None
+        variants = _variants_info(self._variants) if self._variants else None,
+    )
+
+def _variants_info(variants):
+    conflicts = variants["conflicts"]
+    return struct(
+        # list[list[str]]: the items of each conflict set.
+        sets = conflicts.sets,
+        # dict[str, list[str]]: the `_variants` flags and their items.
+        flags = uv_conflicts.flags(conflicts),
+        # dict[str, list[str]]: the selected items of each variant.
+        variants = variants["variants"],
+        # list[str]: the items that are enabled by default.
+        defaults = variants["defaults"],
+        # dict[str, str]: the variant of each `pip.configure` venv.
+        venvs = variants["venvs"],
     )
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
@@ -608,6 +636,7 @@ def _create_whl_repos(
         uv_project = pyproject.name
         uv_default_groups = pyproject.uv_default_groups
 
+    variants = {}
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -625,12 +654,22 @@ def _create_whl_repos(
         uv_lock = pip_attr.uv_lock,
         uv_project = uv_project,
         uv_default_groups = uv_default_groups,
+        uv_venvs = self._uv_venvs,
+        uv_conflicts_out = variants,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
         toml_decode = getattr(self._config, "toml_decode", None),
         logger = logger,
     )
+
+    if variants:
+        if self._variants and self._variants["variants"] != variants["variants"]:
+            fail((
+                "The lock files of hub '{}' have different uv `conflicts`, " +
+                "which is not supported"
+            ).format(self.name))
+        self._variants.update(variants)
 
     _add_exposed_packages(self, {
         whl.name: None
@@ -682,6 +721,9 @@ def _create_whl_repos(
                 is_multiple_versions = whl.is_multiple_versions,
                 interpreter = interpreter,
                 enable_pipstar_extract = enable_pipstar_extract,
+                # Only the packages that differ between the variants of the uv
+                # `conflicts` have the field.
+                variant = src.variant if hasattr(src, "variant") else None,
             )
             _add_whl_library(
                 self,
@@ -756,7 +798,8 @@ def _whl_repo(
         python_version,
         use_downloader,
         interpreter,
-        enable_pipstar_extract = False):
+        enable_pipstar_extract = False,
+        variant = None):
     args = dict(whl_library_args)
     args["requirement"] = src.requirement_line
     is_whl = src.filename.endswith(".whl")
@@ -791,6 +834,7 @@ def _whl_repo(
                 config_setting = whl_config_setting(
                     version = python_version,
                     target_platforms = target_platforms or None,
+                    variant = variant,
                 ),
             )
 
@@ -824,6 +868,7 @@ def _whl_repo(
         config_setting = whl_config_setting(
             version = python_version,
             target_platforms = src.target_platforms,
+            variant = variant,
         ),
     )
 

@@ -233,6 +233,93 @@ def _test_markers(env):
 
 _tests.append(_test_markers)
 
+def _test_resolve(env):
+    conflicts = uv_conflicts.parse(_CONFLICTS)
+
+    # The defaults apply unless they conflict with an enabled item.
+    env.expect.that_collection(uv_conflicts.resolve(
+        conflicts,
+        explicit = ["package_app-b"],
+        defaults = ["group_my-project_test-cpu"],
+    )).contains_exactly(["group_my-project_test-cpu", "package_app-b"]).in_order()
+    env.expect.that_collection(uv_conflicts.resolve(
+        conflicts,
+        explicit = ["extra_my-project_cu124"],
+        defaults = ["group_my-project_test-cpu"],
+    )).contains_exactly(["extra_my-project_cu124"])
+
+_tests.append(_test_resolve)
+
+def _test_variants(env):
+    conflicts = uv_conflicts.parse(_CONFLICTS)
+
+    # All of the combinations without two items of one set, the default
+    # first.
+    got = uv_conflicts.variants(conflicts, defaults = ["group_my-project_test-cpu"])
+    env.expect.that_collection(got[0]).contains_exactly(["group_my-project_test-cpu"])
+    env.expect.that_collection([",".join(v) for v in got]).contains_exactly([
+        "group_my-project_test-cpu",
+        "",
+        "extra_my-project_cpu",
+        "extra_my-project_cpu,group_my-project_test-cpu",
+        "extra_my-project_cpu,group_my-project_test-cpu,package_app-a",
+        "extra_my-project_cpu,group_my-project_test-cpu,package_app-b",
+        "extra_my-project_cpu,package_app-a",
+        "extra_my-project_cpu,package_app-b",
+        "extra_my-project_cu124",
+        "extra_my-project_cu124,package_app-a",
+        "extra_my-project_cu124,package_app-b",
+        "group_my-project_test-cpu,package_app-a",
+        "group_my-project_test-cpu,package_app-b",
+        "package_app-a",
+        "package_app-b",
+    ])
+
+def _test_variants_many(env):
+    # 2^7 combinations are too many, so there is one variant per item.
+    conflicts = uv_conflicts.parse([
+        [
+            {"group": "a{}".format(i), "package": "proj"},
+            {"group": "b{}".format(i), "package": "proj"},
+        ]
+        for i in range(7)
+    ])
+    got = uv_conflicts.variants(
+        conflicts,
+        defaults = ["group_proj_a0"],
+        venvs = {"both": ["group_proj_b1", "group_proj_b2"]},
+    )
+    env.expect.that_collection([",".join(v) for v in got]).contains_exactly(
+        ["group_proj_a0"] +
+        ["group_proj_a0,group_proj_a{}".format(i) for i in range(1, 7)] +
+        ["group_proj_a0,group_proj_b{}".format(i) for i in range(1, 7)] +
+        ["group_proj_b0", "group_proj_b1,group_proj_b2"],
+    )
+
+_tests.append(_test_variants)
+_tests.append(_test_variants_many)
+
+def _test_flags(env):
+    conflicts = uv_conflicts.parse(_CONFLICTS + [[
+        {"extra": "cpu", "package": "other"},
+        {"extra": "gpu", "package": "other"},
+    ]])
+    env.expect.that_dict(uv_conflicts.flags(conflicts)).contains_exactly({
+        "extra_cpu": ["extra_my-project_cpu", "extra_other_cpu"],
+        "extra_cu124": ["extra_my-project_cu124"],
+        "extra_gpu": ["extra_other_gpu"],
+        "extra_my-project_cpu": ["extra_my-project_cpu"],
+        "extra_my-project_cu124": ["extra_my-project_cu124"],
+        "extra_other_cpu": ["extra_other_cpu"],
+        "extra_other_gpu": ["extra_other_gpu"],
+        "group_my-project_test-cpu": ["group_my-project_test-cpu"],
+        "group_test-cpu": ["group_my-project_test-cpu"],
+        "package_app-a": ["package_app-a"],
+        "package_app-b": ["package_app-b"],
+    })
+
+_tests.append(_test_flags)
+
 def uv_conflicts_test_suite(name):
     """Create the test suite.
 

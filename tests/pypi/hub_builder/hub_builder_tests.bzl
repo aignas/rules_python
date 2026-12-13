@@ -114,6 +114,7 @@ def hub_builder(
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
                 target_platforms = subjects.dict,
+                variants = lambda actual, *, meta: subjects.str(repr(actual), meta = meta),
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -299,11 +300,41 @@ def _test_uv_lock_conflicts(env):
     )
     pypi = builder.build()
 
-    # No extra is enabled by default, so `torch` has no repos and its
-    # targets in the hub are incompatible.
+    # No extra is enabled by default, so `torch` is only in the variants of
+    # the extras.
     pypi.exposed_packages().contains_exactly([])
-    pypi.whl_map().contains_exactly({"torch": {}})
-    pypi.whl_libraries().contains_exactly({})
+    pypi.whl_map().contains_exactly({"torch": {
+        "pypi_315_torch_py3_none_any_deadb11f_osx_aarch64": [
+            whl_config_setting(
+                version = "3.15",
+                target_platforms = ["cp315_osx_aarch64"],
+                variant = "2",
+            ),
+        ],
+        "pypi_315_torch_py3_none_any_deadbeef_osx_aarch64": [
+            whl_config_setting(
+                version = "3.15",
+                target_platforms = ["cp315_osx_aarch64"],
+                variant = "1",
+            ),
+        ],
+    }})
+    pypi.variants().equals(repr(struct(
+        defaults = [],
+        flags = {
+            "extra_cpu": ["extra_proj_cpu"],
+            "extra_cu": ["extra_proj_cu"],
+            "extra_proj_cpu": ["extra_proj_cpu"],
+            "extra_proj_cu": ["extra_proj_cu"],
+        },
+        sets = [["extra_proj_cpu", "extra_proj_cu"]],
+        variants = {
+            "0": [],
+            "1": ["extra_proj_cpu"],
+            "2": ["extra_proj_cu"],
+        },
+        venvs = {},
+    )))
 
 _tests.append(_test_uv_lock_conflicts)
 

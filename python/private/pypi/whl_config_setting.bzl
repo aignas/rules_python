@@ -14,7 +14,7 @@
 
 "A small function to create an alias for a whl distribution"
 
-def whl_config_setting(*, version = None, target_platforms = None):
+def whl_config_setting(*, version = None, target_platforms = None, variant = None):
     """The bzl_packages value used by by the render_pkg_aliases function.
 
     This contains the minimum amount of information required to generate correct
@@ -27,6 +27,9 @@ def whl_config_setting(*, version = None, target_platforms = None):
             is no match found during a select.
         target_platforms: {type}`list[str] | None` the list of target_platforms for this
             distribution.
+        variant: {type}`str | None` the uv `conflicts` variant of the hub that
+            this distribution is for, see `//_variants:variants.bzl` of the
+            hub. If not set, then it is used in all of the variants.
 
     Returns:
         a struct with the validated and parsed values.
@@ -55,4 +58,5 @@ def whl_config_setting(*, version = None, target_platforms = None):
         # Make the struct hashable
         target_platforms = tuple(target_platforms) if target_platforms else None,
         version = version,
+        variant = variant,
     )

@@ -19,7 +19,7 @@ This is an error at execution and not an incompatible target because of:
     --{flag}=fail_at_execution
 
 See https://rules-python.readthedocs.io/en/latest/pypi/download.html#unavailable-packages
-"""
+{hint}"""
 
 def _unavailable_package_impl(ctx):
     # This is only analysed in the `fail_at_execution` mode, otherwise the
@@ -40,6 +40,7 @@ def _unavailable_package_impl(ctx):
                 platform = ctx.fragments.platform.platform,
                 python_version = ctx.attr._python_version[config_common.FeatureFlagInfo].value or "default",
                 flag = ctx.attr._unavailable_package_mode.label,
+                hint = ctx.attr.hint,
             ),
         ],
         mnemonic = "PyUnavailablePackage",
@@ -62,6 +63,9 @@ unavailable_package = rule(
     attrs = {
         "config_settings": attr.string_list(
             doc = "The config settings that the package has a wheel for.",
+        ),
+        "hint": attr.string(
+            doc = "The text to add to the error, e.g. how to make it available.",
         ),
         "package": attr.string(
             mandatory = True,

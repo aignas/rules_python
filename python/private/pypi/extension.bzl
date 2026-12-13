@@ -33,6 +33,7 @@ load(":platform.bzl", _plat = "platform")
 load(":pypi_cache.bzl", "pypi_cache")
 load(":simpleapi_download.bzl", "simpleapi_download")
 load(":unified_hub_repo.bzl", "unified_hub_repo")
+load(":variants.bzl", "variant_targets")
 load(":whl_library.bzl", "whl_library")
 
 def _whl_mods_impl(whl_mods_dict):
@@ -273,6 +274,15 @@ You cannot use both the additive_build_content and additive_build_content_file a
     is_pypi_hub_reserved = module_ctx.getenv("RULES_PYTHON_PYPI_HUB_RESERVED", "0") == "1"
     renamed_default_hub = None
 
+    # The venvs select the variants of the uv `conflicts`, which are created
+    # when the lock files are parsed. The tags are validated later.
+    # dict[str hub, dict[str venv, list[str] dependency_groups]]
+    uv_venvs = {}
+    for mod in module_ctx.modules:
+        for tag in mod.tags.configure:
+            if tag.venv and tag.venv != tag.hub_name and tag.dependency_groups:
+                uv_venvs.setdefault(tag.hub_name, {}).setdefault(tag.venv, []).extend(tag.dependency_groups)
+
     for mod in module_ctx.modules:
         for pip_attr in mod.tags.parse:
             python_version = pip_attr.python_version
@@ -325,6 +335,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
                     minor_mapping = kwargs.get("minor_mapping", MINOR_MAPPING),
                     available_interpreters = kwargs.get("available_interpreters", INTERPRETER_LABELS),
                     logger = repo_utils.logger(module_ctx, "pypi:hub:" + hub_name, mod = mod),
+                    uv_venvs = uv_venvs.get(hub_name, {}),
                 )
                 pip_hub_map[hub_name] = builder
             elif pip_hub_map[hub_name].module_name != mod.name:
@@ -369,6 +380,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
     hub_whl_map = {}
     hub_group_map = {}
     hub_target_platforms = {}
+    hub_variants = {}
     exposed_packages = {}
     extra_aliases = {}
     whl_libraries = {}
@@ -387,6 +399,8 @@ You cannot use both the additive_build_content and additive_build_content_file a
         hub_group_map[hub.name] = out.group_map
         hub_whl_map[hub.name] = out.whl_map
         hub_target_platforms[hub.name] = out.target_platforms
+        if out.variants:
+            hub_variants[hub.name] = out.variants
         hubs[hub.name] = struct(
             # str: module that created the hub.
             module_name = hub.module_name,
@@ -453,6 +467,9 @@ You cannot use both the additive_build_content and additive_build_content_file a
         # dict[str hub, dict[str python_version, list[str]]]: the platforms
         # that the hubs are configured for.
         hub_target_platforms = hub_target_platforms,
+        # dict[str hub, struct]: the variants of the uv `conflicts`, see
+        # `hub_builder`.
+        hub_variants = hub_variants,
         unified_hub_requirements_bzl = config.unified_hub_requirements_bzl,
         unified_testonly_packages = sorted([
             pkg
@@ -468,6 +485,18 @@ You cannot use both the additive_build_content and additive_build_content_file a
             }
             for hub_name in hub_whl_map
         },
+    )
+
+def _variants_attrs(variants):
+    """Return the `hub_repository` attributes of the uv `conflicts` variants."""
+    if not variants:
+        return {}
+    return dict(
+        variant_defaults = variants.defaults,
+        variant_flags = variants.flags,
+        variant_sets = [",".join(items) for items in variants.sets],
+        variant_venvs = variants.venvs,
+        variants = variants.variants,
     )
 
 def _create_unified_hub_repo(mods):
@@ -525,6 +554,9 @@ def _create_unified_hub_repo(mods):
         requirements_bzl = mods.unified_hub_requirements_bzl,
         venvs = venvs,
         testonly_packages = mods.unified_testonly_packages,
+        # The `_variants` flags are only forwarded if they are unambiguous.
+        variants_hub = mods.hub_variants.keys()[0] if len(mods.hub_variants) == 1 else "",
+        variants_targets = variant_targets(mods.hub_variants.values()[0].flags) if len(mods.hub_variants) == 1 else [],
     )
 
 def _pip_impl(module_ctx):
@@ -629,6 +661,7 @@ def _pip_impl(module_ctx):
                 mods.configured_hubs[hub_name].packages if hub_name in mods.configured_hubs else []
             ),
             testonly_packages = mods.testonly_packages.get(hub_name, []),
+            **_variants_attrs(mods.hub_variants.get(hub_name))
         )
 
     _create_unified_hub_repo(mods)
