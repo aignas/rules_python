@@ -1,0 +1,57 @@
+load("@bazel_skylib//rules:diff_test.bzl", "diff_test")
+load("//python:py_binary.bzl", "py_binary")
+load("//python/uv:lock.bzl", "lock")
+
+# The wheels of the legacy tools that rules_python fetches without Python.
+#
+# To update them, run:
+#   bazel run //dev/legacy_tools:uv_lock.update
+#   bazel run //dev/legacy_tools:legacy_tools_bzl.update
+lock(
+    name = "uv_lock",
+    srcs = ["pyproject.toml"],
+    out = "uv.lock",
+    python_version = "3.10",
+    # It seems that the CI remote executors for the RBE do not have network
+    # connectivity due to current CI setup.
+    tags = ["no-remote-exec"],
+)
+
+py_binary(
+    name = "generate_legacy_tools_bzl",
+    srcs = ["generate_legacy_tools_bzl.py"],
+    # tomllib needs Python 3.11 or newer.
+    python_version = "3.14",
+)
+
+py_binary(
+    name = "legacy_tools_bzl.update",
+    srcs = ["generate_legacy_tools_bzl.py"],
+    args = [
+        "--uv-lock=$(rootpath uv.lock)",
+        "--output=$(rootpath //python/private/pypi:legacy_tools.bzl)",
+    ],
+    data = [
+        "uv.lock",
+        "//python/private/pypi:legacy_tools.bzl",
+    ],
+    main = "generate_legacy_tools_bzl.py",
+    # tomllib needs Python 3.11 or newer.
+    python_version = "3.14",
+)
+
+genrule(
+    name = "legacy_tools_bzl",
+    srcs = ["uv.lock"],
+    outs = ["legacy_tools.bzl.out"],
+    cmd = "$(execpath :generate_legacy_tools_bzl) --uv-lock=$(execpath uv.lock) --output=$@",
+    tools = [":generate_legacy_tools_bzl"],
+)
+
+diff_test(
+    name = "legacy_tools_bzl_test",
+    timeout = "short",
+    failure_message = "Run 'bazel run //dev/legacy_tools:legacy_tools_bzl.update'",
+    file1 = ":legacy_tools_bzl",
+    file2 = "//python/private/pypi:legacy_tools.bzl",
+)

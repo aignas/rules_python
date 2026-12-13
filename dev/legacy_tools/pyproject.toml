@@ -1,0 +1,18 @@
+[project]
+name = "rules_python_legacy_tools"
+version = "0.0.0"
+requires-python = ">=3.10"
+dependencies = []
+
+# The wheels that rules_python fetches without Python for its legacy tools.
+# After running `bazel run //dev/legacy_tools:uv_lock.update`, run
+# `bazel run //dev/legacy_tools:legacy_tools_bzl.update`.
+[dependency-groups]
+# keep-sorted start
+# Used by `compile_pip_requirements`.
+pip-compile = ["pip-tools>=7.4.0"]
+# Used by `//tools:wheelmaker` for `py_wheel`.
+py-wheel = ["packaging"]
+# Used by `whl_library` to build sdists in the repository phase.
+sdist-build = ["pip", "setuptools", "wheel"]
+# keep-sorted end
