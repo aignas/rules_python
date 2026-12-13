@@ -153,7 +153,8 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
 
         # Only record the sdists of the entries that are used on a platform,
         # an ambiguous sdist is left out.
-        if sdists != None and plat_to_src and entry.sdist and entry.sdist.url and entry.sdist.filename:
+        has_sdist = entry.sdist and entry.sdist.url and entry.sdist.filename
+        if sdists != None and plat_to_src and has_sdist:
             dist = struct(sdist = entry.sdist, index_url = entry.index_url)
             if sdists.get(norm_name, dist) != dist:
                 logger.warn(lambda: "The lock file has more than one sdist for '{}', the ':sdist' target is not created".format(name))
