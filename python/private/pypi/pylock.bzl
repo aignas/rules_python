@@ -3,7 +3,7 @@
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select")
+load(":lock_model.bzl", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
 
 def pylock_entries(
@@ -220,13 +220,12 @@ def _vcs_requirement(name, vcs, *, _fail):
         _fail("The pylock.toml package '{}' needs a 'vcs' source of the 'git', 'hg', 'svn' or 'bzr' type with a 'url' (not a 'path') and a 'commit-id'".format(name))
         return None
 
-    url = vcs["url"]
-    if not url.startswith(vcs["type"] + "+"):
-        url = "{}+{}".format(vcs["type"], url)
-    requirement = "{}@{}".format(url, vcs["commit-id"])
-    if vcs.get("subdirectory"):
-        requirement += "#subdirectory={}".format(vcs["subdirectory"])
-    return requirement
+    return lock_vcs_requirement(
+        kind = vcs["type"],
+        url = vcs["url"],
+        revision = vcs["commit-id"],
+        subdirectory = vcs.get("subdirectory", ""),
+    )
 
 def _archive_requirement(archive):
     """Turn an `archive` source into a pip direct reference with its hash."""
