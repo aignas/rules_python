@@ -131,11 +131,11 @@ def _add_package_override(packages, settings, seen_packages, attr, *, _fail):
 
         # Only the names are accepted, so that e.g. `bar[x]` does not
         # silently ignore nothing.
-        bad = [
-            dep
-            for dep in attr.ignore_dependencies
-            if requirement(dep).name_ != normalize_name(dep) or normalize_name(dep) == whl_name
-        ]
+        bad = []
+        for dep in attr.ignore_dependencies:
+            dep_name = normalize_name(dep)
+            if requirement(dep).name_ != dep_name or dep_name == whl_name:
+                bad.append(dep)
         if bad:
             _fail("pip.override(package = '{}').ignore_dependencies needs the names of other packages, got: {}".format(attr.package, bad))
             return
@@ -337,20 +337,14 @@ def unmatched_whl_overrides(overrides, hubs):
                 # The skipped part of a hub may have the dependencies.
                 if hub.is_partial or whl_name not in hub.packages:
                     continue
-                errors.extend(_unknown_deps(
-                    whl_name,
-                    "ignore_dependencies",
-                    setting.ignore_dependencies,
-                    hub_name = name,
-                    packages = hub.packages,
-                ))
-                errors.extend(_unknown_deps(
-                    whl_name,
-                    "extra_dependencies",
-                    setting.extra_dependencies,
-                    hub_name = name,
-                    packages = hub.packages,
-                ))
+                for field in ["ignore_dependencies", "extra_dependencies"]:
+                    errors.extend(_unknown_deps(
+                        whl_name,
+                        field,
+                        getattr(setting, field),
+                        hub_name = name,
+                        packages = hub.packages,
+                    ))
 
     return errors
 
