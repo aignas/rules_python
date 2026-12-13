@@ -62,3 +62,13 @@ automatically waits for an in-progress workflow run to finish before triggering
    ./.agents/skills/retry-ci-job/scripts/retry_ci_jobs.py \
      --pr <pr_number> --rebuild
    ```
+
+### Traps
+
+* **Passed jobs**: Buildkite cannot retry a passed job. To refresh a stale
+  status on a passed build, for example after the base branch changed, rebuild
+  it with `--rebuild`.
+* **Deleted branches**: Do not delete a branch while a Buildkite build of it
+  runs. The cancelled build posts a failed status on the commit, which other
+  branches share. Wait for the build to finish, or rebuild the build on the
+  remaining branch afterwards.
