@@ -200,7 +200,9 @@ def _target_platforms(pkg, envs, *, _fail):
         if not pkg.get("marker") or evaluate(pkg["marker"], env = env)
     ]
     requires_python = pkg.get("requires-python")
-    for p in target_platforms if requires_python else []:
+    if not requires_python:
+        return target_platforms
+    for p in target_platforms:
         if not _requires_python(requires_python, envs[p]):
             _fail("The pylock.toml package '{}' has 'requires-python = \"{}\"', which does not match the Python version {} of the '{}' platform".format(
                 pkg["name"],
