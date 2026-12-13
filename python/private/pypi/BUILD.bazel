@@ -317,6 +317,15 @@ bzl_library(
 )
 
 bzl_library(
+    name = "legacy_tools_repos",
+    srcs = ["legacy_tools_repos.bzl"],
+    deps = [
+        ":legacy_tools",
+        ":whl_archive",
+    ],
+)
+
+bzl_library(
     name = "pip_compile",
     srcs = ["pip_compile.bzl"],
     deps = [
