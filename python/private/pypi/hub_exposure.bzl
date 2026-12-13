@@ -99,7 +99,7 @@ def hub_exposure(module_ctx, *, hubs, default_pyproject = None, _fail = fail):
             pyproject = last_pyproject.get(hub) or info.pyproject
             if not pyproject and info.module_name == root_name:
                 pyproject = default_pyproject
-            if not pyproject and getattr(info, "selects_from_lock", False):
+            if not pyproject and info.selects_from_lock:
                 # The lock file reader has already selected the packages.
                 exposes_all[hub] = None
                 continue

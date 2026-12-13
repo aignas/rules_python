@@ -2,7 +2,7 @@
 
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
-load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select")
+load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_select", "lock_vcs_requirement")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 
@@ -78,10 +78,10 @@ def pdm_lock_entries(
     # the selected groups in the pyproject.toml if the lock file does not
     # record the groups of its packages.
     walk = not has_groups and pyproject != None
-    if not has_groups and not walk and sorted(selected) != sorted(groups):
-        _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata', set the 'pyproject_toml' of the 'pip.parse' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: {}".format(groups))
-        return None
     if not has_groups and not walk:
+        if sorted(selected) != sorted(groups):
+            _fail("The pdm.lock does not record the groups of its packages, lock it again with 'pdm lock --strategy inherit_metadata', set the 'pyproject_toml' of the 'pip.parse' or select all of its groups with 'pip.configure(dependency_groups = [\"*\"])', it has: {}".format(groups))
+            return None
         logger.warn(lambda: "The pdm.lock does not record the groups and the markers of its packages, all of them are used on all platforms; lock it again with 'pdm lock --strategy inherit_metadata'")
 
     envs = _platform_envs(metadata.get("targets", []), all_platforms, platforms, logger)
@@ -114,10 +114,9 @@ def pdm_lock_entries(
             )
         merged = by_key[key]
 
-        if walk:
-            # The platforms are found below.
-            pass
-        elif not has_groups or [g for g in pkg.get("groups", []) if g in selected]:
+        # With `walk`, the platforms are found below.
+        is_selected = not has_groups or [g for g in pkg.get("groups", []) if g in selected]
+        if is_selected and not walk:
             for p, env in envs.items():
                 if not pkg.get("marker") or evaluate(pkg["marker"], env = env):
                     merged.target_platforms[p] = None
@@ -151,6 +150,9 @@ def pdm_lock_entries(
         entries = entries,
         # list[str]: the platforms that match the lock file.
         platforms = sorted(envs),
+        # dict[str, str]: the pdm.lock files do not pin the packages to an
+        # index, see `lock_find_files`.
+        index_urls = {},
     )
 
 def _platform_envs(targets, all_platforms, platforms, logger):
@@ -189,12 +191,12 @@ def _source(pkg, *, _fail):
         if not pkg.get("revision"):
             _fail("The pdm.lock package '{}' from '{}' has no 'revision'".format(name, vcs))
             return None
-        url = pkg[vcs]
-        if not url.startswith(vcs + "+"):
-            url = "{}+{}".format(vcs, url)
-        requirement = "{}@{}".format(url, pkg["revision"])
-        if pkg.get("subdirectory"):
-            requirement += "#subdirectory={}".format(pkg["subdirectory"])
+        requirement = lock_vcs_requirement(
+            kind = vcs,
+            url = pkg[vcs],
+            revision = pkg["revision"],
+            subdirectory = pkg.get("subdirectory", ""),
+        )
         return struct(wheels = [], sdist = None, direct_requirement = requirement)
 
     wheels = []
