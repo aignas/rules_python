@@ -33,5 +33,15 @@ control flow, refactoring, and CLI conventions:
    `.agents/rules/web-ui.md` (DOM APIs over `innerHTML`, attribute quote
    escaping, `Number.isInteger` checks, `new URL()` protocol allowlists,
    CSP/`nosniff`).
+10. Check lessons from past maintainer fixes (`.agents/rules/code-style.md`):
+    - Use guard clauses and early returns instead of nested conditionals.
+    - Flag nested comprehensions and comprehensions with multiple `for`
+      clauses; require explicit loops.
+    - Add `keep-sorted` markers on constant `struct`, list, and dict tables.
+    - Flag docstrings and comments that no longer match the code they
+      describe, such as stale `Args:`, `Returns:`, or behavior.
+    - Flag copied helpers when an existing one can be imported or loaded.
+    - Flag copyright headers in new files
+      (`.agents/rules/when-to-use-copyright.md`).
 
 @.agents/skills/review-code/review-report-format.md

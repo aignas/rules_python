@@ -20,7 +20,8 @@ file from `.agents/skills/review-code/`:
      `.agents/skills/review-code/review-starlark-prompt.md`
    - Focus: Audits Starlark / Bazel changes (`*.bzl`, `BUILD`, `*.bazel` files)
      in `git diff` against `.agents/rules/bzl.md` and Starlark rules in
-     `AGENTS.md`.
+     `AGENTS.md`, plus lessons from past maintainer fixes (`_TEMPLATE` names,
+     reused helpers, normalized package names, fail-closed parsers).
 
 2. **Python Code Sub-Agent** (`Role: "Python Code Auditor"`):
    - Prompt file:

@@ -46,7 +46,21 @@ in `git diff` against the project's Starlark coding rules and conventions:
       using the function's return convention (bare `return`, `return False`, or
       `return None`) and guard error returns in callers.
     - Check public `.bzl` symbol removals or renames for breaking users.
-14. Guardrails: Starlark is not Python (`== None` is correct, mutable defaults
+14. Check lessons from past maintainer fixes:
+    - Wrap every touched Starlark line to 80 columns, including `doc` strings
+      and comments (`.agents/rules/starlark.md`).
+    - Add `keep-sorted` start and end markers around constant
+      `struct(...)` fields and dict entries (`.agents/rules/code-style.md`).
+    - Name format-string templates with a `_TEMPLATE` suffix (e.g.
+      `_URL_TEMPLATE = "https://{host}/{path}"`).
+    - Reuse an existing helper via `load(...)` instead of copying it, and add
+      the matching `bzl_library` dep.
+    - Compare normalized package names (`-`, `_`, and `.` are equal) when
+      matching a package to itself; load `normalize_name` from
+      `//python/private:normalize_name.bzl`.
+    - Make parsers fail closed on malformed input through an injectable
+      `_fail = fail`, and require tests for each failure path.
+15. Guardrails: Starlark is not Python (`== None` is correct, mutable defaults
     are frozen, no Python stdlib). Ignore `buildifier` formatting output and
     unowned wrapper macro docstrings.
 
