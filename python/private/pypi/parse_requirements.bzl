@@ -101,7 +101,6 @@ def parse_requirements(
             ctx,
             pylock = pylock,
             dependency_groups = dependency_groups,
-            uv_lock = uv_lock,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
             toml_decode = toml_decode,
@@ -146,19 +145,11 @@ def _parse_pylock(
         *,
         pylock,
         dependency_groups,
-        uv_lock,
         platforms,
         extra_pip_args,
         toml_decode,
         logger):
     """Get the requirements from a pylock.toml file, see `parse_requirements`."""
-    if uv_lock:
-        logger.fail(lambda: "BUG: only one of the 'pylock' and 'uv_lock' can be used")
-        return []
-    if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the pylock.toml")
-        return []
-
     lock = pylock_entries(
         toml_decode(ctx.read(pylock)),
         all_platforms = sorted(platforms.keys()),
