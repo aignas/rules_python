@@ -52,12 +52,53 @@ def normalize_build_target(target):
     return target
 
 
+def full_commit_sha(commit):
+    """Returns the full SHA of `commit`, or `commit` if git cannot resolve it.
+
+    The Buildkite commit filter only matches full SHAs.
+    """
+    res = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", f"{commit}^{{commit}}"],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode == 0:
+        return res.stdout.strip()
+    return commit
+
+
+def list_builds_for_commit(commit):
+    """Prints one line per Buildkite build of `commit`: state, URL, branch."""
+    sha = full_commit_sha(commit)
+    print(f"🔍 Listing Buildkite builds for commit {sha}\n", file=sys.stderr)
+    res = subprocess.run(
+        ["bk", "build", "list", "--commit", sha, "--summary", "--json", "--no-input"],
+        capture_output=True,
+        text=True,
+    )
+    if res.returncode != 0:
+        print(f"❌ 'bk build list' failed: {res.stderr}", file=sys.stderr)
+        sys.exit(res.returncode)
+    builds = json.loads(res.stdout or "[]")
+    if not builds:
+        print(f"❌ No Buildkite builds found for commit {sha}.", file=sys.stderr)
+        sys.exit(1)
+    for build in builds:
+        print(f"{build['state']}\t{build['web_url']}\t{build['branch']}")
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Gets Buildkite build results using the 'bk' CLI."
     )
     parser.add_argument(
-        "pr", help="PR number, Build URL, or Build ID (org/pipeline/build)"
+        "pr",
+        nargs="?",
+        help="PR number, Build URL, or Build ID (org/pipeline/build)",
+    )
+    parser.add_argument(
+        "--commit",
+        help="List the builds of this commit SHA instead of showing one build",
     )
     parser.add_argument(
         "--jobs",
@@ -66,7 +107,14 @@ def main():
     parser.add_argument("--download", action="store_true", help="Download job logs")
     args = parser.parse_args()
 
+    if (args.pr is None) == (args.commit is None):
+        parser.error("pass either a PR number, build URL, or build ID, or --commit")
+
     check_cli("bk", "https://github.com/buildkite/cli")
+
+    if args.commit:
+        list_builds_for_commit(args.commit)
+        return
 
     target = args.pr
     if target.isdigit() and len(target) < 10:
