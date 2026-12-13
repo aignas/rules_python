@@ -118,6 +118,7 @@ def hub_builder(
             ),
         ),
         pip_parse = builder.pip_parse,
+        raw_build = builder.build,
     )
     return self
 
@@ -337,6 +338,68 @@ def _test_uv_lock_conflicts(env):
     )))
 
 _tests.append(_test_uv_lock_conflicts)
+
+def _test_uv_lock_conflicts_same_wheel(env):
+    # The same wheel from two indexes in two variants is one repo with both
+    # of the URLs.
+    def _six(index):
+        return {
+            "name": "six",
+            "resolution-markers": [
+                "extra == 'extra-4-proj-{}'".format(index),
+            ],
+            "source": {"registry": "https://{}.example.org/simple".format(index)},
+            "version": "1.0.0",
+            "wheels": [{
+                "hash": "sha256:deadbeef",
+                "url": "https://{}.example.org/six-1.0.0-py3-none-any.whl".format(index),
+            }],
+        }
+
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": json.encode({
+                    "conflicts": [[
+                        {"extra": "a", "package": "proj"},
+                        {"extra": "b", "package": "proj"},
+                    ]],
+                    "package": [
+                        {
+                            "name": "proj",
+                            "optional-dependencies": {
+                                "a": [{"name": "six", "source": {"registry": "https://a.example.org/simple"}}],
+                                "b": [{"name": "six", "source": {"registry": "https://b.example.org/simple"}}],
+                            },
+                            "source": {"virtual": "."},
+                            "version": "0.0.0",
+                        },
+                        _six("a"),
+                        _six("b"),
+                    ],
+                }),
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+        ),
+    )
+    pypi = builder.build()
+    pypi.whl_libraries().keys().contains_exactly(["pypi_315_six_py3_none_any_deadbeef"])
+    env.expect.that_collection(
+        builder.raw_build().whl_libraries["pypi_315_six_py3_none_any_deadbeef"]["urls"],
+    ).contains_exactly([
+        "https://a.example.org/six-1.0.0-py3-none-any.whl",
+        "https://b.example.org/six-1.0.0-py3-none-any.whl",
+    ])
+
+_tests.append(_test_uv_lock_conflicts_same_wheel)
 
 def _test_target_platforms_all(env):
     builder = hub_builder(env)

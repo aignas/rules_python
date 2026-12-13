@@ -412,6 +412,18 @@ def _add_whl_library(self, *, python_version, whl, repo):
 
     if repo_name in self._whl_libraries:
         diff = _diff_dict(self._whl_libraries[repo_name], repo.args)
+        if diff and not diff["missing"] and not diff["extra"] and diff["different"].keys() == ["urls"]:
+            # The same file from another index, e.g. a wheel that the variants
+            # of the uv `conflicts` get from different indexes. The integrity
+            # is the same, so either URL can be used.
+            existing = self._whl_libraries[repo_name]
+            existing["urls"] = existing["urls"] + [
+                url
+                for url in repo.args["urls"]
+                if url not in existing["urls"]
+            ]
+            repo.args["urls"] = existing["urls"]
+            diff = None
         if diff:
             self._logger.fail(lambda: (
                 "Attempting to create a duplicate library {repo_name} for {whl_name} with different arguments. Already existing declaration has:\n".format(
