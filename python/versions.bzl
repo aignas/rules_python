@@ -210,6 +210,8 @@ def _generate_platforms():
         suffix: distribution
         for distribution, suffix in PBS_DISTRIBUTION_SUFFIXES.items()
     })
+
+    # lint: allow-nested-comprehension
     return {
         p + suffix + distribution_suffix: platform_info(
             compatible_with = v.compatible_with,

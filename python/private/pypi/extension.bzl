@@ -428,6 +428,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
         unified_hub_requirements_bzl = config.unified_hub_requirements_bzl,
         whl_libraries = whl_libraries,
         whl_mods = whl_mods,
+        # lint: allow-nested-comprehension
         platform_config_settings = {
             hub_name: {
                 platform_name: sorted([str(Label(cv)) for cv in p.config_settings])

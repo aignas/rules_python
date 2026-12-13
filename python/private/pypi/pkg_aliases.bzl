@@ -171,6 +171,7 @@ def pkg_aliases(
                 {_LABEL_CURRENT_CONFIG_NO_MATCH: _LABEL_NONE},
                 no_match_error = _NO_MATCH_ERROR_TEMPLATE.format(
                     config_settings = render.indent(
+                        # lint: allow-nested-comprehension
                         "\n".join(sorted([
                             value
                             for key in actual
@@ -289,6 +290,8 @@ def get_config_settings(
     if target_platforms:
         target_platforms = target_platforms or []
         suffixes = [_non_versioned_platform(p) for p in target_platforms]
+
+        # lint: allow-nested-comprehension
         return [
             ":is_{}_{}".format(prefix, suffix)
             for prefix in prefixes

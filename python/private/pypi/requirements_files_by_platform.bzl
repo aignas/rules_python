@@ -51,6 +51,7 @@ def _platforms_from_args(extra_pip_args):
     if not platform_values:
         return platform_values
 
+    # lint: allow-nested-comprehension
     platforms = {
         p.target_platform: None
         for arg in platform_values
@@ -155,6 +156,7 @@ def requirements_files_by_platform(
         if logger:
             logger.debug(lambda: "Files by platform with the platform set in the args: {}".format(files_by_platform))
     else:
+        # lint: allow-nested-comprehension
         files_by_platform = {
             file: [
                 platform

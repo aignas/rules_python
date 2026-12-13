@@ -35,6 +35,7 @@ def _cache_tests(name, is_windows, extension):
         )
     native.test_suite(
         name = name,
+        # lint: allow-nested-comprehension
         tests = [
             name + mode + kind
             for mode in ["_default", "_no_cache"]

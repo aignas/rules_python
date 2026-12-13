@@ -199,6 +199,7 @@ def is_astral_static_libpython_build(urls, release_filename):
     ):
         return False
 
+    # lint: allow-nested-comprehension
     return any([
         url.startswith(prefix)
         for url in urls

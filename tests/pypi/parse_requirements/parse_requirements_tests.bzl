@@ -1791,6 +1791,7 @@ def _parse_uv_graph(packages, platforms = _UV_GRAPH_PLATFORMS):
     )}
 
 def _src_by_platform(pkg):
+    # lint: allow-nested-comprehension
     return {
         p: src
         for src in pkg.srcs

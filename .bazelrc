@@ -23,6 +23,12 @@ build --config=pyrefly
 build:pyrefly --aspects=//tests/support/pyrefly:pyrefly.bzl%pyrefly_aspect
 build:pyrefly --output_groups=+pyrefly
 
+# Fail the build on nested comprehensions in the `bzl_library` sources, see
+# //dev/lint:lint.bzl. The check is a validation action, so it does not need
+# an output group.
+build --config=bzl-lint
+build:bzl-lint --aspects=//dev/lint:lint.bzl%nested_comprehensions_aspect
+
 # Lint Rust code with clippy and check rustfmt formatting on every build that
 # touches a Rust target, so problems surface locally before CI. The output
 # groups are additive (`+`), so normal build outputs are unaffected.

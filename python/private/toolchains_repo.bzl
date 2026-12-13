@@ -243,6 +243,7 @@ def toolchain_suites_content(suites):
         suite_settings.append(values_list)
 
     # Assign names before rendering either the predicates or their consumers.
+    # lint: allow-nested-comprehension
     settings = {values: None for values_list in suite_settings for values in values_list}
     settings = {values: "_python_version_{}".format(i) for i, values in enumerate(settings)}
     entries = [

@@ -107,6 +107,7 @@ def install_deps(**whl_library_kwargs):
     # Set up the requirement groups
     all_requirement_groups = {}
 
+    # lint: allow-nested-comprehension
     requirement_group_mapping = {
         requirement: group_name
         for group_name, group_requirements in all_requirement_groups.items()
