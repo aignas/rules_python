@@ -107,6 +107,27 @@ def lock_dep(*, name, extras = [], marker = "", extra = ""):
 # The file names of the lock files by their format, see `lock_format`.
 LOCK_FILE_NAMES = ["uv.lock", "pylock.toml", "pylock.<name>.toml", "pdm.lock"]
 
+def lock_vcs_requirement(*, kind, url, revision, subdirectory = ""):
+    """Get the pip direct reference of a VCS source.
+
+    Args:
+        kind: {type}`str` the VCS, e.g. `git`.
+        url: {type}`str` the URL of the repository, with or without the
+            `<kind>+` prefix.
+        revision: {type}`str` the commit to check out.
+        subdirectory: {type}`str` the directory of the project in the
+            repository, empty for the root.
+
+    Returns:
+        {type}`str` the direct reference, e.g. `git+https://...@<commit>`.
+    """
+    if not url.startswith(kind + "+"):
+        url = "{}+{}".format(kind, url)
+    requirement = "{}@{}".format(url, revision)
+    if subdirectory:
+        requirement += "#subdirectory={}".format(subdirectory)
+    return requirement
+
 def lock_format(lock):
     """Get the format of a lock file from its file name.
 
