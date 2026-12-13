@@ -21,6 +21,20 @@ load(
 )
 load("//python:py_test.bzl", "py_test")
 
+# CI runs each shard as its own job, so the serial bazel-in-bazel tests of
+# one job finish in a fraction of the time.
+# LINT.IfChange(shard_count)
+INTEGRATION_TEST_SHARD_COUNT = 5
+# LINT.ThenChange(//.bazelci/presubmit.yml:integration_shards)
+
+def _shard_tag(bazel_version):
+    # The tests of one Bazel version take about the same time as those of
+    # another, so shard by version. The modulo puts a new version in an
+    # existing shard, so it can't be left out of CI.
+    versions = bazel_binaries.versions.all
+    index = versions.index(bazel_version) if bazel_version in versions else 0
+    return "integration-shard-{}".format(index % INTEGRATION_TEST_SHARD_COUNT)
+
 def _test_runner(*, name, bazel_version, py_main, bzlmod, py_deps, py_data):
     if py_main:
         test_runner = "{}_bazel_{}_py_runner".format(name, bazel_version)
@@ -137,6 +151,8 @@ def rules_python_integration_test(
                 "no-remote-exec",
                 # A special tag is used so CI can run them as a separate job.
                 "integration-test",
+                # Selects the tests of one CI shard; see the `shard_*` suites.
+                _shard_tag(bazel_version),
             ],
             **kwargs
         )

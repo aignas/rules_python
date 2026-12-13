@@ -17,7 +17,7 @@ load("//python:py_binary.bzl", "py_binary")
 load("//python:py_library.bzl", "py_library")
 load("//python:pytest_test.bzl", "pytest_test")
 load("//tests/support:support.bzl", "NOT_WINDOWS", "SUPPORTS_BZLMOD")
-load(":integration_test.bzl", "rules_python_integration_test")
+load(":integration_test.bzl", "INTEGRATION_TEST_SHARD_COUNT", "rules_python_integration_test")
 
 licenses(["notice"])
 
@@ -45,6 +45,20 @@ rules_python_integration_test(
     bazel_versions = ["9.3.1"],
     py_main = "bzlmod_lockfile_test.py",
 )
+
+# One suite per CI shard of the bazel-in-bazel tests; see `_shard_tag()` in
+# integration_test.bzl. A suite without `tests` selects the tests of this
+# package that have all of its tags, ignoring `manual`.
+[
+    test_suite(
+        name = "shard_{}".format(shard),
+        tags = [
+            "integration-shard-{}".format(shard),
+            "manual",
+        ],
+    )
+    for shard in range(INTEGRATION_TEST_SHARD_COUNT)
+]
 
 test_suite(
     name = "subset",
