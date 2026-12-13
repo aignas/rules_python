@@ -82,6 +82,9 @@ def hub_builder(
         # is not known. The nested dict is a dict acting as a set.
         # dict[str whl_name, dict[str version, None]]
         _whl_versions = {},  # modified by _add_whl_library
+        # The sdist file of each package for each Python version.
+        # dict[str package, dict[str version, str label]]
+        _sdists = {},  # modified by _create_whl_repos
         # The Python versions that are ignored, e.g. because there is no
         # host interpreter for them.
         # list[str]
@@ -126,6 +129,7 @@ def _build(self):
         whl_libraries = {},
         whl_versions = {},
         is_partial = True,
+        sdists = {},
     )
     if self._logger.failed():
         return ret
@@ -166,6 +170,9 @@ def _build(self):
         # a host interpreter, so that the hub may have more packages.
         # bool
         is_partial = bool(self._skipped_python_versions),
+        # The sdist file of each package for each Python version.
+        # dict[str package, dict[str version, str label]]
+        sdists = self._sdists,
     )
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
@@ -619,6 +626,7 @@ def _create_whl_repos(
     """
     logger = self._logger
     platforms = self._platforms[python_version]
+    sdists = {}
     requirements_by_platform = parse_requirements(
         module_ctx,
         requirements_by_platform = requirements_files_by_platform(
@@ -634,12 +642,14 @@ def _create_whl_repos(
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        sdists = sdists,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
         toml_decode = getattr(self._config, "toml_decode", None),
         logger = logger,
     )
+    _add_sdist_files(self, sdists, pip_attr = pip_attr, python_version = python_version)
 
     _add_exposed_packages(self, {
         whl.name: None
@@ -691,6 +701,41 @@ def _create_whl_repos(
                 whl = whl,
                 repo = repo,
             )
+
+def _add_sdist_files(self, sdists, *, pip_attr, python_version):
+    """Add the lazily downloaded files for the `:sdist` targets of the hub.
+
+    The file of an sdist is the same for all of the Python versions.
+
+    Args:
+        self: implicitly added.
+        sdists: {type}`dict[str, struct | None]` the sdists of the packages
+            from `parse_requirements`.
+        pip_attr: {type}`struct` the `pip.parse` tag.
+        python_version: {type}`str` the Python version of the `pip.parse`.
+    """
+    for name, sdist in sdists.items():
+        if not sdist:
+            continue
+
+        dist = sdist.sdist
+        repo_name = "{}_{}_file".format(self.name, whl_repo_name(dist.filename, dist.digest))
+        args = {
+            "filename": dist.filename,
+            "integrity": hash.integrity(dist.digest),
+            "sdist_file": True,
+            "urls": [dist.url],
+        }
+        maybe_args = {
+            "auth_patterns": self._config.auth_patterns or pip_attr.auth_patterns,
+            "envsubst": pip_attr.envsubst,
+            "index_url": sdist.index_url,
+            "netrc": self._config.netrc or pip_attr.netrc,
+        }
+        args.update({k: v for k, v in maybe_args.items() if v})
+        self._whl_libraries[repo_name] = args
+        by_version = self._sdists.setdefault(name, {})
+        by_version[_major_minor_version(python_version)] = "@{}//:{}".format(repo_name, dist.filename)
 
 def _common_args(self, module_ctx, *, pip_attr):
     # Construct args separately so that the lock file can be smaller and does not include unused

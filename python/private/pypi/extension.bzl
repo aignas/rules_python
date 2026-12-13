@@ -349,6 +349,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
     # Where hub, whl, and pip are the repo names
     hub_whl_map = {}
     hub_group_map = {}
+    hub_sdists = {}
     exposed_packages = {}
     extra_aliases = {}
     whl_libraries = {}
@@ -368,6 +369,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
         exposed_packages[hub.name] = out.exposed_packages
         extra_aliases[hub.name] = out.extra_aliases
         hub_group_map[hub.name] = out.group_map
+        hub_sdists[hub.name] = out.sdists
         hub_whl_map[hub.name] = out.whl_map
         hubs[hub.name] = struct(
             # str: module that created the hub.
@@ -418,6 +420,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
         extra_aliases = extra_aliases,
         facts = simpleapi_cache.get_facts(),
         hub_group_map = hub_group_map,
+        hub_sdists = hub_sdists,
         hub_whl_map = hub_whl_map,
         unified_hub_requirements_bzl = config.unified_hub_requirements_bzl,
         whl_libraries = whl_libraries,
@@ -572,6 +575,10 @@ def _pip_impl(module_ctx):
             groups = mods.hub_group_map.get(hub_name),
             # The hubs configured with `pip.configure` hide the other packages.
             hide_unexposed_packages = hub_name in mods.configured_hubs,
+            sdists = {
+                name: json.encode(by_version)
+                for name, by_version in mods.hub_sdists.get(hub_name, {}).items()
+            },
             public_packages = mods.configured_hubs.get(hub_name, []),
         )
 

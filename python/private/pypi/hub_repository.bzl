@@ -15,7 +15,7 @@
 ""
 
 load("//python/private:text_util.bzl", "render")
-load(":render_pkg_aliases.bzl", "render_multiplatform_pkg_aliases")
+load(":render_pkg_aliases.bzl", "render_multiplatform_pkg_aliases", "render_sdist_alias")
 load(":whl_config_setting.bzl", "whl_config_setting")
 
 _BUILD_FILE_CONTENTS = """\
@@ -42,6 +42,10 @@ def _impl(rctx):
         requirement_cycles = rctx.attr.groups,
         platform_config_settings = rctx.attr.platform_config_settings,
     )
+    for name, by_version in rctx.attr.sdists.items():
+        path = "{}/BUILD.bazel".format(name)
+        if path in aliases:
+            aliases[path] += render_sdist_alias(name, json.decode(by_version))
     for path, contents in aliases.items():
         rctx.file(path, contents)
 
@@ -113,6 +117,9 @@ the platforms.
         "repo_name": attr.string(
             mandatory = True,
             doc = "The apparent name of the repo. This is needed because in bzlmod, the name attribute becomes the canonical name.",
+        ),
+        "sdists": attr.string_dict(
+            doc = "The JSON encoded labels of the sdist of each package for each Python version.",
         ),
         "whl_map": attr.string_dict(
             mandatory = True,
