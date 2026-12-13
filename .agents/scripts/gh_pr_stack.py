@@ -204,6 +204,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         data = add_to_stack(args.repo, args.stack_number, args.prs)
     elif args.command == "unstack":
         data = unstack_prs(args.repo, args.stack_number, args.prs)
+        if "number" not in data:
+            # GitHub returns no stack metadata when unstacking dissolves the
+            # whole stack.
+            print(f"stack #{args.stack_number} dissolved")
+            return 0
     elif args.command == "show":
         data = show_stack(args.repo, args.stack_number)
     else:

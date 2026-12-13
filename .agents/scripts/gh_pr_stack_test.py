@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import io
 import subprocess
 import unittest
 from unittest import mock
@@ -126,6 +127,16 @@ class GhPrStackTest(unittest.TestCase):
             text=True,
             check=True,
         )
+
+    @mock.patch.object(subprocess, "run", autospec=True)
+    def test_unstack_reports_dissolved_stack(self, mock_run: mock.MagicMock) -> None:
+        mock_run.return_value = subprocess.CompletedProcess(
+            args=[], returncode=0, stdout="", stderr=""
+        )
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            rc = gh_pr_stack.main(["unstack", "4513", "4511", "4512"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(stdout.getvalue(), "stack #4513 dissolved\n")
 
     @mock.patch.object(subprocess, "run", autospec=True)
     def test_show_formats_summary(self, mock_run: mock.MagicMock) -> None:
