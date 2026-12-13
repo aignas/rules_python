@@ -1,3 +1,6 @@
+load(":detected_cycles_tests.bzl", "detected_cycles_test_suite")
 load(":requirement_cycles_tests.bzl", "requirement_cycles_test_suite")
+
+detected_cycles_test_suite(name = "detected_cycles_tests")
 
 requirement_cycles_test_suite(name = "requirement_cycles_tests")
