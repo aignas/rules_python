@@ -664,6 +664,12 @@ bzl_library(
 )
 
 bzl_library(
+    name = "version_ranges",
+    srcs = ["version_ranges.bzl"],
+    deps = ["@pypackaging.bzl//:pypackaging"],
+)
+
+bzl_library(
     name = "argparse",
     srcs = ["argparse.bzl"],
 )

@@ -1,0 +1,5 @@
+load(":version_ranges_tests.bzl", "version_ranges_test_suite")
+
+version_ranges_test_suite(
+    name = "version_ranges_tests",
+)
