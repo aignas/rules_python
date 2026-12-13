@@ -194,7 +194,7 @@ def _parse_lock(
         parsed.entries,
         get_index_urls = get_index_urls,
         lock_name = lock_name,
-        index_urls = getattr(parsed, "index_urls", {}),
+        index_urls = parsed.index_urls,
         _fail = _fail,
     )
     if entries == None:
