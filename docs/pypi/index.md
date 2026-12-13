@@ -12,6 +12,7 @@ Using PyPI packages (aka "pip install") involves the following main steps:
 
 With the advanced topics covered separately:
 * Dealing with [circular dependencies](./circular-dependencies).
+* Selecting the [uv conflicts](./uv-conflicts) of a `uv.lock` file.
 * Handling [multi-platform dependencies](../howto/multi-platform-pypi-deps).
 
 ```{toctree}
@@ -28,5 +29,6 @@ use
 
 circular-dependencies
 patch
+uv-conflicts
 ../howto/multi-platform-pypi-deps
 ```
