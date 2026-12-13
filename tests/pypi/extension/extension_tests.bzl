@@ -128,13 +128,25 @@ def _dep(*, name, extra_targets = []):
         extra_targets = extra_targets,
     )
 
-def _override(*, file = "", package = "", hub_name = "", patches = [], patch_strip = 0):
+def _override(
+        *,
+        file = "",
+        package = "",
+        hub_name = "",
+        patches = [],
+        patch_strip = 0,
+        ignore_dependencies = [],
+        extra_dependencies = [],
+        tags = []):
     return struct(
+        extra_dependencies = extra_dependencies,
         file = file,
         hub_name = hub_name,
+        ignore_dependencies = ignore_dependencies,
         package = package,
         patch_strip = patch_strip,
         patches = patches,
+        tags = tags,
     )
 
 def _mod(
