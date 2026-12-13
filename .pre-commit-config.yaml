@@ -55,6 +55,10 @@ repos:
     # LINT.ThenChange(//.github/workflows/ci.yaml:ruff)
   - repo: local
     hooks:
+      - id: no-copyright-in-new-files
+        name: No copyright headers in new files
+        language: system
+        entry: ./dev/lint/new_file_copyright.py
       - id: update-deleted-packages
         name: Update deleted packages
         language: system
