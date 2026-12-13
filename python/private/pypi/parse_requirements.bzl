@@ -113,7 +113,6 @@ def parse_requirements(
             lock_format = lock_format,
             dependency_groups = dependency_groups,
             pyproject_toml = pyproject_toml,
-            uv_lock = uv_lock,
             get_index_urls = get_index_urls,
             platforms = platforms,
             extra_pip_args = extra_pip_args,
@@ -167,20 +166,12 @@ def _parse_lock(
         lock_format,
         dependency_groups,
         pyproject_toml,
-        uv_lock,
         get_index_urls,
         platforms,
         extra_pip_args,
         toml_decode,
         logger):
     """Get the requirements from a lock file other than uv.lock, see `parse_requirements`."""
-    if uv_lock or lock_format not in _LOCK_READERS:
-        logger.fail(lambda: "BUG: the {} lock file '{}' cannot be read with the uv.lock '{}'".format(lock_format, lock, uv_lock))
-        return []
-    if not toml_decode:
-        logger.fail(lambda: "BUG: 'toml_decode' is needed to read the {}".format(lock))
-        return []
-
     read_entries, lock_name = _LOCK_READERS[lock_format]
     _fail = lambda msg: logger.fail(lambda: msg)
     kwargs = {}

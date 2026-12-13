@@ -123,7 +123,10 @@ def lock_format(lock):
         return "uv"
     if name == "pdm.lock":
         return "pdm"
-    if name == "pylock.toml" or (name.startswith("pylock.") and name.endswith(".toml") and len(name) > len("pylock..toml")):
+    if name == "pylock.toml":
+        return "pylock"
+    is_named_pylock = name.startswith("pylock.") and name.endswith(".toml")
+    if is_named_pylock and len(name) > len("pylock..toml"):
         return "pylock"
     return None
 
@@ -201,11 +204,7 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
             kinds = [kind]
         else:
             name = spec
-            kinds = [
-                kind
-                for kind in ["group", "optional"]
-                if normalize_name(name) in [normalize_name(n) for n in available.get(kind, [])]
-            ][:1] or ["group"]
+            kinds = [_kind_of(name, available)]
         if not name or [k for k in kinds if k not in available]:
             _fail("Expected 'default', 'group:<name>', 'optional:<name>', 'group:*', 'optional:*', '*' or '<name>' in the 'pip.configure' 'dependency_groups', got: '{}'".format(spec))
             return None
@@ -220,7 +219,7 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
                 _fail("The {} does not have '{}' from the 'pip.configure' 'dependency_groups', it has: {}".format(
                     lock_name,
                     spec,
-                    sorted(["{}:{}".format(k, n) for k in available for n in available[k]]),
+                    _available_specs(available),
                 ))
                 return None
 
@@ -259,7 +258,8 @@ def lock_find_files(ctx, entries, *, get_index_urls, lock_name, index_urls = {},
     """
     wanted = {}
     for entry in entries:
-        if not entry.target_platforms or not [d for d in _entry_dists(entry) if not d.url]:
+        without_url = [d for d in _entry_dists(entry) if not d.url]
+        if not entry.target_platforms or not without_url:
             continue
         name = normalize_name(entry.name)
         wanted.setdefault(index_urls.get(name, ""), {}).setdefault(name, {})[entry.version] = None
@@ -267,9 +267,12 @@ def lock_find_files(ctx, entries, *, get_index_urls, lock_name, index_urls = {},
         return entries
 
     if not get_index_urls:
+        names = []
+        for index_names in wanted.values():
+            names.extend(index_names)
         _fail("The {} has files without a URL, which are found on the index, but the index is not used because of 'simpleapi_skip = [\"*\"]': {}".format(
             lock_name,
-            sorted([name for names in wanted.values() for name in names]),
+            sorted(names),
         ))
         return None
 
@@ -327,7 +330,8 @@ def _find_file(dist, on_index, missing):
 
     found = on_index.get(dist.filename)
     algo, _, _ = dist.digest.partition(":")
-    if not found or (algo and found.digest.startswith(algo + ":") and found.digest != dist.digest):
+    same_algo = algo and found and found.digest.startswith(algo + ":")
+    if not found or (same_algo and found.digest != dist.digest):
         missing.append("{} ({})".format(dist.filename, dist.digest or "no hash"))
         return None
 
@@ -337,6 +341,22 @@ def _find_file(dist, on_index, missing):
         digest = dist.digest or found.digest,
         requirement = dist.requirement,
     )
+
+def _kind_of(name, available):
+    """Get the kind of a name without a kind, a group if the lock has it."""
+    for kind in ["group", "optional"]:
+        for n in available.get(kind, []):
+            if normalize_name(n) == normalize_name(name):
+                return kind
+    return "group"
+
+def _available_specs(available):
+    """Get the sorted `<kind>:<name>` of all of the available names."""
+    specs = []
+    for kind, names in available.items():
+        for n in names:
+            specs.append("{}:{}".format(kind, n))
+    return sorted(specs)
 
 def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
     """Select the distributions of the locked packages for each platform.
