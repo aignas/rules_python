@@ -1,0 +1,35 @@
+load("//python:py_library.bzl", "py_library")
+load("//python:py_test.bzl", "py_test")
+load("//tests/support:support.bzl", "NOT_WINDOWS")
+
+package(default_visibility = ["//visibility:private"])
+
+py_library(
+    name = "resolve_hunks",
+    testonly = True,
+    srcs = ["resolve_hunks.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "resolve_hunks_test",
+    size = "small",
+    srcs = ["resolve_hunks_test.py"],
+    deps = [":resolve_hunks"],
+)
+
+py_library(
+    name = "restack_pr_stack",
+    testonly = True,
+    srcs = ["restack_pr_stack.py"],
+    imports = ["."],
+    target_compatible_with = NOT_WINDOWS,
+)
+
+py_test(
+    name = "restack_pr_stack_test",
+    size = "small",
+    srcs = ["restack_pr_stack_test.py"],
+    target_compatible_with = NOT_WINDOWS,
+    deps = [":restack_pr_stack"],
+)
