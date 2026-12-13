@@ -98,6 +98,8 @@ integration test.
    bazel run //dev/legacy_tools:uv_lock.update
    bazel run //dev/legacy_tools:legacy_tools_bzl.update
    ```
+   Dependabot does not update `dev/legacy_tools/uv.lock`, because it cannot
+   run the second command, so update the lock manually as above.
 1. Run the following target to update `twine` dependencies:
    ```
    bazel run //dev:all_requirements.update
