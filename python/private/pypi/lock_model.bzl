@@ -87,7 +87,10 @@ def lock_format(lock):
     name = str(lock).rpartition("/")[2].rpartition(":")[2]
     if name == "uv.lock":
         return "uv"
-    if name == "pylock.toml" or (name.startswith("pylock.") and name.endswith(".toml") and len(name) > len("pylock..toml")):
+    if name == "pylock.toml":
+        return "pylock"
+    is_named_pylock = name.startswith("pylock.") and name.endswith(".toml")
+    if is_named_pylock and len(name) > len("pylock..toml"):
         return "pylock"
     return None
 
@@ -165,11 +168,7 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
             kinds = [kind]
         else:
             name = spec
-            kinds = [
-                kind
-                for kind in ["group", "optional"]
-                if normalize_name(name) in [normalize_name(n) for n in available.get(kind, [])]
-            ][:1] or ["group"]
+            kinds = [_kind_of(name, available)]
         if not name or [k for k in kinds if k not in available]:
             _fail("Expected 'default', 'group:<name>', 'optional:<name>', 'group:*', 'optional:*', '*' or '<name>' in the 'pip.configure' 'dependency_groups', got: '{}'".format(spec))
             return None
@@ -184,7 +183,7 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
                 _fail("The {} does not have '{}' from the 'pip.configure' 'dependency_groups', it has: {}".format(
                     lock_name,
                     spec,
-                    sorted(["{}:{}".format(k, n) for k in available for n in available[k]]),
+                    _available_specs(available),
                 ))
                 return None
 
@@ -193,6 +192,22 @@ def lock_select(dependency_groups, *, available, default, lock_name, _fail = fai
                     selected[kind].append(n)
 
     return selected
+
+def _kind_of(name, available):
+    """Get the kind of a name without a kind, a group if the lock has it."""
+    for kind in ["group", "optional"]:
+        for n in available.get(kind, []):
+            if normalize_name(n) == normalize_name(name):
+                return kind
+    return "group"
+
+def _available_specs(available):
+    """Get the sorted `<kind>:<name>` of all of the available names."""
+    specs = []
+    for kind, names in available.items():
+        for n in names:
+            specs.append("{}:{}".format(kind, n))
+    return sorted(specs)
 
 def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
     """Select the distributions of the locked packages for each platform.
