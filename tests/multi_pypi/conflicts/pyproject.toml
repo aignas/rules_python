@@ -1,0 +1,14 @@
+[project]
+name = "multi-pypi-test-conflicts"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = []
+
+# Two versions of a package in conflicting extras, like the CPU and the CUDA
+# builds of a package.
+[project.optional-dependencies]
+old = ["more-itertools==10.8.0"]
+new = ["more-itertools==11.2.1"]
+
+[tool.uv]
+conflicts = [[{ extra = "old" }, { extra = "new" }]]
