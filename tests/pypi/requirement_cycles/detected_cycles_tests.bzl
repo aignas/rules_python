@@ -8,12 +8,14 @@ platform.
 """
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:cycles.bzl", "requirement_cycles", "uv_lock_graph")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:cycles.bzl", "member_closures", "requirement_cycles", "uv_lock_graph")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:labels.bzl", "group_nodes")  # buildifier: disable=bzl-visibility
 load(
     ":graph.bzl",
     "build_graph",
     "expect_contains_installed",
     "expect_cycle",
+    "expect_exact_member_closures",
     "expect_installed",
     "expect_no_cycle",
     "pkg",
@@ -41,15 +43,17 @@ def _detect(env, *, packages, lock = None, groups = {}, want = None, warnings = 
         warnings: {type}`list[str]` the expected warnings.
         imprecise: {type}`list[str]` the packages whose `pkg` target can
             bring more than an installer installs, because the group library
-            is shared by all of the packages of the group.
+            is shared by all of the packages of the group. Their closures
+            of the members are checked to be exact.
         legacy: {type}`bool` whether to check the targets of the vendored
             `requirements.bzl` of `WORKSPACE` too.
 
     Returns:
         The groups.
     """
+    lock_graph = uv_lock_graph(uv_lock(packages, lock))
     got = requirement_cycles(
-        uv_lock_graph(uv_lock(packages, lock)),
+        lock_graph,
         groups,
         deps_without_extras = True,
     )
@@ -71,6 +75,21 @@ def _detect(env, *, packages, lock = None, groups = {}, want = None, warnings = 
             expect_contains_installed(env, graph, name)
         else:
             expect_installed(env, graph, name)
+
+    # The members that each package of a group needs are exact, also for
+    # the `imprecise` packages.
+    for members in got.groups.values():
+        group_packages = sorted(group_nodes(members))
+        expect_exact_member_closures(
+            env,
+            graph,
+            member_closures(
+                lock_graph,
+                {p: None for p in group_packages},
+                deps_without_extras = True,
+            ),
+            group_packages,
+        )
 
     if not legacy:
         return got.groups
