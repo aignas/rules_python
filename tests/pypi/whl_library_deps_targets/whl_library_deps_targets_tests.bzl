@@ -686,7 +686,7 @@ _tests.append(_test_whl_of_extra_in_group_legacy)
 
 _UNLISTED = (
     "WARNING: @pypi: baz requires {}, but only the members of the group 'group' of " +
-    "'experimental_requirement_cycles' are used for the packages of the " +
+    "'circular_dependencies' are used for the packages of the " +
     "group, so the dependencies of the extra '{}' would be missing; add " +
     "'{}' to the group"
 )

@@ -21,7 +21,7 @@ repositories."""
 load(":attrs.bzl", COMMON_ATTRS = "ATTRS")
 
 ATTRS = {
-    "experimental_requirement_cycles": attr.string_list_dict(
+    "circular_dependencies": attr.string_list_dict(
         default = {},
         doc = """\
 A mapping of dependency cycle names to a list of requirements which form that cycle.
@@ -62,7 +62,7 @@ Example:
   ```
   pip_parse(
     ...
-    experimental_requirement_cycles = {
+    circular_dependencies = {
       "sphinx": [
         "sphinx",
         "sphinxcontrib-serializinghtml",
@@ -93,9 +93,22 @@ The cycles of a `uv_lock` file are detected and grouped automatically, the
 groups here are combined with them, see the
 [circular dependencies](/pypi/circular-dependencies) docs.
 
-:::{versionchanged} VERSION_NEXT_FEATURE
-The requirements can have extras and environment markers, and the cycles of
-the `uv_lock` files are detected automatically.
+:::{versionadded} VERSION_NEXT_FEATURE
+Renamed from {attr}`experimental_requirement_cycles`. The requirements can have
+extras and environment markers, and the cycles of the `uv_lock` files are
+detected automatically.
+:::
+""",
+    ),
+    "experimental_requirement_cycles": attr.string_list_dict(
+        default = {},
+        doc = """\
+Deprecated alias of {attr}`circular_dependencies`, which cannot be set
+together with it.
+
+:::{deprecated} VERSION_NEXT_FEATURE
+Use {attr}`circular_dependencies` instead. The alias will be removed in
+rules_python 3.0.
 :::
 """,
     ),
@@ -166,3 +179,30 @@ True will become default in a subsequent release.
 }
 
 ATTRS.update(**COMMON_ATTRS)
+
+def circular_dependencies(attrs, *, context, warn, error):
+    """Return the {attr}`circular_dependencies` or its deprecated alias.
+
+    Args:
+        attrs: the attributes of `pip.parse` or `pip_parse`.
+        context: {type}`str` the call to name in the messages, e.g.
+            `pip.parse(hub_name = "pypi")`.
+        warn: the function to call with the deprecation warning.
+        error: the function to call if both of the attributes are set.
+
+    Returns:
+        {type}`dict[str, list[str]] | None` the groups, `None` on errors.
+    """
+    if attrs.circular_dependencies and attrs.experimental_requirement_cycles:
+        error((
+            "{}: set only one of 'circular_dependencies' and its deprecated " +
+            "alias 'experimental_requirement_cycles'"
+        ).format(context))
+        return None
+    if attrs.experimental_requirement_cycles:
+        warn((
+            "{}: 'experimental_requirement_cycles' is deprecated and will be " +
+            "removed in rules_python 3.0, use 'circular_dependencies' instead"
+        ).format(context))
+        return attrs.experimental_requirement_cycles
+    return attrs.circular_dependencies

@@ -390,7 +390,7 @@ def requirement_cycles(graph, groups, *, deps_without_extras):
             continue
         if len(group.names) > 1:
             warnings.append((
-                "The groups {} of 'experimental_requirement_cycles' are merged " +
+                "The groups {} of 'circular_dependencies' are merged " +
                 "into '{}', because the uv.lock file has a dependency cycle " +
                 "between their packages: {}"
             ).format(

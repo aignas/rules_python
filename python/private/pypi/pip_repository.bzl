@@ -27,7 +27,7 @@ load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
 load(":parse_requirements.bzl", "host_platform", "parse_requirements", "select_requirement")
 load(":pep508_env.bzl", "env")
 load(":pep508_requirement.bzl", parse_requirement = "requirement")
-load(":pip_repository_attrs.bzl", "ATTRS")
+load(":pip_repository_attrs.bzl", "ATTRS", "circular_dependencies")
 load(":pypi_repo_utils.bzl", "pypi_repo_utils")
 load(":render_pkg_aliases.bzl", "render_pkg_aliases")
 load(":requirements_files_by_platform.bzl", "requirements_files_by_platform")
@@ -213,9 +213,15 @@ def _pip_repository_impl(rctx):
     bzl_packages = sorted(selected_requirements.keys())
 
     # Normalize cycles first
+    groups = circular_dependencies(
+        rctx.attr,
+        context = "pip_parse(name = '{}')".format(rctx.attr.name),
+        warn = lambda msg: logger.warn(lambda: msg),
+        error = fail,
+    )
     requirement_cycles = {
         name: sorted(sets.to_list(sets.make(deps)))
-        for name, deps in rctx.attr.experimental_requirement_cycles.items()
+        for name, deps in groups.items()
     }
 
     # Check for conflicts between cycles, a package and its extras can only be

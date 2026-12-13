@@ -1,7 +1,7 @@
 """Helpers to test the dependency graph of the targets of the PyPI packages.
 
 The targets of the whl repositories, of the hub repository and of the
-libraries of the `experimental_requirement_cycles` groups are created with the
+libraries of the `circular_dependencies` groups are created with the
 real macros from a small model of a lock file and their dependencies are
 recorded instead of creating the targets. The graph has the dependencies of
 all of the branches of the `select` expressions, which is what `bazel query`
@@ -342,7 +342,7 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False, deps_with
             All of the packages are locked without extras on all of the
             platforms by default.
         groups: {type}`dict[str, list[str]]` the
-            `experimental_requirement_cycles` value. The markers of the
+            `circular_dependencies` value. The markers of the
             members are not used in the legacy mode.
         legacy: {type}`bool` create the targets like the vendored
             `requirements.bzl` does, where there is no hub repository and a

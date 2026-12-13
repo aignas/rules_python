@@ -194,9 +194,7 @@ pip.default(
 # Alternatively, `python_interpreter_target` can be used to directly specify
 # the Python interpreter to run to resolve dependencies.
 pip.parse(
-    # We can use `envsubst in the above
-    envsubst = ["PIP_INDEX_URL"],
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "sphinx": [
             "sphinx",
             "sphinxcontrib-qthelp",
@@ -206,6 +204,8 @@ pip.parse(
             "sphinxcontrib-serializinghtml",
         ],
     },
+    # We can use `envsubst in the above
+    envsubst = ["PIP_INDEX_URL"],
     extra_hub_aliases = {
         "wheel": ["generated_file"],
     },

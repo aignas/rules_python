@@ -110,7 +110,7 @@ def _test_group_name_by_package_in_multiple_groups_fails(env):
     )
     env.expect.that_bool(got == None).equals(True)
     env.expect.that_collection(errors).contains_exactly([
-        "The package 'foo' cannot be in the groups 'one' and 'two' of 'experimental_requirement_cycles'; merge the groups.",
+        "The package 'foo' cannot be in the groups 'one' and 'two' of 'circular_dependencies'; merge the groups.",
     ])
 
 _tests.append(_test_group_name_by_package_in_multiple_groups_fails)

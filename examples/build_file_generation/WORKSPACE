@@ -56,7 +56,7 @@ pip_parse(
 
     # Requirement groups allow Bazel to tolerate PyPi cycles by putting dependencies
     # which are known to form cycles into groups together.
-    experimental_requirement_cycles = {
+    circular_dependencies = {
         "sphinx": [
             "sphinx",
             "sphinxcontrib-qthelp",

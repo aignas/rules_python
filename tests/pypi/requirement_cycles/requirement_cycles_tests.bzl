@@ -3,7 +3,7 @@
 `bazel query` follows all of the branches of the `select` expressions, so the
 targets must not have dependency cycles on any platform, see `graph.bzl`. The
 packages that depend on each other have to be in an
-`experimental_requirement_cycles` group, and the tests also check what the
+`circular_dependencies` group, and the tests also check what the
 targets of such packages bring on each platform.
 """
 
@@ -676,11 +676,11 @@ def _test_members_that_depend_on_extras(env):
     expect_closure(env, graph, "b", {"linux": ["a", "b", "d"]})
     env.expect.that_collection(graph.warnings).contains_exactly([
         "WARNING: @pypi: a requires b[y], but only the members of the group 'g' of " +
-        "'experimental_requirement_cycles' are used for the packages of the " +
+        "'circular_dependencies' are used for the packages of the " +
         "group, so the dependencies of the extra 'y' would be missing; add " +
         "'b[y]' to the group",
         "WARNING: @pypi: b requires a[x], but only the members of the group 'g' of " +
-        "'experimental_requirement_cycles' are used for the packages of the " +
+        "'circular_dependencies' are used for the packages of the " +
         "group, so the dependencies of the extra 'x' would be missing; add " +
         "'a[x]' to the group",
     ])

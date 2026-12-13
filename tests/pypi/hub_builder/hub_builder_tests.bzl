@@ -49,6 +49,7 @@ def hub_builder(
         env,
         enable_pipstar_extract = True,
         debug = False,
+        verbosity = None,
         config = None,
         minor_mapping = {},
         whl_overrides = {},
@@ -96,7 +97,7 @@ def hub_builder(
             struct(
                 getenv = {
                     REPO_DEBUG_ENV_VAR: "1",
-                    REPO_VERBOSITY_ENV_VAR: "TRACE" if debug else "FAIL",
+                    REPO_VERBOSITY_ENV_VAR: verbosity or ("TRACE" if debug else "FAIL"),
                 }.get,
             ),
             "unit-test",
@@ -1985,7 +1986,7 @@ other==0.0.1 --hash=sha256:deadbaaf
             hub_name = "pypi",
             python_version = "3.15",
             requirements_lock = "requirements.txt",
-            experimental_requirement_cycles = {
+            circular_dependencies = {
                 "group": ["Simple[Foo]", "other"],
             },
         ),
@@ -2047,7 +2048,7 @@ def _test_groups_of_uv_lock_cycles(env):
             requirements_lock = None,
             uv_lock = "uv.lock",
             # The cycle of `third` is merged into the group of the user.
-            experimental_requirement_cycles = {"mine": ["third"]},
+            circular_dependencies = {"mine": ["third"]},
         ),
     )
     pypi = builder.build()
@@ -2100,7 +2101,7 @@ other==0.0.1 --hash=sha256:deadbaaf
                 hub_name = "pypi",
                 python_version = python_version,
                 requirements_lock = "requirements.txt",
-                experimental_requirement_cycles = cycles,
+                circular_dependencies = cycles,
             ),
         )
     pypi = builder.build()
@@ -2156,14 +2157,14 @@ another==0.0.1 --hash=sha256:deadb00f
                 hub_name = "pypi",
                 python_version = python_version,
                 requirements_lock = "requirements.txt",
-                experimental_requirement_cycles = {"group": members},
+                circular_dependencies = {"group": members},
             ),
         )
     pypi = builder.build()
 
     pypi.whl_map().contains_exactly({})
     env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
-        "The group 'group' of 'experimental_requirement_cycles' has different members in the 'pip.parse' calls of the hub 'pypi': [\"other\", \"simple\"] and [\"another\", \"simple\"]",
+        "The group 'group' of 'circular_dependencies' has different members in the 'pip.parse' calls of the hub 'pypi': [\"other\", \"simple\"] and [\"another\", \"simple\"]",
     ])
 
 _tests.append(_test_err_group_with_different_members)
@@ -2189,7 +2190,7 @@ another==0.0.1 --hash=sha256:deadb00f
             python_version = "3.15",
             requirements_lock = "requirements.txt",
             # The extras of a package cannot be in different groups.
-            experimental_requirement_cycles = {
+            circular_dependencies = {
                 "one": ["simple[a]", "other"],
                 "two": ["Simple[b]", "another"],
             },
@@ -2200,7 +2201,7 @@ another==0.0.1 --hash=sha256:deadb00f
     pypi.whl_map().contains_exactly({})
     env.expect.that_dict(logs).keys().contains_exactly(["rules_python:unit-test FAIL:"])
     env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
-        "The package 'simple' cannot be in the groups 'one' and 'two' of 'experimental_requirement_cycles'; merge the groups.",
+        "The package 'simple' cannot be in the groups 'one' and 'two' of 'circular_dependencies'; merge the groups.",
     ])
 
 _tests.append(_test_err_package_in_multiple_groups)
@@ -2224,7 +2225,7 @@ other==0.0.1 --hash=sha256:deadbaaf
             hub_name = "pypi",
             python_version = "3.15",
             requirements_lock = "requirements.txt",
-            experimental_requirement_cycles = {
+            circular_dependencies = {
                 "one": ["simple==0.0.1", "other"],
             },
         ),
@@ -2233,10 +2234,70 @@ other==0.0.1 --hash=sha256:deadbaaf
 
     pypi.whl_map().contains_exactly({})
     env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
-        "The members of 'experimental_requirement_cycles' are the package names with optional extras and an environment marker, without a version or a URL: simple==0.0.1 (the hub 'pypi')",
+        "The members of 'circular_dependencies' are the package names with optional extras and an environment marker, without a version or a URL: simple==0.0.1 (the hub 'pypi')",
     ])
 
 _tests.append(_test_err_group_member_with_version)
+
+def _alias_test_parse(**kwargs):
+    return _parse(
+        hub_name = "pypi",
+        python_version = "3.15",
+        requirements_lock = "requirements.txt",
+        **kwargs
+    )
+
+def _alias_test_mctx():
+    return _mock_mctx(
+        os_name = "osx",
+        arch_name = "aarch64",
+        mock_files = {
+            "requirements.txt": """\
+simple==0.0.1 --hash=sha256:deadbeef
+other==0.0.1 --hash=sha256:deadbaaf
+""",
+        },
+    )
+
+def _test_deprecated_requirement_cycles_alias(env):
+    logs = {}
+    log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message)
+    builder = hub_builder(env, log_printer = log_printer, verbosity = "WARN")
+    builder.pip_parse(
+        _alias_test_mctx(),
+        _alias_test_parse(
+            experimental_requirement_cycles = {"group": ["simple", "other"]},
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.group_map().contains_exactly({"group": ["simple", "other"]})
+    env.expect.that_dict(logs).keys().contains_exactly(["rules_python:unit-test WARNING:"])
+    env.expect.that_collection(logs["rules_python:unit-test WARNING:"]).contains_exactly([
+        "pip.parse(hub_name = 'pypi'): 'experimental_requirement_cycles' is deprecated and will be removed in rules_python 3.0, use 'circular_dependencies' instead",
+    ])
+
+_tests.append(_test_deprecated_requirement_cycles_alias)
+
+def _test_err_circular_dependencies_and_alias(env):
+    logs = {}
+    log_printer = lambda key, message: logs.setdefault(key.strip(), []).append(message)
+    builder = hub_builder(env, log_printer = log_printer)
+    builder.pip_parse(
+        _alias_test_mctx(),
+        _alias_test_parse(
+            circular_dependencies = {"group": ["simple", "other"]},
+            experimental_requirement_cycles = {"group": ["simple", "other"]},
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.whl_map().contains_exactly({})
+    env.expect.that_collection(logs["rules_python:unit-test FAIL:"]).contains_exactly([
+        "pip.parse(hub_name = 'pypi'): set only one of 'circular_dependencies' and its deprecated alias 'experimental_requirement_cycles'",
+    ])
+
+_tests.append(_test_err_circular_dependencies_and_alias)
 
 def hub_builder_test_suite(name):
     """Create the test suite.

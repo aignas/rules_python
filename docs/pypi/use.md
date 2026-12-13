@@ -135,7 +135,7 @@ requirement for everything that depends on it. A hub that uses both kinds of
 lock files is like a hub with only requirements files.
 
 All of the targets of a package that is in an
-{attr}`pip.parse.experimental_requirement_cycles` group include the whole
+{attr}`pip.parse.circular_dependencies` group include the whole
 group.
 
 If the lock file requests an extra that the package does not provide, e.g.

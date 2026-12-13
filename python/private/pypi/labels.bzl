@@ -61,7 +61,7 @@ def _parse_member(spec):
     req = pypackaging.requirements.parse(spec)
     if req.url != None or req.specifier.specs:
         return None, (
-            "The members of 'experimental_requirement_cycles' are the package " +
+            "The members of 'circular_dependencies' are the package " +
             "names with optional extras and an environment marker, without a " +
             "version or a URL: {}"
         ).format(spec)
@@ -163,7 +163,7 @@ def group_name_by_package(groups, *, _fail = fail):
             if other != group_name:
                 _fail((
                     "The package '{}' cannot be in the groups '{}' and '{}' " +
-                    "of 'experimental_requirement_cycles'; merge the groups."
+                    "of 'circular_dependencies'; merge the groups."
                 ).format(package, other, group_name))
                 return None
 
