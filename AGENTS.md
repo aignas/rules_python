@@ -38,6 +38,8 @@ and use it. Read the skill's `SKILL.md` before running its scripts.
   request.
 * `.agents/skills/process-dependabot-prs`: evaluate and merge Dependabot pull
   requests.
+* `.agents/skills/ready-for-review`: mark a draft pull request ready after
+  green CI and report the review findings.
 * `.agents/skills/restack-pr-stack`: merge a new parent down a stack of pull
   requests.
 * `.agents/skills/retry-ci-job`: retry failed Buildkite or GitHub Actions jobs

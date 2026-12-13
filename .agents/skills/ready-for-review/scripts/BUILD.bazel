@@ -1,0 +1,18 @@
+load("//python:py_library.bzl", "py_library")
+load("//python:py_test.bzl", "py_test")
+
+package(default_visibility = ["//visibility:private"])
+
+py_library(
+    name = "ready_for_review",
+    testonly = True,
+    srcs = ["ready_for_review.py"],
+    imports = ["."],
+)
+
+py_test(
+    name = "ready_for_review_test",
+    size = "small",
+    srcs = ["ready_for_review_test.py"],
+    deps = [":ready_for_review"],
+)
