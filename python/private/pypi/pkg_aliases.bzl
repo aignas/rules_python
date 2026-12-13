@@ -251,6 +251,7 @@ def pkg_aliases(
             groups.setdefault(key, struct(actual = variant_actual, variants = []))
             groups[key].variants.append(variant)
 
+        hint = _variant_hint(name, variants, by_variant)
         for i, group in enumerate(groups.values()):
             _platform_aliases(
                 _native,
@@ -263,21 +264,23 @@ def pkg_aliases(
                 testonly = False,
                 testonly_visibility = testonly_visibility,
                 prefix = "_v{}_".format(i),
-                hint = _variant_hint(name, variants, by_variant),
+                hint = hint,
                 **kwargs
             )
         for target_name in target_names.values():
+            by_setting = {}
+            for i, group in enumerate(groups.values()):
+                settings = [variant_config_setting(v) for v in group.variants]
+                if len(settings) == 1:
+                    key = settings[0]
+                else:
+                    key = tuple(settings)
+                by_setting[key] = ":_v{}_{}".format(i, target_name)
             _alias(
                 _native,
                 rules,
                 name = target_name,
-                actual = select({
-                    tuple([
-                        variant_config_setting(v)
-                        for v in group.variants
-                    ]) if len(group.variants) > 1 else variant_config_setting(group.variants[0]): ":_v{}_{}".format(i, target_name)
-                    for i, group in enumerate(groups.values())
-                }),
+                actual = select(by_setting),
                 testonly = testonly and not target_name.startswith("_"),
                 testonly_visibility = testonly_visibility,
                 **_target_visibility(target_name)
@@ -485,13 +488,17 @@ def _variant_hint(name, variants, by_variant):
     if not enabled_in:
         return ""
 
+    if len(enabled_in) == 1:
+        items = enabled_in.keys()[0]
+    else:
+        items = "<item>, where <item> is one of: " + ", ".join(sorted(enabled_in))
     return (
         "\nThe hub has '{name}' only for some of the uv `conflicts` items " +
         "of the lock file. Enable one of them with the //_variants flags of " +
         "the hub, e.g. --@<hub>//_variants={items}\n"
     ).format(
         name = name,
-        items = ",".join(sorted(enabled_in)) if len(enabled_in) == 1 else "<item>, where <item> is one of: " + ", ".join(sorted(enabled_in)),
+        items = items,
     )
 
 # The public targets that are wrapped in testonly targets, because Bazel does

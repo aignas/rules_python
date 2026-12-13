@@ -545,6 +545,13 @@ def _create_unified_hub_repo(mods):
             if qual_alias not in extra_aliases:
                 extra_aliases[qual_alias] = []
 
+    # The `_variants` flags are only forwarded if they are unambiguous.
+    variants_hub = ""
+    variants_targets = []
+    if len(mods.hub_variants) == 1:
+        variants_hub, variants = mods.hub_variants.items()[0]
+        variants_targets = variant_targets(variants.flags)
+
     unified_hub_repo(
         name = "pypi",
         default_hub = mods.default_hub or (hubs[0] if hubs else ""),
@@ -554,9 +561,8 @@ def _create_unified_hub_repo(mods):
         requirements_bzl = mods.unified_hub_requirements_bzl,
         venvs = venvs,
         testonly_packages = mods.unified_testonly_packages,
-        # The `_variants` flags are only forwarded if they are unambiguous.
-        variants_hub = mods.hub_variants.keys()[0] if len(mods.hub_variants) == 1 else "",
-        variants_targets = variant_targets(mods.hub_variants.values()[0].flags) if len(mods.hub_variants) == 1 else [],
+        variants_hub = variants_hub,
+        variants_targets = variants_targets,
     )
 
 def _pip_impl(module_ctx):

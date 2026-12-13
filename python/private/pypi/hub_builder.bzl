@@ -134,9 +134,9 @@ def _build(self):
     for key, settings in self._whl_map.items():
         # The packages of the uv `conflicts` items that are not enabled have
         # no repos.
-        whl_map.setdefault(key, {})
+        whl_map[key] = {}
         for setting, repo in settings.items():
-            whl_map.setdefault(key, {}).setdefault(repo, []).append(setting)
+            whl_map[key].setdefault(repo, []).append(setting)
 
     # The keys of `_platforms()` are in the `{abi}_{platform}` format and the
     # config settings of the hub use the `X.Y` Python version.

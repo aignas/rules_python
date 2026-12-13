@@ -57,7 +57,9 @@ def _variant_resolver_impl(ctx):
                 if name not in enabled:
                     enabled.append(name)
         if len(enabled) > 1:
-            detail = " (enabling {})".format(" and ".join(enabled)) if len(enabled_by) == 1 else ""
+            detail = ""
+            if len(enabled_by) == 1:
+                detail = " (enabling {})".format(" and ".join(enabled))
             fail(
                 "Conflicting variants are active simultaneously: {}{}. ".format(
                     " and ".join(["--" + f for f in enabled_by]),
@@ -235,14 +237,16 @@ def variants_package(*, name, hub, sets, flags, variants, defaults = [], venvs =
         )
 
     for flag, items in sorted(flags.items()):
+        flag_variants = []
+        for variant, enabled in sorted(variants.items()):
+            for item in items:
+                if item in enabled:
+                    flag_variants.append(variant)
+                    break
         variant_item_setting(
             name = _ITEM_PREFIX + flag,
             resolver = ":" + _RESOLVED,
-            variants = [
-                variant
-                for variant, enabled in sorted(variants.items())
-                if [item for item in items if item in enabled]
-            ],
+            variants = flag_variants,
             visibility = ["//visibility:private"],
         )
         native.config_setting(

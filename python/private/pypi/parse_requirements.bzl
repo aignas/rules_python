@@ -282,14 +282,12 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
 
         visited = {i: None for i in roots if i in compatible}
         visited_names = {normalize_name(packages[i]["name"]): None for i in visited}
-        queue = list(visited)
 
         # The required edges first, then the optional ones from all of the
         # visited entries, see above.
-        walked_optional = {}
+        walked = {}
         for phase in ["required", "optional"]:
-            if phase == "optional":
-                queue = list(visited)
+            queue = list(visited)
 
             # Mark packages when enqueuing so cycles and diamonds cannot
             # exceed the number of packages. Starlark has no while loops.
@@ -297,16 +295,13 @@ def _uv_lock_package_platforms(packages, all_platforms, platforms, *, extra = No
                 if not queue:
                     break
                 i = queue.pop()
-                if phase == "required" or i not in walked_optional:
-                    edges = []
-                    if phase == "required" or len(result[i]) == 0 or result[i][-1] != p:
-                        result[i].append(p)
-                        edges = dependencies[i]
-                    if phase == "optional":
-                        walked_optional[i] = None
-                        edges = edges + optional_dependencies[i]
-                else:
-                    continue
+                edges = []
+                if i not in walked:
+                    walked[i] = None
+                    result[i].append(p)
+                    edges = dependencies[i]
+                if phase == "optional":
+                    edges = edges + optional_dependencies[i]
                 for dep in edges:
                     # Unknown values (notably `extra`) may remain as
                     # expressions; only a definitively false platform marker
