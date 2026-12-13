@@ -15,7 +15,10 @@ check, invoke this skill by running:
 1. **Resolves Log**: Automatically resolves the Buildkite job download URL or
    fetches GitHub Actions logs via `gh` CLI.
 2. **Downloads & Ingests**: Fetches the full raw CI log file and saves it
-   locally to `.agents/skills/analyze-ci-failure/scratch/`.
+   locally to `.agents/skills/analyze-ci-failure/scratch/ci-<job>-<id>.log`,
+   where `<job>` is the job name lowercased with other characters replaced by
+   `-` and `<id>` is the job ID. The plan goes next to it as
+   `ci-<job>-<id>.plan.md`. The script prints both paths.
 3. **Smart Error Extraction**: Scans log lines for critical failure signatures
    (`Traceback`, `ERROR:`, `FAILED:`, missing packages, compiler aborts, linter
    errors).
@@ -26,7 +29,8 @@ check, invoke this skill by running:
 
 ### Without `agentapi`
 
-When `agentapi` is not installed, `analyze_ci_failure.py` prints the
-notification and the full plan to stdout instead. Pass any placeholder as the
-conversation ID and read the plan from the output. If the log download fails,
-read Buildkite logs with `bk job log <job_uuid> --no-timestamps`.
+When `agentapi` is not installed, `analyze_ci_failure.py` skips the
+notification and prints it to stdout with the plan and log paths and the full
+plan. Pass any placeholder as the conversation ID and read the plan from the
+output. If the log download fails, read Buildkite logs with
+`bk job log <job_uuid> --no-timestamps`.

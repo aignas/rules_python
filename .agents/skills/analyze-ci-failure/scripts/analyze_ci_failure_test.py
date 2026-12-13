@@ -140,6 +140,32 @@ class AnalyzeCiFailureTest(unittest.TestCase):
             ["agentapi", "send-message", "--title=Title", "conv", "Body"]
         )
 
+    def test_output_stem_slugs_job_name_and_id(self) -> None:
+        self.assertEqual(
+            analyze_ci_failure.output_stem(
+                ":ubuntu: Default: Ubuntu, Bazel 8.x (bzlmod)", "0194-ab_cd"
+            ),
+            "ci-ubuntu-default-ubuntu-bazel-8-x-bzlmod-0194-ab-cd",
+        )
+
+    def test_output_stem_takes_job_id_from_url(self) -> None:
+        for job_id, want in (
+            (
+                "https://github.com/o/r/actions/runs/1/job/42",
+                "ci-lint-42",
+            ),
+            (
+                "https://buildkite.com/bazel/rules-python-python/builds/7/jobs/0194-ab/download.txt",
+                "ci-lint-0194-ab",
+            ),
+            (
+                "https://buildkite.com/bazel/rules-python-python/builds/7#0194-ab",
+                "ci-lint-0194-ab",
+            ),
+        ):
+            with self.subTest(job_id=job_id):
+                self.assertEqual(analyze_ci_failure.output_stem("Lint", job_id), want)
+
 
 if __name__ == "__main__":
     unittest.main()
