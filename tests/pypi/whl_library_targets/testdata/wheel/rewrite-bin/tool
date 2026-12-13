@@ -1,0 +1,2 @@
+#!python
+print("shadowed by bin/tool")

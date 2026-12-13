@@ -1,0 +1,14 @@
+# An extracted wheel built from an sdist, laid out like a `whl_library`
+# repository root. The targets are created by the real macro so that the
+# analysis tests in //tests/pypi/whl_library_targets can check what its globs
+# matched.
+load("//python/private/pypi:whl_library_targets.bzl", "whl_library_targets")  # buildifier: disable=bzl-visibility
+
+whl_library_targets(
+    name = "example-1.0-py3-none-any.whl",
+    dep_template = "@pypi//{name}:{target}",
+    metadata_name = "example",
+    sdist_filename = "example-1.0.tar.gz",
+    tags = ["manual"],
+    visibility = ["//tests/pypi/whl_library_targets:__pkg__"],
+)
