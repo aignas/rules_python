@@ -100,6 +100,20 @@ class RestackTest(unittest.TestCase):
             restack_pr_stack.restack(self.repo, self.worktrees, [entry], base, "main")
         self.assertTrue((self.worktrees / "restack-1").is_dir())
 
+    def test_stop_keeps_the_restacked_children(self) -> None:
+        base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
+        self._branch("one", base)
+        one = self._commit({"one.txt": "1\n"}, branch="one")
+        self._branch("two", one)
+        self._commit({"a.txt": "two\n"}, branch="two")
+        self._commit({"a.txt": "main\n"})
+        entries = [self._entry(1, "one"), self._entry(2, "two")]
+
+        with self.assertRaisesRegex(RestackError, r"#2: own files conflict") as ctx:
+            restack_pr_stack.restack(self.repo, self.worktrees, entries, base, "main")
+
+        self.assertEqual([r.entry.number for r in ctx.exception.results], [1])
+
     def test_restacks_each_child_on_the_new_parent(self) -> None:
         base = git(self.repo, "rev-parse", "HEAD").stdout.strip()
         self._branch("one", base)
@@ -119,6 +133,11 @@ class RestackTest(unittest.TestCase):
             {"two.txt", "pkg/lib.py"},
         )
         self.assertEqual(results[1].own_files, ("pkg/lib.py", "two.txt"))
+        messages = [
+            git(self.repo, "log", "-1", "--format=%s", r.new_head).stdout.strip()
+            for r in results
+        ]
+        self.assertEqual(messages, ["Merge main into one", "Merge one into two"])
 
     def test_keeps_head_when_up_to_date(self) -> None:
         base = git(self.repo, "rev-parse", "HEAD").stdout.strip()

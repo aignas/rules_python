@@ -40,8 +40,9 @@ Add the matching `tests/` packages when the files live outside `tests/`.
 
 ## Resolve own-file conflicts
 
-When the script stops, resolve the conflicts in the printed worktree, then
-commit and rerun the script for the rest of the stack with `--onto` set to the
+When the script stops, it still prints the new heads of the PRs that it
+restacked before. Resolve the conflicts in the printed worktree, then commit
+and rerun the script for the rest of the stack with `--onto` set to the
 resolved commit. `scripts/resolve_hunks.py` resolves the hunks of a file with
 one letter per hunk: `o` ours, `t` theirs, `b` ours then theirs, `r` theirs
 then ours.

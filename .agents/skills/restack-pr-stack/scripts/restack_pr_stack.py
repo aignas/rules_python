@@ -45,6 +45,11 @@ _REF_RE = re.compile(r"^[A-Za-z0-9_./@^~{}-]+\Z")
 class RestackError(Exception):
     """A child cannot be restacked without manual work."""
 
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        # The results of the children restacked before the failing one.
+        self.results: list[RestackResult] = []
+
 
 @dataclasses.dataclass(frozen=True)
 class StackEntry:
@@ -160,6 +165,7 @@ def restack_one(
     old_parent: str,
     entry: StackEntry,
     new_parent: str,
+    parent_name: str,
 ) -> RestackResult:
     """Merges `new_parent` into the old head of `entry` in a new worktree.
 
@@ -169,6 +175,7 @@ def restack_one(
         old_parent: Commit the child was stacked on.
         entry: The child to restack.
         new_parent: Commit to merge into the child.
+        parent_name: Ref or branch name of `new_parent` for the merge message.
 
     Returns:
         The restack result. The worktree is removed on success.
@@ -228,7 +235,7 @@ def restack_one(
             "commit",
             "--no-verify",
             "--message",
-            f"Merge {new_parent} into {entry.branch}",
+            f"Merge {parent_name} into {entry.branch}",
         )
         new_head = git(worktree, "rev-parse", "HEAD").stdout.strip()
     extra = diff_names(worktree, new_parent, new_head) - own
@@ -266,11 +273,13 @@ def restack(
         One result per entry.
 
     Raises:
-        RestackError: Refer to `restack_one`.
+        RestackError: Refer to `restack_one`. Its `results` hold the children
+            that were restacked before.
     """
     results = []
     new_parent = git(repo_dir, "rev-parse", "--verify", f"{onto}^{{commit}}").stdout
     new_parent = new_parent.strip()
+    parent_name = onto
     previous = None
     for entry in entries:
         if previous is None:
@@ -279,13 +288,19 @@ def restack(
             old_parent = git(
                 repo_dir, "merge-base", previous.old_head, entry.old_head
             ).stdout.strip()
-        result = restack_one(
-            repo_dir,
-            worktree_root / f"restack-{entry.number}",
-            old_parent,
-            entry,
-            new_parent,
-        )
+            parent_name = previous.branch
+        try:
+            result = restack_one(
+                repo_dir,
+                worktree_root / f"restack-{entry.number}",
+                old_parent,
+                entry,
+                new_parent,
+                parent_name,
+            )
+        except RestackError as e:
+            e.results = results
+            raise
         results.append(result)
         new_parent = result.new_head
         previous = entry
@@ -397,6 +412,15 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _print_results(results: Iterable[RestackResult]) -> None:
+    for result in results:
+        entry = result.entry
+        print(f"#{entry.number} {entry.owner}:{entry.branch}")
+        print(f"  {entry.old_head} -> {result.new_head}")
+        for path in result.took_parent:
+            print(f"  took parent: {path}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Runs the CLI."""
     args = build_parser().parse_args(argv)
@@ -414,16 +438,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         results = restack(repo_dir, worktree_root, entries, first_old_parent, args.onto)
     except RestackError as e:
+        # The restacked children are needed to push them and to rerun the
+        # script for the rest of the stack.
+        _print_results(e.results)
         print(f"STOP: {e}", file=sys.stderr)
         return 1
     files = set()
     for result in results:
-        entry = result.entry
-        print(f"#{entry.number} {entry.owner}:{entry.branch}")
-        print(f"  {entry.old_head} -> {result.new_head}")
-        for path in result.took_parent:
-            print(f"  took parent: {path}")
         files.update(result.own_files)
+    _print_results(results)
     packages = test_packages(repo_dir, results[-1].new_head, files)
     print("Test with:")
     print("  bazel test --config=fast-tests " + " ".join(packages))
