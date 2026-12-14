@@ -11,6 +11,8 @@ basis:
 * Fetch `upstream/main` (`git fetch upstream main`).
 * Base any new branch or worktree upon `upstream/main` (e.g.,
   `git checkout -b <branch> upstream/main`).
+* Give each agent its own worktree. Never switch, reuse, or commit in another
+  agent's worktree.
 * Run `.agents/scripts/setup_client.py <branch>` to configure upstream tracking,
   safe pushing, and client `user.bazelrc`.
 * Never use `git push -u` or `--set-upstream` (it breaks upstream tracking).

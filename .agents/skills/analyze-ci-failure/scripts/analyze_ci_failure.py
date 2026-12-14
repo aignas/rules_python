@@ -3,6 +3,7 @@
 import argparse
 import os
 import re
+import shutil
 import subprocess
 import sys
 import urllib.parse
@@ -72,6 +73,58 @@ _ERROR_KEYWORDS = (
         # keep-sorted end
     )
 )
+
+
+# LINT.IfChange(send_message)
+def send_message(conv_id: str, title: str, message: str) -> bool:
+    """Sends `message` to a conversation, or prints it without `agentapi`.
+
+    Args:
+        conv_id: Conversation ID to notify.
+        title: Notification title.
+        message: Notification body.
+
+    Returns:
+        True if `agentapi` delivered the message, False otherwise. Without
+        `agentapi`, the message goes to stdout for a harness watching the
+        output.
+    """
+    if shutil.which("agentapi") is None:
+        print(f"=== {title} ===\n{message}", flush=True)
+        return False
+    cmd = ["agentapi", "send-message", f"--title={title}", conv_id, message]
+    return subprocess.run(cmd).returncode == 0
+
+
+# LINT.ThenChange(//.agents/skills/monitor-ci-results/scripts/monitor_remote_ci.py:send_message)
+
+
+def _slug(text: str) -> str:
+    """Returns `text` lowercased with each run of other characters as `-`."""
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def output_stem(job_name: str, job_id: str) -> str:
+    """Returns the file name stem for the log and plan of a CI job.
+
+    Args:
+        job_name: Name of the failed job, e.g. `:ubuntu: Default (bzlmod)`.
+        job_id: Buildkite job UUID, GitHub Actions job ID, or a job URL.
+
+    Returns:
+        `ci-<job name slug>-<job id>`, e.g. `ci-ubuntu-default-bzlmod-1234`.
+        For a URL, the job ID is the URL fragment or the last path segment
+        that is not `log`, `raw`, or `download.txt`.
+    """
+    if job_id.startswith("http"):
+        url = urllib.parse.urlsplit(job_id)
+        job_id = url.fragment
+        if not job_id:
+            for segment in url.path.split("/"):
+                if segment and segment not in ("log", "raw", "download.txt"):
+                    job_id = segment
+    parts = ["ci", _slug(job_name) or "job", _slug(job_id)]
+    return "-".join([part for part in parts if part])
 
 
 def fetch_log(job_name, build_id, job_id, output_path):
@@ -353,9 +406,10 @@ def main():
     scratch_dir = os.path.join(skill_dir, "scratch")
     os.makedirs(scratch_dir, exist_ok=True)
 
-    safe_jname = re.sub(r"[^a-zA-Z0-9]", "_", args.job_name)
-    safe_jid = re.sub(r"[^a-zA-Z0-9_-]", "_", args.job_id)
-    log_path = os.path.join(scratch_dir, f"ci_{safe_jname}_{safe_jid}.log")
+    stem = output_stem(args.job_name, args.job_id)
+    log_path = os.path.join(scratch_dir, f"{stem}.log")
+    plan_file = os.path.join(scratch_dir, f"{stem}.plan.md")
+    print(f"📁 Saving the CI log to '{log_path}'")
 
     fetch_log(args.job_name, args.build_id, args.job_id, log_path)
 
@@ -363,12 +417,12 @@ def main():
     errors = parse_log(log_path)
     plan = create_plan(args.job_name, log_path, errors)
 
-    plan_file = os.path.join(scratch_dir, f"ci_plan_{safe_jname}.md")
     with open(plan_file, "w") as f:
         f.write(plan)
 
     print(
-        f"📄 Plan generated at '{plan_file}'. Dispatching notification to conversation {args.conv_id}..."
+        f"📄 Plan generated at '{plan_file}' from the log at '{log_path}'.\n"
+        f"Dispatching notification to conversation {args.conv_id}..."
     )
 
     msg = (
@@ -377,17 +431,8 @@ def main():
         f"Raw CI Log Path: `{log_path}`"
     )
 
-    res = subprocess.run(
-        [
-            "agentapi",
-            "send-message",
-            "--title=CI Failure Analysis Plan",
-            args.conv_id,
-            msg,
-        ]
-    )
-    if res.returncode != 0:
-        print(f"❌ Failed to send agentapi message. Printing plan directly:\n{plan}")
+    if not send_message(args.conv_id, "CI Failure Analysis Plan", msg):
+        print(plan)
 
 
 if __name__ == "__main__":

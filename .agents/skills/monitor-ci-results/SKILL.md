@@ -28,6 +28,17 @@ or when monitoring CI after PR updates:
   <pr_number> "<your_conversation_id>"
 ```
 
+3. **Wait for Checks After a Push**: Right after a push, `gh pr checks` lists
+   no checks, or only the GitHub Actions ones, until Buildkite registers its
+   build for the new head SHA. The script prints the head SHA and the number
+   of registered checks every cycle and waits while none exist. Before
+   reporting CI as green, confirm a Buildkite build exists for the new head:
+   `.agents/skills/buildkite-get-results/scripts/get_buildkite_results.py
+   --commit <sha>`.
+4. **Stopping the Monitor**: Stop the monitor by its PID or the harness task
+   ID. Never run a bare `pkill -f`; it kills other agents' monitors and sleep
+   inhibitors.
+
 ### ✨ Autonomous Subagent Orchestration
 1. **Background Polling**: `monitor_remote_ci.py` continuously polls both
    GitHub PR checks and Buildkite workflow executions in the background across
@@ -76,3 +87,17 @@ or when monitoring CI after PR updates:
    use the subagent and skill orchestration instead. During sustained `504`
    outages, verify HTTP `GET` liveness with `schedule` timer backoff before
    retrying. Continue monitoring without pausing to ask the user.
+
+### Without `agentapi`
+
+`agentapi` is often not installed. Check with `command -v agentapi`. Without
+it, the scripts print each notification to stdout as a `=== <title> ===`
+block instead of sending it:
+
+1. Run `monitor_remote_ci.py` as a background task of the harness and watch
+   its output for `=== CI ` lines (e.g. with a `Monitor` tool). Pass any
+   placeholder as the conversation ID.
+2. Or poll by hand with `gh pr checks <pr_number> --repo
+   bazel-contrib/rules_python` until no check is pending.
+3. Read a failed Buildkite job log with `bk job log <job_uuid> --no-timestamps`
+   and pass the failure to the `analyze-ci-failure` skill.

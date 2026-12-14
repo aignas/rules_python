@@ -30,6 +30,18 @@ Before drafting any pull request description, strictly adhere to the rules in
 * `refactor:`: Internal refactoring and fixes for unreleased changes. Never use
   `fix:` or `feat:` unless modifying released, user-visible behavior.
 
+## Issues
+* Set GitHub's native issue type (Bug, Feature, Task) on new issues. Do not
+  add `type:` labels, and never add `type: bzlmod`.
+
+## Branches
+* Name branches `<type>.<user>.<text>`, e.g. `fix.alice.wheel-tags`, where
+  `<type>` is the commit type.
+* For CI work (`.bazelci`, Buildkite, integration-test infrastructure, release
+  pipelines), push branches to the upstream repo first.
+* For other work, build the PR stack in the fork first, then move it upstream
+  by pushing the same branches.
+
 ## PR Commit Workflow Invariant
 * Once a Pull Request is created, always make new commits or merge commits.
 * **NEVER** amend or rebase commits on an active PR branch to avoid breaking
@@ -57,6 +69,16 @@ Before drafting any pull request description, strictly adhere to the rules in
   direct fixes while reviewing another author's PR.
 * High-level overview only: state *why* the change is made and *how* at a
   conceptual level.
+* Keep PR descriptions to at most 30 lines.
+* Push one commit per review round, CodeRabbit rounds included.
+* **Superseding PRs**: When a PR supersedes others:
+  * Add a `Supersedes #<pr>` line and a `Co-authored-by:` trailer for each
+    original author to the PR body; both survive the squash merge.
+  * Post a short thank-you comment on each superseded PR that links the new
+    one.
+  * Close the superseded PRs when the new one merges.
+* **Other Authors' PRs**: When maintainer edits are allowed, push trivial fixes
+  (news file name, nits) yourself instead of asking the author.
 * **Issue References**: Reference issues in PR descriptions (e.g., `Work towards
   #<issue>`), never in commit messages; rebasing commits with `#<issue>` spams
   the issue.

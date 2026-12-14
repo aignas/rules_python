@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Unit tests for analyze_ci_failure.py."""
 
+import io
+import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import analyze_ci_failure
 
@@ -111,6 +115,56 @@ class AnalyzeCiFailureTest(unittest.TestCase):
             ],
         )
         self.assertIn(_FLAKE_BANNER, plan)
+
+    @mock.patch.object(subprocess, "run", autospec=True)
+    @mock.patch.object(shutil, "which", autospec=True, return_value=None)
+    def test_send_message_prints_without_agentapi(
+        self, mock_which: mock.MagicMock, mock_run: mock.MagicMock
+    ) -> None:
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+            sent = analyze_ci_failure.send_message("conv", "Title", "Body")
+        self.assertFalse(sent)
+        mock_which.assert_called_once_with("agentapi")
+        mock_run.assert_not_called()
+        self.assertEqual(stdout.getvalue(), "=== Title ===\nBody\n")
+
+    @mock.patch.object(subprocess, "run", autospec=True)
+    @mock.patch.object(shutil, "which", autospec=True, return_value="/usr/bin/agentapi")
+    def test_send_message_uses_agentapi(
+        self, mock_which: mock.MagicMock, mock_run: mock.MagicMock
+    ) -> None:
+        mock_run.return_value = subprocess.CompletedProcess(args=[], returncode=0)
+        sent = analyze_ci_failure.send_message("conv", "Title", "Body")
+        self.assertTrue(sent)
+        mock_run.assert_called_once_with(
+            ["agentapi", "send-message", "--title=Title", "conv", "Body"]
+        )
+
+    def test_output_stem_slugs_job_name_and_id(self) -> None:
+        self.assertEqual(
+            analyze_ci_failure.output_stem(
+                ":ubuntu: Default: Ubuntu, Bazel 8.x (bzlmod)", "0194-ab_cd"
+            ),
+            "ci-ubuntu-default-ubuntu-bazel-8-x-bzlmod-0194-ab-cd",
+        )
+
+    def test_output_stem_takes_job_id_from_url(self) -> None:
+        for job_id, want in (
+            (
+                "https://github.com/o/r/actions/runs/1/job/42",
+                "ci-lint-42",
+            ),
+            (
+                "https://buildkite.com/bazel/rules-python-python/builds/7/jobs/0194-ab/download.txt",
+                "ci-lint-0194-ab",
+            ),
+            (
+                "https://buildkite.com/bazel/rules-python-python/builds/7#0194-ab",
+                "ci-lint-0194-ab",
+            ),
+        ):
+            with self.subTest(job_id=job_id):
+                self.assertEqual(analyze_ci_failure.output_stem("Lint", job_id), want)
 
 
 if __name__ == "__main__":

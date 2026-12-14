@@ -36,6 +36,8 @@ globs: "*.bzl,BUILD,BUILD.bazel,*.bazel"
   (e.g., `deps = deps or []`, `copts = copts or []`).
 * **Why**: This avoids inlining the normalization as part of a complex
   expression later in the macro expansion.
+* Default dict and list parameters to `{}` and `[]`, not `None`. Starlark
+  freezes default values, so they are not shared mutable state.
 
 ## `executable = True` Attributes
 * Use `allow_files = True` (with an explanatory comment), not

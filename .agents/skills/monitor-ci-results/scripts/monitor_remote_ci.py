@@ -5,6 +5,7 @@ import fcntl
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -25,6 +26,30 @@ def check_cli(cmd_name):
         return False
 
 
+# LINT.IfChange(send_message)
+def send_message(conv_id: str, title: str, message: str) -> bool:
+    """Sends `message` to a conversation, or prints it without `agentapi`.
+
+    Args:
+        conv_id: Conversation ID to notify.
+        title: Notification title.
+        message: Notification body.
+
+    Returns:
+        True if `agentapi` delivered the message, False otherwise. Without
+        `agentapi`, the message goes to stdout for a harness watching the
+        output.
+    """
+    if shutil.which("agentapi") is None:
+        print(f"=== {title} ===\n{message}", flush=True)
+        return False
+    cmd = ["agentapi", "send-message", f"--title={title}", conv_id, message]
+    return subprocess.run(cmd).returncode == 0
+
+
+# LINT.ThenChange(//.agents/skills/analyze-ci-failure/scripts/analyze_ci_failure.py:send_message)
+
+
 def get_pr_checks(pr_number):
     if not check_cli("gh"):
         print("❌ 'gh' CLI not installed.", file=sys.stderr)
@@ -38,6 +63,16 @@ def get_pr_checks(pr_number):
     except Exception as e:
         print(f"⚠️ Error fetching PR checks: {e}", file=sys.stderr)
         return []
+
+
+def get_head_sha(pr_number):
+    """Returns the head commit SHA of the PR, or "" if `gh` fails."""
+    cmd = ["gh", "pr", "view", str(pr_number), "--json", "headRefOid"]
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    if res.returncode != 0:
+        print(f"⚠️ Error fetching PR head: {res.stderr}", file=sys.stderr)
+        return ""
+    return json.loads(res.stdout).get("headRefOid", "")
 
 
 def _has_do_not_merge_label(pr_number):
@@ -183,7 +218,15 @@ def main():
         print(
             f"🔍 [Cycle {i + 1}/{args.max_iterations}] Polling GitHub PR #{args.pr} checks..."
         )
+        head_sha = get_head_sha(args.pr)
         checks = get_pr_checks(args.pr)
+        # Right after a push, GitHub lists no checks for the new head until
+        # the CI providers register them; an empty list is not a pass.
+        if not checks:
+            print(f"⏳ No checks registered yet for head {head_sha}; waiting...")
+            time.sleep(args.interval)
+            continue
+        print(f"ℹ️ {len(checks)} checks registered for head {head_sha}.")
 
         for check in checks:
             name = check.get("name", "unknown")
@@ -288,15 +331,7 @@ def main():
                                     f"retry-ci-job skill (`retry_ci_jobs.py --pr {args.pr} "
                                     "--unblock`)."
                                 )
-                                subprocess.run(
-                                    [
-                                        "agentapi",
-                                        "send-message",
-                                        "--title=CI Job Blocked",
-                                        args.conv_id,
-                                        msg,
-                                    ]
-                                )
+                                send_message(args.conv_id, "CI Job Blocked", msg)
                             monitored[jkey_blocked] = time.time()
                             with open(state_file, "w") as f:
                                 json.dump(monitored, f)
@@ -311,15 +346,7 @@ def main():
                             f"Log URL: {log_url}\n\n"
                             f"Action required: Start a subagent to run the analyze-ci-failure skill for '{jname}' with build ID '{build_id}' and job ID '{jid}'."
                         )
-                        subprocess.run(
-                            [
-                                "agentapi",
-                                "send-message",
-                                "--title=CI Job Failed",
-                                args.conv_id,
-                                msg,
-                            ]
-                        )
+                        send_message(args.conv_id, "CI Job Failed", msg)
                         monitored[jkey] = time.time()
                         with open(state_file, "w") as f:
                             json.dump(monitored, f)
@@ -334,15 +361,7 @@ def main():
                     f"Link: {link}\n\n"
                     f"The user must confirm whether to run the CI jobs."
                 )
-                subprocess.run(
-                    [
-                        "agentapi",
-                        "send-message",
-                        "--title=CI Check Blocked",
-                        args.conv_id,
-                        msg,
-                    ]
-                )
+                send_message(args.conv_id, "CI Check Blocked", msg)
                 monitored[f"gh_blocked_{name}"] = time.time()
                 with open(state_file, "w") as f:
                     json.dump(monitored, f)
@@ -384,15 +403,7 @@ def main():
                         f"analyze-ci-failure skill for '{name}' with link "
                         f"'{link}' and job ID '{job_id}'."
                     )
-                    subprocess.run(
-                        [
-                            "agentapi",
-                            "send-message",
-                            "--title=CI Check Failed",
-                            args.conv_id,
-                            msg,
-                        ]
-                    )
+                    send_message(args.conv_id, "CI Check Failed", msg)
                 monitored[gh_key] = time.time()
                 with open(state_file, "w") as f:
                     json.dump(monitored, f)
