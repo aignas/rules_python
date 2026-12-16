@@ -140,7 +140,8 @@ def hub_graph(*, lock_deps, extras):
         A struct with:
         * `packages`: {type}`dict[str, dict]` the package to the JSON
           compatible value with its `extras` and `variants`, each variant has
-          the `repos` that use it, the `version` of the package and the
+          the `repos` that use it, the `version` of the package (empty if
+          the lock entries of the variant have different versions) and the
           `deps` of each target, `""` for the package without extras, as the
           dependency (e.g. `bar` or `bar[x]`) to the marker of the edge.
         * `dropped`: {type}`list[str]` the edges to the packages that are not
