@@ -233,8 +233,8 @@ _tests.append(_test_simple)
 def _test_share_whl_repos_opt_out(env):
     for environ, want in [
         ({}, True),
-        ({"RULES_PYTHON_PYPI_SHARE_WHL_REPOS": "1"}, True),
-        ({"RULES_PYTHON_PYPI_SHARE_WHL_REPOS": "0"}, False),
+        ({envvars.PYPI_SHARE_WHL_REPOS: "1"}, True),
+        ({envvars.PYPI_SHARE_WHL_REPOS: "0"}, False),
     ]:
         pypi = _parse_modules(
             env,

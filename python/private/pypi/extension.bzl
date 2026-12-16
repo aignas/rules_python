@@ -38,8 +38,6 @@ load(":unified_hub_repo.bzl", "unified_hub_repo")
 load(":whl_deps_repo.bzl", "whl_deps_repo")
 load(":whl_library.bzl", "whl_library")
 
-_SHARE_WHL_REPOS_ENVVAR = "RULES_PYTHON_PYPI_SHARE_WHL_REPOS"
-
 def _whl_mods_impl(whl_mods_dict):
     """Implementation of the pip.whl_mods tag class.
 
@@ -454,7 +452,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
             if name in selected
         ]
 
-    share_whl_repos = module_ctx.getenv(_SHARE_WHL_REPOS_ENVVAR, "1") != "0"
+    share_whl_repos = module_ctx.getenv(envvars.PYPI_SHARE_WHL_REPOS, "1") != "0"
 
     return struct(
         # dict[str, list[str]]: configured hubs and exposed packages.
@@ -1311,7 +1309,7 @@ See {ref}`Configuring the Exposed Packages <pip-configure>` for examples.
 )
 
 pypi = module_extension(
-    environ = [envvars.PYPI_HUB_RESERVED, _SHARE_WHL_REPOS_ENVVAR],
+    environ = [envvars.PYPI_HUB_RESERVED, envvars.PYPI_SHARE_WHL_REPOS],
     doc = """\
 This extension is used to make dependencies from pip available.
 
