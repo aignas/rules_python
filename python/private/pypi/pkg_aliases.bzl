@@ -380,7 +380,18 @@ def _group_member_settings(group_extras, group_markers, rules):
                 visibility = ["//visibility:private"],
             )
 
-def _graph_package(*, name, graph, actual, extras_by_setting, group_name, group_extras, group_markers, native, rules, select):
+def _graph_package(
+        *,
+        name,
+        graph,
+        actual,
+        extras_by_setting,
+        group_name,
+        group_extras,
+        group_markers,
+        native,
+        rules,
+        select):
     """Create the libraries and the wheels of a package from its graph.
 
     The targets of a package in a group are the members of the group, which
@@ -398,7 +409,11 @@ def _graph_package(*, name, graph, actual, extras_by_setting, group_name, group_
             public = PY_LIBRARY_PUBLIC_LABEL,
             label = extra_label,
             member_label = lambda extra: "_" + extra_label(extra),
-            library = lambda name, deps, visibility: rules.py_library(name = name, deps = deps, visibility = visibility),
+            library = lambda name, deps, visibility: rules.py_library(
+                name = name,
+                deps = deps,
+                visibility = visibility,
+            ),
             combine = lambda name, deps, public = False: _py_library(
                 rules,
                 name,
@@ -408,8 +423,15 @@ def _graph_package(*, name, graph, actual, extras_by_setting, group_name, group_
         struct(
             public = WHEEL_FILE_PUBLIC_LABEL,
             label = whl_extra_label,
-            member_label = lambda extra: WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra),
-            library = lambda name, deps, visibility: native.filegroup(name = name, srcs = deps, data = deps, visibility = visibility),
+            member_label = lambda extra: (
+                WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
+            ),
+            library = lambda name, deps, visibility: native.filegroup(
+                name = name,
+                srcs = deps,
+                data = deps,
+                visibility = visibility,
+            ),
             combine = lambda name, deps, public = False: native.filegroup(
                 name = name,
                 srcs = deps,
@@ -419,12 +441,18 @@ def _graph_package(*, name, graph, actual, extras_by_setting, group_name, group_
         ),
     ]
 
+    if group_name:
+        py_label, whl_label = kinds[0].member_label, kinds[1].member_label
+    else:
+        py_label, whl_label = kinds[0].label, kinds[1].label
     _graph_targets(
         name = name,
         graph = graph,
         actual = actual,
-        py_label = kinds[0].member_label if group_name else kinds[0].label,
-        whl_label = kinds[1].member_label if group_name else kinds[1].label,
+        py_label = py_label,
+        whl_label = whl_label,
+        # Only the targets of the package use the members of a group.
+        private = bool(group_name),
         native = native,
         rules = rules,
         select = select,
@@ -441,7 +469,9 @@ def _graph_package(*, name, graph, actual, extras_by_setting, group_name, group_
             _group_targets(
                 actual = {_DEFAULT: None},
                 all_extras = graph["extras"],
-                target = lambda _setting, _repo, extra, kind = kind: ":" + kind.member_label(extra),
+                target = lambda _s, _r, extra, kind = kind: (
+                    ":" + kind.member_label(extra)
+                ),
                 group_name = group_name,
                 group_extras = group_extras,
                 group_markers = group_markers,
@@ -481,7 +511,17 @@ def _graph_deps(deps, label, select):
         })
     return ret
 
-def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, select):
+def _graph_targets(
+        *,
+        name,
+        graph,
+        actual,
+        py_label,
+        whl_label,
+        private,
+        native,
+        rules,
+        select):
     """Create the `[]` and `[<extra>]` libraries and their wheels.
 
     The `[]` library has the sources of the package and the `[<extra>]` ones
@@ -499,6 +539,8 @@ def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, s
             extra.
         whl_label: the function that returns the name of the wheels of an
             extra.
+        private: {type}`bool` whether the targets are only used in the
+            package.
         native: the `native` module.
         rules: the rules, see {obj}`pkg_aliases`.
         select: the `select` function.
@@ -511,9 +553,15 @@ def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, s
 
     dep_whl_label = lambda extra: WHEEL_FILE_IMPL_LABEL + extra_label(extra)
     for prefix, variant in zip(prefixes, variants):
+        base_tags = ["pypi_name=" + name]
+        if variant.get("version"):
+            base_tags.append("pypi_version=" + variant["version"])
+        if prefix:
+            # The targets of the variants are internal, see `pkg_aliases`.
+            base_tags.append("manual")
         for extra in extras:
             deps = variant["deps"].get(extra, {})
-            tags = ["pypi_name=" + name]
+            tags = list(base_tags)
             if extra:
                 tags.append("pypi_extra=" + extra)
                 py_deps = [":" + prefix + py_label("")]
@@ -532,7 +580,7 @@ def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, s
                 deps = py_deps + _graph_deps(deps, extra_label, select),
                 precompile = "disabled",
                 tags = tags,
-                **_graph_visibility(prefix, py_label, None)
+                **_graph_visibility(private or prefix, None)
             )
 
             # The targets are also `data`, because a `filegroup` does not
@@ -542,7 +590,7 @@ def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, s
                 name = prefix + whl_label(extra),
                 srcs = whl_srcs,
                 data = whl_data + _graph_deps(deps, dep_whl_label, select),
-                **_graph_visibility(prefix, whl_label, ["//:__subpackages__"])
+                **_graph_visibility(private or prefix, ["//:__subpackages__"])
             )
 
     if len(variants) == 1:
@@ -564,22 +612,23 @@ def _graph_targets(*, name, graph, actual, py_label, whl_label, native, rules, s
             for setting, repo in actual.items():
                 if repo in _LOCAL_TARGETS and setting == _DEFAULT:
                     targets[setting] = repo
-                else:
-                    targets[setting] = ":" + prefix_by_repo.get(repo, prefixes[0]) + label(extra)
+                    continue
+                prefix = prefix_by_repo.get(repo, prefixes[0])
+                targets[setting] = ":" + prefix + label(extra)
             native.alias(
                 name = label(extra),
                 actual = select(targets),
-                **_graph_visibility("", label, visibility)
+                **_graph_visibility(private, visibility)
             )
 
-def _graph_visibility(prefix, label, visibility):
+def _graph_visibility(private, visibility):
     """Return the visibility kwargs of a target of the graph.
 
-    The targets of the variants are only used in the package, the others have
-    the default visibility of the package, unless they are the wheels, which
-    the other packages of the hub use.
+    The targets of the variants and the members of a group are only used in
+    the package, the others have the default visibility of the package,
+    unless they are the wheels, which the other packages of the hub use.
     """
-    if prefix or label("").startswith("_["):
+    if private:
         return {"visibility": ["//visibility:private"]}
     if visibility:
         return {"visibility": visibility}
@@ -739,7 +788,18 @@ def _py_library(rules, name, deps):
         precompile = "disabled",
     )
 
-def _group_targets(*, actual, all_extras, target, group_name, group_extras, group_markers, kind, select, select_or_default, members_exist = False):
+def _group_targets(
+        *,
+        actual,
+        all_extras,
+        target,
+        group_name,
+        group_extras,
+        group_markers,
+        kind,
+        select,
+        select_or_default,
+        members_exist = False):
     """Create the `pkg`, `[]` and `[<extra>]` targets of a package in a group.
 
     The targets of the package in the whl repositories do not depend on any
@@ -760,7 +820,14 @@ def _group_targets(*, actual, all_extras, target, group_name, group_extras, grou
     for extra in sorted(group_extras):
         member = kind.member_label(extra)
         if not members_exist:
-            kind.library(member, select_or_default({s: [target(s, repo, extra)] for s, repo in actual.items()}), ["//visibility:private"])
+            kind.library(
+                member,
+                select_or_default({
+                    s: [target(s, repo, extra)]
+                    for s, repo in actual.items()
+                }),
+                ["//visibility:private"],
+            )
         if group_markers.get(extra):
             member_deps = member_deps + select({
                 ":is_{}_true".format(_member_setting(extra)): [":" + member],

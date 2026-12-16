@@ -91,7 +91,12 @@ def generate_whl_library_build_bazel(
         # see `whl_library` `files_only`.
         requires_dist = []
         extras = []
-        for key in ["dep_template", "group_deps", "group_name", "provides_extra"]:
+        for key in [
+            "dep_template",
+            "group_deps",
+            "group_name",
+            "provides_extra",
+        ]:
             kwargs.pop(key, None)
 
     if kwargs.get("repo"):

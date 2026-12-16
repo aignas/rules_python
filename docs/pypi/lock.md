@@ -304,10 +304,12 @@ With `bzlmod`, if all of the {obj}`pip.parse` calls of a hub use
 {attr}`pip.parse.uv_lock`, then the hub builds the dependency graph of the
 packages from `uv.lock` instead of the `METADATA` files of the wheels. The
 wheel repositories only have the files of the packages, so the dependencies of
-a package are known without downloading anything, and `bazel cquery` only
-downloads the wheels that are selected for the target platform. The
-environment markers of the dependencies are evaluated by config settings that
-all of the packages of the hub share.
+a package are known without downloading or building its wheel. `bazel cquery`
+then fetches the wheels that are selected for the target platform together
+instead of one level of the dependency graph after another, while `bazel
+query` still fetches the wheels of all of the platforms. The environment
+markers of the dependencies are evaluated by config settings that all of the
+packages of the hub share.
 
 The dependencies are the ones that `uv` locked, which can differ from the
 `Requires-Dist` values in the `METADATA` files:
@@ -322,6 +324,12 @@ The dependencies are the ones that `uv` locked, which can differ from the
   instead.
 * The dependencies on packages that are not in the hub, e.g. local `path`
   sources without a URL, are ignored with an info message.
+* The dependencies with markers that use the `extra` variable, which `uv`
+  writes for the `[tool.uv] conflicts` setting, are an error.
+* The packages of an `experimental_requirement_cycles` group get the
+  dependencies on each other from the group library, so a dependency on an
+  extra of another package of the group that is not a member of the group is
+  missing and a warning names it.
 * The wheel repositories have no `pkg` or `[<extra>]` targets, so the
   `additive_build_content` of {obj}`pip.whl_mods` that refers to them has to
   use the targets of the hub instead.

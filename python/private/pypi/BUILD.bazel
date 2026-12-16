@@ -241,7 +241,6 @@ bzl_library(
     srcs = ["hub_builder.bzl"],
     deps = [
         ":attrs",
-        ":cycles",
         ":hash",
         ":hub_graph",
         ":labels",

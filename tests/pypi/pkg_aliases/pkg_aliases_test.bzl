@@ -1224,8 +1224,8 @@ def _test_graph_targets_variants(env):
         graph = {
             "extras": [],
             "variants": [
-                {"deps": {"": {"bar": ""}}, "repos": ["repo1"]},
-                {"deps": {}, "repos": ["repo2"]},
+                {"deps": {"": {"bar": ""}}, "repos": ["repo1"], "version": "1.0"},
+                {"deps": {}, "repos": ["repo2"], "version": "2.0"},
             ],
         },
     )
@@ -1245,6 +1245,15 @@ def _test_graph_targets_variants(env):
     }).contains_exactly({
         "_v1_whl[]": ["//bar:_whl[]"],
         "_v2_whl[]": [],
+    })
+
+    # The targets of the variants have the version and are internal.
+    env.expect.that_dict({
+        name: lib["tags"]
+        for name, lib in got.libraries.items()
+    }).contains_exactly({
+        "_v1[]": ["pypi_name=foo", "pypi_version=1.0", "manual"],
+        "_v2[]": ["pypi_name=foo", "pypi_version=2.0", "manual"],
     })
     env.expect.that_dict(got.aliases).contains_at_least({
         "[]": [{
@@ -1312,6 +1321,9 @@ def _test_graph_targets_group(env):
     # The other packages of the hub depend on the wheels of the extras.
     env.expect.that_dict(got.wheels["_whl[fast]"]).contains_at_least({
         "visibility": ["//:__subpackages__"],
+    })
+    env.expect.that_dict(got.wheels["_whl_member[fast]"]).contains_at_least({
+        "visibility": ["//visibility:private"],
     })
     env.expect.that_dict(got.aliases).contains_at_least({
         "pkg": ":[]",

@@ -66,7 +66,13 @@ def whl_library(name, repo = None, files_only = False, **kwargs):
     if files_only:
         # Without the `dep_template` the BUILD file has no dependencies and
         # does not depend on the hub repository.
-        for key in ["config_load", "dep_template", "group_deps", "group_name", "repo_prefix"]:
+        for key in [
+            "config_load",
+            "dep_template",
+            "group_deps",
+            "group_name",
+            "repo_prefix",
+        ]:
             kwargs.pop(key, None)
     else:
         # compatibility shim for cases for repo_prefix is still used by the called

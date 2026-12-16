@@ -278,6 +278,7 @@ def _test_uv_lock_hub_graph(env):
             "variants": [{
                 "deps": {},
                 "repos": ["pypi_315_bar_py3_none_any_ba44"],
+                "version": "1.0",
             }],
         },
         "foo": {
@@ -285,6 +286,7 @@ def _test_uv_lock_hub_graph(env):
             "variants": [{
                 "deps": {"": {"bar": "sys_platform == 'linux'"}},
                 "repos": ["pypi_315_foo_py3_none_any_f000"],
+                "version": "1.0",
             }],
         },
     }})

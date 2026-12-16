@@ -2438,13 +2438,18 @@ def _test_uv_lock_graph(env):
     pypi.package_deps().contains_exactly({
         "bar": {
             "extras": [],
-            "variants": [{"deps": {}, "repos": ["pypi_315_bar_py3_none_any_ba44"]}],
+            "variants": [{
+                "deps": {},
+                "repos": ["pypi_315_bar_py3_none_any_ba44"],
+                "version": "1.0",
+            }],
         },
         "baz": {
             "extras": ["socks"],
             "variants": [{
                 "deps": {"socks": {}},
                 "repos": ["pypi_315_baz_py3_none_any_ba22"],
+                "version": "1.0",
             }],
         },
         "foo": {
@@ -2464,11 +2469,16 @@ def _test_uv_lock_graph(env):
                     },
                 },
                 "repos": ["pypi_315_foo_py3_none_any_f000"],
+                "version": "1.0",
             }],
         },
         "qux": {
             "extras": [],
-            "variants": [{"deps": {}, "repos": ["pypi_315_qux_py3_none_any_c0c0"]}],
+            "variants": [{
+                "deps": {},
+                "repos": ["pypi_315_qux_py3_none_any_c0c0"],
+                "version": "1.0",
+            }],
         },
     })
 
@@ -2510,10 +2520,12 @@ def _test_uv_lock_graph_fork(env):
                 {
                     "deps": {"": {"bar": ""}},
                     "repos": ["pypi_315_foo_py3_none_any_f011_linux_x86_64"],
+                    "version": "1.0",
                 },
                 {
                     "deps": {},
                     "repos": ["pypi_315_foo_py3_none_any_f022_osx_aarch64"],
+                    "version": "2.0",
                 },
             ],
         },
@@ -2535,6 +2547,7 @@ def _test_uv_lock_graph_python_versions(env):
                         "pypi_314_foo_py3_none_any_f011_linux_x86_64",
                         "pypi_315_foo_py3_none_any_f011_linux_x86_64",
                     ],
+                    "version": "1.0",
                 },
                 {
                     "deps": {},
@@ -2542,6 +2555,7 @@ def _test_uv_lock_graph_python_versions(env):
                         "pypi_314_foo_py3_none_any_f022_osx_aarch64",
                         "pypi_315_foo_py3_none_any_f022_osx_aarch64",
                     ],
+                    "version": "2.0",
                 },
             ],
         },

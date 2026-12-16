@@ -618,7 +618,7 @@ def _pip_impl(module_ctx):
             groups = mods.hub_group_map.get(hub_name),
             package_deps = {
                 pkg: json.encode(graph)
-                for pkg, graph in mods.hub_package_deps.get(hub_name, {}).items()
+                for pkg, graph in mods.hub_package_deps[hub_name].items()
             },
             target_platforms = mods.hub_target_platforms.get(hub_name, {}),
             # The hubs configured with `pip.configure` hide the other packages.

@@ -198,7 +198,9 @@ def render_pkg_aliases(
         internal_visibility = ["//:__subpackages__"]
         graphs = _render_graphs(package_deps, whl_group_mapping)
         if graphs.markers:
-            contents["_markers/BUILD.bazel"] = render_marker_settings(graphs.markers)
+            contents["_markers/BUILD.bazel"] = render_marker_settings(
+                graphs.markers,
+            )
     else:
         internal_visibility = _internal_visibility(
             aliases,
@@ -247,14 +249,11 @@ def _render_graphs(package_deps, group_by_package):
         * `markers`: {type}`dict[str, str]` the markers to the names of their
           settings.
     """
-    markers = {}
-    for graph in package_deps.values():
-        for variant in graph["variants"]:
-            for deps in variant["deps"].values():
-                markers.update({m: None for m in deps.values() if m})
-    names = marker_setting_names(markers.keys())
 
-    packages = {}
+    # The dependencies on the packages of the same group are dropped first, so
+    # that only the markers of the other dependencies have settings.
+    filtered = {}
+    markers = {}
     for name, graph in package_deps.items():
         group = group_by_package.get(name)
         variants = []
@@ -266,9 +265,25 @@ def _render_graphs(package_deps, group_by_package):
                     dep = node.partition("[")[0]
                     if group and group_by_package.get(dep) == group:
                         continue
-                    kept[node] = names[marker] if marker else ""
+                    kept[node] = marker
+                    if marker:
+                        markers[marker] = None
                 if kept or extra:
                     targets[extra] = kept
+            variants.append(variant | {"deps": targets})
+        filtered[name] = graph | {"variants": variants}
+    names = marker_setting_names(markers.keys())
+
+    packages = {}
+    for name, graph in filtered.items():
+        variants = []
+        for variant in graph["variants"]:
+            targets = {}
+            for extra, deps in variant["deps"].items():
+                targets[extra] = {
+                    node: names[marker] if marker else ""
+                    for node, marker in deps.items()
+                }
             variants.append(variant | {"deps": targets})
         packages[name] = graph | {"variants": variants}
 
