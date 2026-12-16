@@ -8,15 +8,10 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
+load(":cycles.bzl", "hub_graph_cycles")
 load(":hash.bzl", "hash")
 load(":hub_graph.bzl", "hub_graph")
-load(
-    ":labels.bzl",
-    "group_member_error",
-    "group_members",
-    "group_name_by_package",
-    "group_nodes",
-)
+load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
@@ -99,10 +94,10 @@ def hub_builder(
         # dict[str python_version, dict[str platform, PlatformInfo]]
         # where `PlatformInfo` is from `_platforms()`
         _platforms = {},
-        # Whether the `pip.parse` call of each Python version uses a lock
-        # file with the dependency graph.
-        # dict[str python_version, bool]
-        _has_lock_graph = {},
+        # The lock files of the `pip.parse` call of each Python version, see
+        # `_add_lock_files`.
+        # dict[str python_version, struct]
+        _lock_files = {},
         # Supplemental index of `_group_map`
         # dict[str whl_name, str group_name]
         _group_name_by_whl = {},
@@ -150,6 +145,10 @@ def _build(self):
     if self._logger.failed():
         return ret
 
+    group_map = self._group_map
+    if package_deps:
+        group_map = _hub_graph_groups(self, package_deps)
+
     # The groups of all of the `pip.parse` calls of the hub are used for all
     # of the whl repositories, because the hub has a single set of the group
     # libraries. Otherwise the whl repositories of a call without the groups
@@ -194,7 +193,7 @@ def _build(self):
         whl_map = whl_map,
         # Maps a wheel to a list of groups
         # dict[str group_name, list[str]]
-        group_map = self._group_map,
+        group_map = group_map,
         # The per-package aliases for the hub to create.
         # dict[str package, list[str]]
         extra_aliases = {
@@ -223,14 +222,86 @@ def _build(self):
 def _uses_hub_graph(self):
     """Whether the dependency graph of the lock file is in the hub.
 
-    The hubs that use a requirements file for any of the Python versions get
-    the graph from the `METADATA` files of the whl repositories.
+    The hubs with a `uv.lock` file only use that file, see `_add_lock_files`,
+    and the hubs with requirements files get the graph from the `METADATA`
+    files of the whl repositories.
     """
-    if not self._has_lock_graph:
-        return False
-    for has_graph in self._has_lock_graph.values():
-        if not has_graph:
+    for files in self._lock_files.values():
+        if files.uv_lock:
+            return True
+    return False
+
+def _requirements_files(pip_attr):
+    """Return the requirements files of a `pip.parse` call."""
+    files = {}
+    for f in [
+        pip_attr.requirements_lock,
+        pip_attr.requirements_linux,
+        pip_attr.requirements_darwin,
+        pip_attr.requirements_windows,
+    ] + list(pip_attr.requirements_by_platform or {}):
+        if f:
+            files[str(f)] = None
+    return files.keys()
+
+def _add_lock_files(self, pip_attr, python_version):
+    """Record the lock files of a `pip.parse` call of the hub.
+
+    A hub with a `uv.lock` file uses the same file for all of the Python
+    versions and no requirements files, because the hub has the dependency
+    graph of the lock file.
+
+    Args:
+        self: the builder.
+        pip_attr: the `pip.parse` attributes.
+        python_version: {type}`str` the Python version of the call.
+
+    Returns:
+        {type}`bool` whether the files are valid.
+    """
+    files = struct(
+        # str: the uv.lock file or an empty string.
+        uv_lock = str(pip_attr.uv_lock) if pip_attr.uv_lock else "",
+        # list[str]: the requirements files.
+        requirements = _requirements_files(pip_attr),
+    )
+    calls = [files] + self._lock_files.values()
+    for call in calls:
+        if not call.uv_lock:
+            continue
+        for other in calls:
+            if other.requirements:
+                self._logger.fail(lambda call = call, other = other: (
+                    "The hub '{}' of the module '{}' uses the uv.lock file " +
+                    "'{}' and the requirements files '{}', but a hub with a " +
+                    "uv.lock file cannot use requirements files; use a " +
+                    "separate hub for them."
+                ).format(
+                    self.name,
+                    self.module_name,
+                    call.uv_lock,
+                    "', '".join(other.requirements),
+                ))
+                return False
+
+    for other_version, other in self._lock_files.items():
+        if files.uv_lock and other.uv_lock and files.uv_lock != other.uv_lock:
+            self._logger.fail(lambda o = other, v = other_version: (
+                "The hub '{}' of the module '{}' uses the lock file '{}' for " +
+                "Python {} and the lock file '{}' for Python {}, but a hub " +
+                "can only use one uv.lock file; use a hub for each uv.lock " +
+                "file."
+            ).format(
+                self.name,
+                self.module_name,
+                files.uv_lock,
+                python_version,
+                o.uv_lock,
+                v,
+            ))
             return False
+
+    self._lock_files[python_version] = files
     return True
 
 def _package_deps(self):
@@ -243,13 +314,6 @@ def _package_deps(self):
         whl_extras = extras.setdefault(whl_name, {})
         for setting in settings:
             whl_extras.update({e: None for e in setting.extras or []})
-
-    missing = [name for name in self._whl_map if name not in self._lock_deps]
-    if missing:
-        self._logger.fail(lambda: (
-            "BUG: the packages of the hub '{}' have no lock file entries: {}"
-        ).format(self.name, ", ".join(sorted(missing))))
-        return {}
 
     graph = hub_graph(
         lock_deps = self._lock_deps,
@@ -264,60 +328,125 @@ def _package_deps(self):
             "    {}"
         ).format(self.name, "\n    ".join(graph.conflicts)))
         return {}
+    _simplify_markers(self, graph.packages)
     if graph.dropped:
         self._logger.info(lambda: (
             "The dependencies on the packages that are not in the hub '{}' " +
             "are ignored, e.g. of the local packages without a URL: {}"
         ).format(self.name, ", ".join(graph.dropped)))
 
-    unlisted = _unlisted_group_extras(self, graph.packages)
-    for group_name, deps in unlisted.items():
-        self._logger.warn(lambda group_name = group_name, deps = deps: (
-            "The packages of the group '{}' of " +
-            "'experimental_requirement_cycles' of the hub '{}' depend on " +
-            "the extras of each other, but only the members of the group " +
-            "are used for them, so the dependencies of these extras are " +
-            "missing; add them to the group: {}"
-        ).format(group_name, self.name, ", ".join(deps)))
     return graph.packages
 
-def _unlisted_group_extras(self, packages):
-    """Return the extras of the group packages that the group lacks.
+def _hub_graph_groups(self, packages):
+    """Add the groups of the dependency cycles of the graph of the hub.
 
-    The dependencies of the packages of a group on each other are dropped,
-    because the group library has the members of the group.
+    The hub finds the cycles of the lock file, so that the users do not need
+    to set `experimental_requirement_cycles`, see {obj}`hub_graph_cycles`.
 
     Args:
         self: the builder.
         packages: {type}`dict[str, dict]` the graph, see `hub_graph`.
 
     Returns:
-        {type}`dict[str, list[str]]` the group names to the sorted
-        dependencies, e.g. `foo[bar]`, that are not members of the group.
+        {type}`dict[str, list[str]]` the groups of the user and of the cycles.
     """
-    members = {}
-    for group_name, group in self._group_map.items():
-        for name, extras in group_nodes(group).items():
-            members[name] = struct(group = group_name, extras = extras)
+    envs = _marker_envs(self)
+    simplified = {}
 
-    ret = {}
-    for name, graph in packages.items():
-        member = members.get(name)
-        if not member:
-            continue
+    def _variant_marker(name, variant):
+        markers = {}
+        for repo in variant["repos"]:
+            markers[self._lock_deps[name][repo].marker] = None
+        if "" in markers:
+            return ""
+        marker = " or ".join(["({})".format(m) for m in sorted(markers)])
+        if marker not in simplified:
+            # The marker of a variant with repos is not false on all of the
+            # platforms (`None`), but if it were, the edges are kept.
+            simplified[marker] = _simplify_marker(marker, envs) or ""
+        return simplified[marker]
+
+    found = hub_graph_cycles(
+        packages,
+        self._group_map,
+        variant_marker = _variant_marker,
+    )
+    for warning in found.warnings:
+        self._logger.warn(lambda w = warning: "{} (the hub '{}')".format(
+            w,
+            self.name,
+        ))
+    detected = [n for n in sorted(found.groups) if n not in self._group_map]
+    if detected:
+        self._logger.info(lambda: (
+            "The hub '{}' has the groups of the dependency cycles of its " +
+            "lock file: {}"
+        ).format(self.name, ", ".join(detected)))
+    return found.groups
+
+def _marker_envs(self):
+    """Return the marker environments of the platforms of the hub."""
+    envs = []
+    for platforms in self._platforms.values():
+        for platform in platforms.values():
+            # The patch version of the interpreter can be any.
+            major_minor = platform.env["python_version"]
+            for patch in ["0", "999"]:
+                full_version = "{}.{}".format(major_minor, patch)
+                envs.append(platform.env | {
+                    "implementation_version": full_version,
+                    "python_full_version": full_version,
+                })
+    return envs
+
+def _simplify_markers(self, packages):
+    """Write the markers of the graph in one way and drop the true ones.
+
+    The markers are written as `pypackaging` writes them, so that the hub has
+    one marker setting for the same marker written in different ways, the
+    markers that are true on all of the platforms of the hub are dropped, so
+    that their dependencies need no setting at all, and the dependencies with
+    markers that are false on all of them are dropped.
+
+    Args:
+        self: the builder.
+        packages: {type}`dict[str, dict]` the graph, see `hub_graph`, it is
+            modified.
+    """
+    envs = _marker_envs(self)
+    simplified = {}
+    for graph in packages.values():
         for variant in graph["variants"]:
             for deps in variant["deps"].values():
-                for node in deps:
-                    dep, _, extra = node.partition("[")
-                    other = members.get(dep)
-
-                    # The extras of the package itself are its local
-                    # targets, not group members.
-                    if dep == name or not other or other.group != member.group:
+                for node, marker in deps.items():
+                    if not marker:
                         continue
-                    if extra and extra[:-1] not in other.extras:
-                        ret.setdefault(member.group, {})[node] = None
-    return {group: sorted(deps) for group, deps in ret.items()}
+                    if marker not in simplified:
+                        simplified[marker] = _simplify_marker(marker, envs)
+                    if simplified[marker] == None:
+                        deps.pop(node)
+                    else:
+                        deps[node] = simplified[marker]
+
+def _simplify_marker(marker, envs):
+    """Return the canonical form of the marker.
+
+    Args:
+        marker: {type}`str` the marker.
+        envs: {type}`list[dict[str, str]]` the environments of the hub.
+
+    Returns:
+        {type}`str | None` `""` if the marker is true in all of the envs,
+        `None` if it is false in all of them, else its canonical form.
+    """
+    values = {}
+    for env_ in envs:
+        values[bool(evaluate(marker, env = env_))] = None
+    if values.keys() == [True]:
+        return ""
+    if values.keys() == [False]:
+        return None
+    return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
     python_version = python_version or pip_attr.python_version
@@ -331,6 +460,9 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
             module = self.module_name,
             version = python_version,
         ))
+
+    if not _add_lock_files(self, pip_attr, python_version):
+        return
 
     full_python_version = full_version(
         version = python_version,
@@ -377,7 +509,6 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
         return
 
     _set_get_index_urls(self, module_ctx, pip_attr, default_envsubst, python_version)
-    self._has_lock_graph[python_version] = bool(pip_attr.uv_lock)
     self._platforms[python_version] = _platforms(
         module_ctx,
         python_version = full_python_version,
@@ -915,16 +1046,11 @@ def _add_lock_deps(self, whl_name, repo_name, src):
         version = _pinned_version(src.requirement_line),
         # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
+        # str: the marker of the platforms of the lock entry, see
+        # `lock_entry`.
+        marker = src.marker,
     )
-    repos = self._lock_deps.setdefault(whl_name, {})
-    existing = repos.get(repo_name)
-    if existing != None and existing != entry:
-        self._logger.fail(lambda: (
-            "The lock file entries of '{}' that use the same file have " +
-            "different dependencies: {}"
-        ).format(whl_name, repo_name))
-        return
-    repos[repo_name] = entry
+    self._lock_deps.setdefault(whl_name, {})[repo_name] = entry
 
 def _pinned_version(requirement_line):
     """Return the version of a `name==version` line, or `""`."""
@@ -977,6 +1103,7 @@ def _merge_extras(srcs):
             # The sources from a requirements file have no dependency edges,
             # the ones from a lock file do.
             deps = entry.src.deps if hasattr(entry.src, "deps") else None,
+            marker = entry.src.marker if hasattr(entry.src, "marker") else "",
             filename = entry.src.filename,
             digest = entry.src.digest,
             url = entry.src.url,
