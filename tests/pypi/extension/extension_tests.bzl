@@ -339,6 +339,45 @@ def _test_unified_hub_extras(env):
 
 _tests.append(_test_unified_hub_extras)
 
+def _test_unified_hub_extras_uv_lock_graph(env):
+    mods = parse_modules(
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [
+                    _parse(
+                        hub_name = "pypi_a",
+                        python_version = "3.15",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                    ),
+                ],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {"uv.lock": _UV_LOCK_GRAPH.replace(
+                """{ name = "bar", marker""",
+                """{ name = "bar", extra = ["socks"], marker""",
+            ) + """optional-dependencies = { socks = [] }
+"""},
+        ),
+        available_interpreters = {
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.15": "3.15.19"},
+    )
+
+    # The unified hub forwards the targets of the extras that the graph of
+    # the hub has, e.g. the ones that are only on the dependency edges.
+    env.expect.that_dict(unified_hub_args(mods)["extra_aliases"]).contains_exactly({
+        "bar:[socks]": ["pypi_a"],
+    })
+    env.expect.that_collection(
+        mods.hub_package_deps["pypi_a"]["bar"]["extras"],
+    ).contains_exactly(["socks"])
+
+_tests.append(_test_unified_hub_extras_uv_lock_graph)
+
 def _test_pip_parse_pyproject_toml(env):
     # pip.parse() reads the version from pyproject.toml's requires-python when
     # python_version is not set explicitly. Verify it works both when the
