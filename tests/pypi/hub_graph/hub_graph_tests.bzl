@@ -107,6 +107,28 @@ def _test_same_versions_keep_the_version(env):
 
 _tests.append(_test_same_versions_keep_the_version)
 
+def _test_merged_and_separate_variants(env):
+    bar = {"": [lock_dep(name = "bar")]}
+    graph = hub_graph(
+        lock_deps = {
+            "bar": {"repo_bar": struct(version = "1.0", deps = {})},
+            "foo": {
+                "repo_1": struct(version = "1.0", deps = {}),
+                "repo_2": struct(version = "2.0", deps = {}),
+                "repo_3": struct(version = "3.0", deps = bar),
+            },
+        },
+        extras = {},
+    )
+
+    # The entries with equal deps are one variant, the other is separate.
+    env.expect.that_collection(graph.packages["foo"]["variants"]).contains_exactly([
+        {"deps": {}, "repos": ["repo_1", "repo_2"], "version": ""},
+        {"deps": {"": {"bar": ""}}, "repos": ["repo_3"], "version": "3.0"},
+    ])
+
+_tests.append(_test_merged_and_separate_variants)
+
 def hub_graph_test_suite(name):
     """Create the test suite.
 
