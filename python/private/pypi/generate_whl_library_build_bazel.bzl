@@ -89,6 +89,8 @@ def generate_whl_library_build_bazel(
 
     loads = []
 
+    if files_only and kwargs.get("repo"):
+        fail("BUG: the files_only whl repositories have no deps targets")
     if files_only:
         # The hub has the dependency graph, so only the files are needed.
         config_load = ""
