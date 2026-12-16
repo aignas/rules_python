@@ -844,6 +844,11 @@ bzl_library(
 )
 
 bzl_library(
+    name = "hub_graph",
+    srcs = ["hub_graph.bzl"],
+)
+
+bzl_library(
     name = "package_annotation",
     srcs = ["package_annotation.bzl"],
 )

@@ -123,6 +123,7 @@ def hub_builder(
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
                 target_platforms = subjects.dict,
+                package_deps = subjects.dict,
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -2353,6 +2354,234 @@ other==0.0.1 --hash=sha256:deadbaaf
     ])
 
 _tests.append(_test_err_group_member_with_version)
+
+def _lock_pkg(name, version = "1.0", digest = "deadbeef", **kwargs):
+    return dict({
+        "name": name,
+        "source": {"registry": "https://pypi.org/simple"},
+        "version": version,
+        "wheels": [{
+            "hash": "sha256:" + digest,
+            "url": "https://example.org/{}-{}-py3-none-any.whl".format(name, version),
+        }],
+    }, **kwargs)
+
+def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
+    builder = hub_builder(
+        env,
+        available_interpreters = {
+            "python_{}_host".format(v.replace(".", "_")): "unit_test_interpreter_target"
+            for v in python_versions
+        },
+        minor_mapping = {v: v + ".0" for v in python_versions},
+    )
+    for python_version, use_lock in zip(python_versions, uv_lock):
+        builder.pip_parse(
+            _mock_mctx(
+                os_name = "osx",
+                arch_name = "aarch64",
+                mock_files = {
+                    "requirements.txt": "bar==1.0 --hash=sha256:deadbeef",
+                    "uv.lock": json.encode({"package": packages}),
+                },
+            ),
+            _parse(
+                hub_name = "pypi",
+                python_version = python_version,
+                requirements_lock = None if use_lock else "requirements.txt",
+                uv_lock = "uv.lock" if use_lock else None,
+                target_platforms = ["osx_aarch64", "linux_x86_64"],
+            ),
+        )
+    return builder.build()
+
+def _test_uv_lock_graph(env):
+    pypi = _graph_hub(env, [
+        {
+            "dependencies": [{"name": "foo"}, {"name": "local"}],
+            "name": "root",
+            "source": {"virtual": "."},
+            "version": "0.0.0",
+        },
+        _lock_pkg(
+            "foo",
+            digest = "f000",
+            dependencies = [
+                {"name": "bar"},
+                {"marker": "sys_platform == 'linux'", "name": "Baz"},
+                {"name": "local"},
+                # The base package of the dependency is already a dependency.
+                {"marker": "sys_platform == 'darwin'", "name": "bar"},
+            ],
+            **{"optional-dependencies": {
+                "Fast": [
+                    {"extra": ["socks"], "name": "baz"},
+                    # The base package already depends on it everywhere.
+                    {"name": "bar"},
+                    # The extra of the package itself is included.
+                    {"extra": ["speed"], "name": "foo"},
+                ],
+                "speed": [{"marker": "python_version < '3.20'", "name": "qux"}],
+            }}
+        ),
+        _lock_pkg("bar", digest = "ba44"),
+        _lock_pkg("baz", digest = "ba22", **{"optional-dependencies": {
+            "socks": [],
+        }}),
+        _lock_pkg("qux", digest = "c0c0"),
+        # A local package without a URL is not in the hub.
+        {"name": "local", "source": {"path": "../local"}, "version": "1.0"},
+    ])
+
+    pypi.package_deps().contains_exactly({
+        "bar": {
+            "extras": [],
+            "variants": [{"deps": {}, "repos": ["pypi_315_bar_py3_none_any_ba44"]}],
+        },
+        "baz": {
+            "extras": ["socks"],
+            "variants": [{
+                "deps": {"socks": {}},
+                "repos": ["pypi_315_baz_py3_none_any_ba22"],
+            }],
+        },
+        "foo": {
+            "extras": ["fast", "speed"],
+            "variants": [{
+                "deps": {
+                    "": {
+                        "bar": "",
+                        "baz": "sys_platform == 'linux'",
+                    },
+                    "fast": {
+                        "baz[socks]": "",
+                        "qux": "python_version < '3.20'",
+                    },
+                    "speed": {
+                        "qux": "python_version < '3.20'",
+                    },
+                },
+                "repos": ["pypi_315_foo_py3_none_any_f000"],
+            }],
+        },
+        "qux": {
+            "extras": [],
+            "variants": [{"deps": {}, "repos": ["pypi_315_qux_py3_none_any_c0c0"]}],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph)
+
+_FORKED_LOCK = [
+    {
+        "dependencies": [
+            {"marker": "sys_platform == 'linux'", "name": "foo", "version": "1.0"},
+            {"marker": "sys_platform == 'darwin'", "name": "foo", "version": "2.0"},
+        ],
+        "name": "root",
+        "source": {"virtual": "."},
+        "version": "0.0.0",
+    },
+    _lock_pkg(
+        "foo",
+        version = "1.0",
+        digest = "f011",
+        dependencies = [{"name": "bar"}],
+        **{"resolution-markers": ["sys_platform == 'linux'"]}
+    ),
+    _lock_pkg(
+        "foo",
+        version = "2.0",
+        digest = "f022",
+        **{"resolution-markers": ["sys_platform == 'darwin'"]}
+    ),
+    _lock_pkg("bar", digest = "ba44"),
+]
+
+def _test_uv_lock_graph_fork(env):
+    pypi = _graph_hub(env, _FORKED_LOCK)
+
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [
+                {
+                    "deps": {"": {"bar": ""}},
+                    "repos": ["pypi_315_foo_py3_none_any_f011_linux_x86_64"],
+                },
+                {
+                    "deps": {},
+                    "repos": ["pypi_315_foo_py3_none_any_f022_osx_aarch64"],
+                },
+            ],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_fork)
+
+def _test_uv_lock_graph_python_versions(env):
+    pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, True])
+
+    # The same lock entries of the Python versions are one variant.
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [
+                {
+                    "deps": {"": {"bar": ""}},
+                    "repos": [
+                        "pypi_314_foo_py3_none_any_f011_linux_x86_64",
+                        "pypi_315_foo_py3_none_any_f011_linux_x86_64",
+                    ],
+                },
+                {
+                    "deps": {},
+                    "repos": [
+                        "pypi_314_foo_py3_none_any_f022_osx_aarch64",
+                        "pypi_315_foo_py3_none_any_f022_osx_aarch64",
+                    ],
+                },
+            ],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_python_versions)
+
+def _test_uv_lock_graph_mixed_hub(env):
+    # A hub with a requirements file keeps the graph in the whl repositories.
+    pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, False])
+
+    pypi.package_deps().contains_exactly({})
+
+_tests.append(_test_uv_lock_graph_mixed_hub)
+
+def _test_uv_lock_graph_conflict_marker(env):
+    failures = []
+    builder = hub_builder(
+        env,
+        log_printer = lambda _key, message: failures.append(message),
+    )
+    builder.pip_parse(
+        _mock_mctx(os_name = "osx", arch_name = "aarch64", mock_files = {"uv.lock": json.encode({"package": [
+            _lock_pkg("foo", dependencies = [
+                {"marker": "extra == 'extra-7-project-cpu'", "name": "bar"},
+            ]),
+            _lock_pkg("bar", digest = "ba44"),
+        ]})}),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+        ),
+    )
+    builder.build()
+
+    env.expect.that_str("\n".join(failures)).contains(
+        "foo -> bar; extra == 'extra-7-project-cpu'",
+    )
+
+_tests.append(_test_uv_lock_graph_conflict_marker)
 
 def hub_builder_test_suite(name):
     """Create the test suite.
