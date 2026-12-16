@@ -2722,13 +2722,8 @@ def _test_uv_lock_graph_conflict_marker(env):
 
 _tests.append(_test_uv_lock_graph_conflict_marker)
 
-def _test_uv_lock_graph_group_warnings(env):
-    logs = []
-    builder = hub_builder(
-        env,
-        debug = True,
-        log_printer = lambda key, message: logs.append((key.strip(), message)),
-    )
+def _test_uv_lock_graph_group_files_only(env):
+    builder = hub_builder(env)
     builder.pip_parse(
         _mock_mctx(
             os_name = "osx",
@@ -2762,11 +2757,7 @@ def _test_uv_lock_graph_group_warnings(env):
         },
     })
 
-    # The group library only has `bar`, so the deps of `bar[y]` are missing.
-    warnings = [m for k, m in logs if "WARN" in k]
-    env.expect.that_str("\n".join(warnings)).contains("add them to the group: bar[y]")
-
-_tests.append(_test_uv_lock_graph_group_warnings)
+_tests.append(_test_uv_lock_graph_group_files_only)
 
 def hub_builder_test_suite(name):
     """Create the test suite.

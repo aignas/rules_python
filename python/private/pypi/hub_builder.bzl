@@ -10,13 +10,7 @@ load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
 load(":hash.bzl", "hash")
 load(":hub_graph.bzl", "hub_graph")
-load(
-    ":labels.bzl",
-    "group_member_error",
-    "group_members",
-    "group_name_by_package",
-    "group_nodes",
-)
+load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
@@ -316,13 +310,6 @@ def _package_deps(self):
         for setting in settings:
             whl_extras.update({e: None for e in setting.extras or []})
 
-    missing = [name for name in self._whl_map if name not in self._lock_deps]
-    if missing:
-        self._logger.fail(lambda: (
-            "BUG: the packages of the hub '{}' have no lock file entries: {}"
-        ).format(self.name, ", ".join(sorted(missing))))
-        return {}
-
     graph = hub_graph(
         lock_deps = self._lock_deps,
         extras = {name: sorted(e) for name, e in extras.items()},
@@ -343,15 +330,6 @@ def _package_deps(self):
             "are ignored, e.g. of the local packages without a URL: {}"
         ).format(self.name, ", ".join(graph.dropped)))
 
-    unlisted = _unlisted_group_extras(self, graph.packages)
-    for group_name, deps in unlisted.items():
-        self._logger.warn(lambda group_name = group_name, deps = deps: (
-            "The packages of the group '{}' of " +
-            "'experimental_requirement_cycles' of the hub '{}' depend on " +
-            "the extras of each other, but only the members of the group " +
-            "are used for them, so the dependencies of these extras are " +
-            "missing; add them to the group: {}"
-        ).format(group_name, self.name, ", ".join(deps)))
     return graph.packages
 
 def _simplify_markers(self, packages):
@@ -400,41 +378,6 @@ def _simplify_marker(marker, envs):
     if always:
         return ""
     return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
-
-def _unlisted_group_extras(self, packages):
-    """Return the extras of the group packages that the group lacks.
-
-    The dependencies of the packages of a group on each other are dropped,
-    because the group library has the members of the group.
-
-    Args:
-        self: the builder.
-        packages: {type}`dict[str, dict]` the graph, see `hub_graph`.
-
-    Returns:
-        {type}`dict[str, list[str]]` the group names to the sorted
-        dependencies, e.g. `foo[bar]`, that are not members of the group.
-    """
-    members = {}
-    for group_name, group in self._group_map.items():
-        for name, extras in group_nodes(group).items():
-            members[name] = struct(group = group_name, extras = extras)
-
-    ret = {}
-    for name, graph in packages.items():
-        member = members.get(name)
-        if not member:
-            continue
-        for variant in graph["variants"]:
-            for deps in variant["deps"].values():
-                for node in deps:
-                    dep, _, extra = node.partition("[")
-                    other = members.get(dep)
-                    if not other or other.group != member.group:
-                        continue
-                    if extra and extra[:-1] not in other.extras:
-                        ret.setdefault(member.group, {})[node] = None
-    return {group: sorted(deps) for group, deps in ret.items()}
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
     python_version = python_version or pip_attr.python_version
@@ -1035,15 +978,7 @@ def _add_lock_deps(self, whl_name, repo_name, src):
         # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
     )
-    repos = self._lock_deps.setdefault(whl_name, {})
-    existing = repos.get(repo_name)
-    if existing != None and existing != entry:
-        self._logger.fail(lambda: (
-            "The lock file entries of '{}' that use the same file have " +
-            "different dependencies: {}"
-        ).format(whl_name, repo_name))
-        return
-    repos[repo_name] = entry
+    self._lock_deps.setdefault(whl_name, {})[repo_name] = entry
 
 def _pinned_version(requirement_line):
     """Return the version of a `name==version` line, or `""`."""

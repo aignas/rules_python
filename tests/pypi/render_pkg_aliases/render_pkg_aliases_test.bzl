@@ -15,11 +15,11 @@
 """render_pkg_aliases tests"""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:hub_graph.bzl", "marker_setting_names")  # buildifier: disable=bzl-visibility
 load(
     "//python/private/pypi:render_pkg_aliases.bzl",
     "available_extras",
     "get_whl_flag_versions",
+    "marker_setting_names",
     "render_marker_settings",
     "render_multiplatform_pkg_aliases",
     "render_pkg_aliases",

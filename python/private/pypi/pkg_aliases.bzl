@@ -54,7 +54,6 @@ load(
     "whl_extra_label",
 )
 load(":unavailable_package.bzl", "unavailable_package")
-load(":whl_library_deps_targets.bzl", "whl_library_deps_targets")
 
 _NO_MATCH_ERROR_TEMPLATE = """\
 No matching wheel for current configuration's Python version and platform.
@@ -102,10 +101,7 @@ def pkg_aliases(
         group_extras = None,
         group_markers = None,
         extra_aliases = None,
-        requires_dist = [],
-        provides_extra = None,
         extras = [],
-        include = [],
         target_platforms = {},
         graph = None,
         **kwargs):
@@ -132,16 +128,9 @@ def pkg_aliases(
             of the values of `group_extras` that are only members of the
             group on the platforms that the marker matches.
         extra_aliases: {type}`list[str]` The extra aliases to be created.
-        requires_dist: {type}`list[str]` The list of dependencies. Comes from METADATA or a lock
-            file. It cannot be used together with `group_name`.
-        provides_extra: {type}`list[str] | None` The extras that the package
-            provides, used together with `requires_dist`. `None` means that
-            they are not known.
         extras: {type}`list[str]` The requested extras of the package when
             `actual` is the name of a single repo. When `actual` is a dict, the
             requested extras come from the {obj}`whl_config_setting` keys.
-        include: {type}`list[str]` The subset of packages to include.
-            Comes from `//:config.bzl#packages`
         target_platforms: {type}`dict[str, list[str]]` The platforms that
             the hub is configured for by the Python version in the `X.Y`
             format. If empty, then the hub is treated as not configured for
@@ -171,7 +160,6 @@ def pkg_aliases(
         # buildifier: disable=print
         warn = print,
         unavailable_package = unavailable_package,
-        whl_library_deps_targets = whl_library_deps_targets,
     ))
     select = kwargs.pop("select", selects.with_or)
 
@@ -181,41 +169,6 @@ def pkg_aliases(
     )
 
     extras_by_setting = _extras_by_setting(actual, extras)
-    if requires_dist and group_name:
-        # The hubs do not pass `requires_dist`, and the targets of a group
-        # package are only created from the targets of the whl repositories.
-        fail("pkg_aliases does not support requires_dist together with group_name")
-
-    if requires_dist:
-        # The `pkg`, `[]` and `[<extra>]` targets are created here and not in
-        # the whl repositories, which only need to have the sources. All of
-        # the requested extras are included in `pkg` on all of the platforms,
-        # because the dependencies of the extras are selected by the markers
-        # of `requires_dist`.
-        requested_extras = {}
-        for setting_extras in extras_by_setting.values():
-            for extra in setting_extras:
-                requested_extras[extra] = None
-
-        rules.whl_library_deps_targets(
-            repo = None,
-            aliases = {},  # not none
-            metadata_name = name,
-            requires_dist = requires_dist,
-            provides_extra = provides_extra,
-            extras = sorted(requested_extras),
-            include = include,
-            dep_template = "//{name}:{target}",  # this is const in this setting
-            # NOTE: the extras that are available in the hub are not passed,
-            # so all of the extras of the dependencies are expected to be.
-            deps_with_extras = True,
-            visibility = ["//visibility:public"],
-            # Only `whl` is public, the targets of the extras are internal.
-            whl_visibility = ["//:__subpackages__"],
-            native = _native,
-            rules = rules,
-        )
-
     target_names = {
         DATA_LABEL: DATA_LABEL,
         DIST_INFO_LABEL: DIST_INFO_LABEL,
@@ -303,13 +256,8 @@ def pkg_aliases(
             **kwargs
         )
 
-    if requires_dist:
-        return
-
     group_markers = group_markers or {}
     if graph:
-        if not types.is_dict(actual):
-            fail("BUG: the graph needs the config settings of the repos")
         _graph_package(
             name = name,
             graph = graph,
@@ -326,39 +274,12 @@ def pkg_aliases(
 
     _group_member_settings(group_extras, group_markers, rules)
 
-    # The wheels have the same targets as the libraries, so that `whl` has
-    # the wheels of what `pkg` brings.
-    kinds = [
-        struct(
-            public = PY_LIBRARY_PUBLIC_LABEL,
-            label = extra_label,
-            attrs = {},
-            member_label = lambda extra: "_" + extra_label(extra),
-            library = lambda name, deps, visibility: rules.py_library(name = name, deps = deps, visibility = visibility),
-            combine = lambda name, deps, public = False: _py_library(
-                rules,
-                name,
-                deps,
-            ),
-        ),
-        struct(
-            public = WHEEL_FILE_PUBLIC_LABEL,
-            label = whl_extra_label,
-            member_label = lambda extra: WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra),
-            # Only `whl` is public, the targets of the extras are internal.
-            attrs = {"visibility": ["//visibility:private"]},
-            # The targets are also `data`, because a `filegroup` does not
-            # forward the `data` runfiles of its `srcs` without
-            # `--incompatible_filegroup_runfiles_for_data`.
-            library = lambda name, deps, visibility: _native.filegroup(name = name, srcs = deps, data = deps, visibility = visibility),
-            combine = lambda name, deps, public = False: _native.filegroup(
-                name = name,
-                srcs = deps,
-                data = deps,
-                **({} if public else {"visibility": ["//visibility:private"]})
-            ),
-        ),
-    ]
+    # Only `whl` is public, the targets of the extras are internal.
+    kinds = _kinds(
+        rules = rules,
+        native = _native,
+        whl_visibility = ["//visibility:private"],
+    )
     for kind in kinds:
         _pkg_targets(
             actual = actual,
@@ -370,6 +291,63 @@ def pkg_aliases(
             native = _native,
             select = select,
         )
+
+def _kinds(*, rules, native, whl_visibility):
+    """Return the kinds of the targets of a package: libraries and wheels.
+
+    The wheels have the same targets as the libraries, so that `whl` has the
+    wheels of what `pkg` brings.
+
+    Args:
+        rules: the rules, see {obj}`pkg_aliases`.
+        native: the `native` module.
+        whl_visibility: {type}`list[str]` the visibility of the wheels of the
+            extras.
+
+    Returns:
+        {type}`list[struct]` the kinds.
+    """
+    return [
+        struct(
+            public = PY_LIBRARY_PUBLIC_LABEL,
+            label = extra_label,
+            attrs = {},
+            member_label = lambda extra: "_" + extra_label(extra),
+            library = lambda name, deps, visibility: rules.py_library(
+                name = name,
+                deps = deps,
+                visibility = visibility,
+            ),
+            combine = lambda name, deps, public = False: _py_library(
+                rules,
+                name,
+                deps,
+            ),
+        ),
+        struct(
+            public = WHEEL_FILE_PUBLIC_LABEL,
+            label = whl_extra_label,
+            attrs = {"visibility": whl_visibility},
+            member_label = lambda extra: (
+                WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
+            ),
+            # The targets are also `data`, because a `filegroup` does not
+            # forward the `data` runfiles of its `srcs` without
+            # `--incompatible_filegroup_runfiles_for_data`.
+            library = lambda name, deps, visibility: native.filegroup(
+                name = name,
+                srcs = deps,
+                data = deps,
+                visibility = visibility,
+            ),
+            combine = lambda name, deps, public = False: native.filegroup(
+                name = name,
+                srcs = deps,
+                data = deps,
+                **({} if public else {"visibility": whl_visibility})
+            ),
+        ),
+    ]
 
 def _group_member_settings(group_extras, group_markers, rules):
     # The members that are only in the group on some platforms are selected
@@ -405,43 +383,11 @@ def _graph_package(
     graph = graph | {"extras": sorted(member_extras)}
 
     # The other packages of the hub depend on the wheels of the extras.
-    whl_visibility = ["//:__subpackages__"]
-    kinds = [
-        struct(
-            public = PY_LIBRARY_PUBLIC_LABEL,
-            label = extra_label,
-            member_label = lambda extra: "_" + extra_label(extra),
-            library = lambda name, deps, visibility: rules.py_library(
-                name = name,
-                deps = deps,
-                visibility = visibility,
-            ),
-            combine = lambda name, deps, public = False: _py_library(
-                rules,
-                name,
-                deps,
-            ),
-        ),
-        struct(
-            public = WHEEL_FILE_PUBLIC_LABEL,
-            label = whl_extra_label,
-            member_label = lambda extra: (
-                WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
-            ),
-            library = lambda name, deps, visibility: native.filegroup(
-                name = name,
-                srcs = deps,
-                data = deps,
-                visibility = visibility,
-            ),
-            combine = lambda name, deps, public = False: native.filegroup(
-                name = name,
-                srcs = deps,
-                data = deps,
-                **({} if public else {"visibility": whl_visibility})
-            ),
-        ),
-    ]
+    kinds = _kinds(
+        rules = rules,
+        native = native,
+        whl_visibility = ["//:__subpackages__"],
+    )
 
     if group_name:
         py_label, whl_label = kinds[0].member_label, kinds[1].member_label
