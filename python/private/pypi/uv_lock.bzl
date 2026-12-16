@@ -3,7 +3,7 @@
 load("//python/private:normalize_name.bzl", "normalize_name")
 load("//python/uv/private:uv_lock_to_requirements.bzl", "uv_lock_extras_map")  # buildifier: disable=bzl-visibility
 load(":hash.bzl", "hash")
-load(":lock_model.bzl", "lock_dist", "lock_entry")
+load(":lock_model.bzl", "lock_dep", "lock_dist", "lock_entry")
 load(":pep508_evaluate.bzl", "evaluate")
 
 def _uv_lock_package_dependencies(pkg):
@@ -165,9 +165,43 @@ def uv_lock_entries(uv_lock, *, all_platforms, platforms, logger):
             wheels = wheels,
             sdist = sdist,
             direct_requirement = _uv_lock_git_requirement(git) if git else "",
+            deps = _uv_lock_entry_deps(pkg),
         ))
 
     return entries
+
+def _uv_lock_entry_deps(pkg):
+    """Get the dependency edges of a uv.lock package.
+
+    The `dev-dependencies` are not included, because only the workspace
+    members, which are not in the hub, have them.
+
+    Args:
+        pkg: {type}`dict` the package from uv.lock.
+
+    Returns:
+        {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges of the
+        package (the `""` key, if it has `dependencies`) and of each of its
+        extras.
+    """
+    tables = {}
+    if "dependencies" in pkg:
+        tables[""] = pkg["dependencies"]
+    for extra, deps in pkg.get("optional-dependencies", {}).items():
+        tables[normalize_name(extra)] = deps
+
+    ret = {}
+    for extra, deps in tables.items():
+        edges = []
+        for dep in deps:
+            extras = {normalize_name(e): None for e in dep.get("extra", [])}
+            edges.append(lock_dep(
+                name = normalize_name(dep["name"]),
+                extras = sorted(extras),
+                marker = dep.get("marker", ""),
+            ))
+        ret[extra] = edges
+    return ret
 
 def _uv_lock_dist(dist):
     url = dist["url"]

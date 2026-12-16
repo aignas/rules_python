@@ -31,6 +31,25 @@ def lock_dist(*, filename, url, digest, requirement = ""):
         requirement = requirement,
     )
 
+def lock_dep(*, name, extras = [], marker = ""):
+    """A dependency edge of a locked package.
+
+    Args:
+        name: {type}`str` the normalized name of the dependency.
+        extras: {type}`list[str]` the sorted normalized extras of the
+            dependency.
+        marker: {type}`str` the environment marker of the edge, empty if the
+            edge is on all of the platforms.
+
+    Returns:
+        {type}`struct` the dependency.
+    """
+    return struct(
+        name = name,
+        extras = extras,
+        marker = marker,
+    )
+
 def lock_entry(
         *,
         name,
@@ -40,7 +59,8 @@ def lock_entry(
         extras = [],
         wheels = [],
         sdist = None,
-        direct_requirement = ""):
+        direct_requirement = "",
+        deps = {}):
     """A single locked package.
 
     Args:
@@ -56,6 +76,8 @@ def lock_entry(
         direct_requirement: {type}`str` a direct reference that `pip` builds
             the package from (e.g. `git+https://...@<commit>`), used when
             there are no files to download.
+        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges of
+            the package (the `""` key) and of each of its normalized extras.
 
     Returns:
         {type}`struct` the lock entry.
@@ -69,6 +91,7 @@ def lock_entry(
         wheels = wheels,
         sdist = sdist,
         direct_requirement = direct_requirement,
+        deps = deps,
     )
 
 def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_args = None):
@@ -164,6 +187,9 @@ def lock_requirements(entries, *, all_platforms, platforms, logger, extra_pip_ar
                 digest = src.digest,
                 url = src.url,
                 yanked = None,
+                # The edges of the lock entry, see `lock_entry`. Only the
+                # sources from a lock file have them.
+                deps = entry.deps,
             ))
 
     ret = []

@@ -1,7 +1,7 @@
 """Tests for the lock model."""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:lock_model.bzl", "lock_dist", "lock_entry", "lock_requirements")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:lock_model.bzl", "lock_dep", "lock_dist", "lock_entry", "lock_requirements")  # buildifier: disable=bzl-visibility
 
 _tests = []
 
@@ -99,6 +99,45 @@ def _test_local_project_without_version(env):
     ])
 
 _tests.append(_test_local_project_without_version)
+
+def _test_deps(env):
+    deps = {
+        "": [lock_dep(name = "bar", marker = "sys_platform == 'linux'")],
+        "fast": [lock_dep(name = "baz", extras = ["socks"])],
+    }
+    got = _requirements([
+        lock_entry(
+            name = "foo",
+            version = "1.0",
+            target_platforms = ["linux_x86_64", "osx_aarch64"],
+            sdist = lock_dist(
+                filename = "foo-1.0.tar.gz",
+                url = "https://example.org/foo-1.0.tar.gz",
+                digest = "sha256:deadbeef",
+            ),
+            deps = deps,
+        ),
+        lock_entry(
+            name = "bar",
+            version = "1.0",
+            target_platforms = ["linux_x86_64"],
+            sdist = lock_dist(
+                filename = "bar-1.0.tar.gz",
+                url = "https://example.org/bar-1.0.tar.gz",
+                digest = "sha256:deadbeef",
+            ),
+        ),
+    ])
+
+    env.expect.that_collection([
+        (r.name, [s.deps for s in r.srcs])
+        for r in got
+    ]).contains_exactly([
+        ("bar", [{}]),
+        ("foo", [deps]),
+    ])
+
+_tests.append(_test_deps)
 
 def lock_model_test_suite(name):
     """Create the test suite.
