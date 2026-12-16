@@ -244,7 +244,9 @@ bzl_library(
     name = "lock_model",
     srcs = ["lock_model.bzl"],
     deps = [
+        ":parse_whl_name",
         ":select_whl",
+        ":version_eq",
         "//python/private:normalize_name",
     ],
 )
