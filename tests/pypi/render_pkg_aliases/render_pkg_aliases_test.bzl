@@ -118,6 +118,77 @@ env_marker_setting(
 
 _tests.append(_test_render_marker_settings)
 
+def _test_graph(env):
+    linux = "sys_platform == 'linux'"
+    marker = marker_setting_names([linux])[linux]
+    actual = render_pkg_aliases(
+        aliases = {
+            name: {whl_config_setting(version = "3.12"): "pypi_312_" + name}
+            for name in ["bar", "baz", "foo"]
+        },
+        requirement_cycles = {"group": ["foo", "baz"]},
+        exposed_packages = ["foo"],
+        package_deps = {
+            "bar": {
+                "extras": [],
+                "variants": [{"deps": {}, "repos": ["pypi_312_bar"]}],
+            },
+            "baz": {
+                "extras": [],
+                "variants": [{"deps": {"": {"foo": ""}}, "repos": ["pypi_312_baz"]}],
+            },
+            "foo": {
+                "extras": ["fast"],
+                "variants": [{
+                    "deps": {
+                        "": {"bar": "", "baz": linux},
+                        "fast": {"bar[x]": linux},
+                    },
+                    "repos": ["pypi_312_foo"],
+                }],
+            },
+        },
+    )
+
+    env.expect.that_str(actual["_markers/BUILD.bazel"]).equals(
+        render_marker_settings({linux: marker}),
+    )
+
+    # The dependencies on the packages of the group are dropped, the group
+    # library has them.
+    foo_graph = {
+        "extras": ["fast"],
+        "variants": [{
+            "deps": {"": {"bar": ""}, "fast": {"bar[x]": marker}},
+            "repos": ["pypi_312_foo"],
+        }],
+    }
+    env.expect.that_str(actual["foo/BUILD.bazel"]).equals("""\
+load("@rules_python//python/private/pypi:pkg_aliases.bzl", "pkg_aliases")
+
+package(default_visibility = ["//visibility:public"])
+
+pkg_aliases(
+    name = "foo",
+    actual = {
+        "//_config:is_cp312": "pypi_312_foo",
+    },
+    group_name = "group",
+    graph = %GRAPH%,
+)""".replace("%GRAPH%", json.encode_indent(foo_graph, indent = "    ").replace("\n", "\n    ")))
+
+    # Only the hub uses the packages that are not exposed.
+    env.expect.that_str(actual["bar/BUILD.bazel"]).contains(
+        """package(default_visibility = ["//:__subpackages__"])""",
+    )
+    env.expect.that_str(actual["baz/BUILD.bazel"]).contains(
+        """"variants": [
+            {
+                "deps": {},""",
+    )
+
+_tests.append(_test_graph)
+
 def _test_hidden_aliases(env):
     actual = render_pkg_aliases(
         aliases = {

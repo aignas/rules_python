@@ -43,6 +43,10 @@ def _impl(rctx):
         requirement_cycles = rctx.attr.groups,
         platform_config_settings = rctx.attr.platform_config_settings,
         target_platforms = rctx.attr.target_platforms,
+        package_deps = {
+            key: json.decode(value)
+            for key, value in rctx.attr.package_deps.items()
+        },
     )
     for path, contents in aliases.items():
         rctx.file(path, contents)

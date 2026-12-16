@@ -23,6 +23,7 @@ load(
     ":generate_group_library_build_bazel.bzl",
     "generate_group_library_build_bazel",
 )  # buildifier: disable=bzl-visibility
+load(":hub_graph.bzl", "marker_setting_names")
 load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
 
 NO_MATCH_ERROR_MESSAGE_TEMPLATE = """\
@@ -53,6 +54,10 @@ TARGET_PLATFORMS = {}
 def _repr_dict(*, value_repr = repr, **kwargs):
     return {k: value_repr(v) for k, v in kwargs.items() if v}
 
+def _repr_graph(graph):
+    # The JSON values are valid Starlark values.
+    return json.encode_indent(graph, indent = "    ")
+
 def _repr_config_setting(alias):
     if alias.target_platforms or alias.extras:
         return render.call(
@@ -81,7 +86,10 @@ def _render_common_aliases(
         visibility,
         has_target_platforms = False,
         **kwargs):
+    graph = kwargs.pop("graph", None)
     kwargs = _repr_dict(**kwargs)
+    if graph:
+        kwargs["graph"] = _repr_graph(graph)
     if has_target_platforms and not types.is_string(aliases):
         # All of the packages use the same value, so it is defined once.
         kwargs["target_platforms"] = "TARGET_PLATFORMS"
@@ -118,6 +126,7 @@ def render_pkg_aliases(
         extra_hub_aliases = {},
         extras = {},
         exposed_packages = None,
+        package_deps = None,
         **kwargs):
     """Create alias declarations for each PyPI package.
 
@@ -136,6 +145,10 @@ def render_pkg_aliases(
         exposed_packages: The packages that should be public. When set, the
             aliases of the other packages are only visible to the wheel
             repositories.
+        package_deps: {type}`dict[str, dict] | None` The dependency graph of
+            each package if the hub has it, see {obj}`hub_graph`. Then the
+            libraries of the packages are in the hub and the wheel
+            repositories only have the files.
         **kwargs: Extra kwargs to pass to the rules.
 
     Returns:
@@ -180,10 +193,18 @@ def render_pkg_aliases(
             normalize_name(name): None
             for name in exposed_packages
         }
-    internal_visibility = _internal_visibility(
-        aliases,
-        has_groups = bool(requirement_cycles),
-    )
+    if package_deps:
+        # The whl repositories do not depend on the hub.
+        internal_visibility = ["//:__subpackages__"]
+        graphs = _render_graphs(package_deps, whl_group_mapping)
+        if graphs.markers:
+            contents["_markers/BUILD.bazel"] = render_marker_settings(graphs.markers)
+    else:
+        internal_visibility = _internal_visibility(
+            aliases,
+            has_groups = bool(requirement_cycles),
+        )
+        graphs = None
 
     files = {}
     for name, pkg_aliases in aliases.items():
@@ -200,12 +221,63 @@ def render_pkg_aliases(
             group_extras = group_extras.get(name),
             group_markers = group_markers.get(name),
             visibility = visibility,
+            graph = graphs.packages[name] if graphs else None,
             **kwargs
         ).strip()
 
     if requirement_cycles:
         files["_groups/BUILD.bazel"] = generate_group_library_build_bazel("", requirement_cycles)
-    return files
+    return contents | files
+
+def _render_graphs(package_deps, group_by_package):
+    """Prepare the graphs of the packages for rendering.
+
+    Args:
+        package_deps: {type}`dict[str, dict]` the graph of each package, see
+            {obj}`hub_graph`.
+        group_by_package: {type}`dict[str, str]` the group of each package
+            in a group.
+
+    Returns:
+        A struct with:
+        * `packages`: {type}`dict[str, dict]` the graphs with the names of
+          the marker settings instead of the markers and without the
+          dependencies on the packages of the same group, which the group
+          library has.
+        * `markers`: {type}`dict[str, str]` the markers to the names of their
+          settings.
+    """
+    markers = {}
+    for graph in package_deps.values():
+        for variant in graph["variants"]:
+            for deps in variant["deps"].values():
+                markers.update({m: None for m in deps.values() if m})
+    names = marker_setting_names(markers.keys())
+
+    packages = {}
+    for name, graph in package_deps.items():
+        group = group_by_package.get(name)
+        variants = []
+        for variant in graph["variants"]:
+            targets = {}
+            for extra, deps in variant["deps"].items():
+                kept = {}
+                for node, marker in deps.items():
+                    dep = node.partition("[")[0]
+                    if group and group_by_package.get(dep) == group:
+                        continue
+                    kept[node] = names[marker] if marker else ""
+                if kept or extra:
+                    targets[extra] = kept
+            variants.append(variant | {"deps": targets})
+        packages[name] = graph | {"variants": variants}
+
+    return struct(
+        # dict[str, dict]: the graphs to render.
+        packages = packages,
+        # dict[str, str]: the markers to the names of their settings.
+        markers = names,
+    )
 
 def _internal_visibility(aliases, has_groups = False):
     """Return the visibility list for packages that are not exposed.
