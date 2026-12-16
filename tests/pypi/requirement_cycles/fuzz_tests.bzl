@@ -32,6 +32,16 @@ _MARKERS = [
     # keep-sorted end
 ]
 
+# The requirements of a package on its own extras, see `_package_graph`.
+_SELF_EXTRAS = [
+    [],
+    ["[y]; extra == 'x'"],
+    ["[x]; extra == 'y'"],
+    ["[y]; extra == 'x'", "[x]; extra == 'y'"],
+    ["[y]; sys_platform == 'linux'"],
+    ["[x]", "[y]; extra == 'x'"],
+]
+
 _tests = []
 
 def _rand(state, n):
@@ -47,11 +57,14 @@ def _rand(state, n):
     state = (state * 1103515245 + 12345) % 2147483648
     return state, (state // 65536) % n
 
-def _package_graph(state):
+def _package_graph(state, self_extras = False):
     """Generate a random package graph, lock table, and cycle groups.
 
     Args:
         state: {type}`int` current generator state.
+        self_extras: {type}`bool` the packages with extras have two extras,
+            which may depend on each other, and the package without extras
+            may depend on them.
 
     Returns:
         {type}`tuple` of `(state, packages, lock, groups)` where `state` is
@@ -65,8 +78,17 @@ def _package_graph(state):
     for name in names:
         state, has_extra = _rand(state, 2)
         provides[name] = ["x"] if has_extra else []
+        if has_extra and self_extras:
+            provides[name].append("y")
 
     requires = {name: [] for name in names}
+    if self_extras:
+        for name in names:
+            if not provides[name]:
+                continue
+            state, kind = _rand(state, len(_SELF_EXTRAS))
+            for line in _SELF_EXTRAS[kind]:
+                requires[name].append(name + line)
     edges = {name: {} for name in names}
     for name in names:
         for dep in names:
@@ -167,10 +189,10 @@ def _groups(names, edges):
             groups["g_" + name] = members
     return groups
 
-def _test_fuzz(env, legacy, hub_graph_mode = False):
+def _test_fuzz(env, legacy, hub_graph_mode = False, self_extras = False):
     state = 42
     for _ in range(_GRAPHS):
-        state, packages, lock, groups = _package_graph(state)
+        state, packages, lock, groups = _package_graph(state, self_extras)
         graph = build_graph(
             packages = packages,
             lock = lock,
@@ -192,6 +214,13 @@ def _test_fuzz_hub_graph(env):
     _test_fuzz(env, legacy = False, hub_graph_mode = True)
 
 _tests.append(_test_fuzz_hub_graph)
+
+def _test_fuzz_hub_graph_self_extras(env):
+    # The extras depend on each other and the package without extras depends
+    # on them, which the hub graph resolves.
+    _test_fuzz(env, legacy = False, hub_graph_mode = True, self_extras = True)
+
+_tests.append(_test_fuzz_hub_graph_self_extras)
 
 def _test_fuzz_legacy(env):
     _test_fuzz(env, legacy = True)

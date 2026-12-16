@@ -310,7 +310,9 @@ def _unlisted_group_extras(self, packages):
                 for node in deps:
                     dep, _, extra = node.partition("[")
                     other = members.get(dep)
-                    if not other or other.group != member.group:
+
+                    # The targets of the package itself are not dropped.
+                    if dep == name or not other or other.group != member.group:
                         continue
                     if extra and extra[:-1] not in other.extras:
                         ret.setdefault(member.group, {})[node] = None

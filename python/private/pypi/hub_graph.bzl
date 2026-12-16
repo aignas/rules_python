@@ -4,17 +4,11 @@ The graph is rendered in the hub repository, so that the whl repositories
 only need to have the files of the packages, see {obj}`hub_graph`.
 """
 
+load(":cycles.bzl", "strongly_connected_components")
+
 def _node(name, extra = ""):
     """The target of a package or of its extra, e.g. `foo` or `foo[bar]`."""
     return "{}[{}]".format(name, extra) if extra else name
-
-def _and(first, second):
-    """Return the marker that matches when both markers match."""
-    if not first:
-        return second
-    if not second:
-        return first
-    return "({}) and ({})".format(first, second)
 
 def _or(markers):
     """Return the marker that matches when any of the markers matches.
@@ -57,103 +51,24 @@ def _has_extra_marker(marker):
             chars.append(c)
     return "extra" in "".join(chars).split(" ")
 
-# The number of the visits of each table of a package, see `_table_edges`.
-_MAX_VISITS = 4
-
-def _self_reach(name, deps):
-    """Return the extras of the package that each of its tables reaches.
-
-    Args:
-        name: {type}`str` the name of the package.
-        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
-
-    Returns:
-        {type}`dict[str, dict[str, None]]` the tables to the extras that
-        their edges on the package itself reach, directly or not.
-    """
-    direct = {}
-    for table, edges in deps.items():
-        targets = {}
-        for dep in edges:
-            if dep.name != name:
-                continue
-            for e in dep.extras:
-                if e in deps:
-                    targets[e] = None
-        direct[table] = targets
-
-    reach = {}
-    for table in deps:
-        seen = {}
-        queue = list(direct[table])
-        for _ in range(len(deps) + 1):
-            if not queue:
-                break
-            e = queue.pop()
-            if e in seen:
-                continue
-            seen[e] = None
-            queue.extend(direct[e])
-        reach[table] = seen
-    return reach
-
-def _table_edges(name, deps, extra, edges, reach):
-    """Collect the edges of a table of the package.
-
-    The dependencies on the extras of the package itself are replaced with
-    the edges of those extras, so that the targets of a package do not depend
-    on each other, which could be a cycle.
-
-    Args:
-        name: {type}`str` the name of the package.
-        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
-        extra: {type}`str` the table, `""` for the package without extras.
-        edges: {type}`dict[str, list[str]]` the nodes to their markers, it is
-            modified.
-        reach: {type}`dict[str, dict[str, None]]` see `_self_reach`.
-    """
-
-    # The markers of the paths that reach each table. A table is visited
-    # again when another path widens its marker.
-    contexts = {extra: ""}
-    queue = [extra]
-
-    # NOTE: the markers of the cycles between the extras of the package that
-    # do not go through `extra` can widen many times, so the number of the
-    # visits is bounded and the deeper paths of such cycles are not followed.
-    for _ in range(_MAX_VISITS * (len(deps) + 1)):
-        if not queue:
-            break
-        table = queue.pop()
-        context = contexts[table]
-        for dep in deps.get(table, []):
-            marker = _and(context, dep.marker)
-            if dep.name != name:
-                for e in dep.extras or [""]:
-                    edges.setdefault(_node(dep.name, e), []).append(marker)
-                continue
-
-            for e in dep.extras:
-                if e not in deps:
-                    # An extra without a table adds no dependencies.
-                    continue
-                if table == extra and extra and extra not in reach[e]:
-                    # The target of the extra depends on the target of the
-                    # other extra, unless that would be a cycle; the target
-                    # without extras is always expanded, because the targets
-                    # of the extras depend on it.
-                    edges.setdefault(_node(name, e), []).append(marker)
-                    continue
-                widened = marker
-                if e in contexts:
-                    widened = _or([contexts[e], marker])
-                    if widened == contexts[e]:
-                        continue
-                contexts[e] = widened
-                queue.append(e)
-
 def _package_edges(name, deps):
     """Return the edges of the targets of a package.
+
+    The dependencies of the tables on the extras of the package itself and
+    the dependency of each extra on the package without extras are a graph
+    of the targets of the package. The targets of each cycle of that graph,
+    i.e. a strongly connected component, are merged, like `rules_pycross`
+    does it: each of them has the dependencies of all of them, so that they
+    do not depend on each other. The dependencies on the targets of the
+    other components are kept, because they cannot be a cycle, except the
+    ones on the component of the package without extras, which the targets
+    of the extras depend on anyway.
+
+    NOTE: the markers of the dependencies within a component are not used,
+    so the targets of a component have its dependencies on more platforms
+    than an installer installs them, e.g. `foo; sys_platform == 'linux'`
+    with `foo[x]` makes the package without extras depend on the
+    dependencies of `x` on all of the platforms.
 
     Args:
         name: {type}`str` the name of the package.
@@ -164,12 +79,48 @@ def _package_edges(name, deps):
         package without extras, to the nodes that they depend on and their
         markers.
     """
-    reach = _self_reach(name, deps)
+    graph = {"": []}
+    for table, edges in deps.items():
+        targets = [""] if table else []
+        for dep in edges:
+            if dep.name != name:
+                continue
+            for e in dep.extras:
+                # An extra without a table adds no dependencies.
+                if e in deps and e not in targets:
+                    targets.append(e)
+        graph[table] = targets
+
+    # The sorted members of the component of each table.
+    components = {table: [table] for table in graph}
+    for component in strongly_connected_components(graph):
+        for table in component:
+            components[table] = component
+
     ret = {}
     for extra in deps:
+        component = components[extra]
         edges = {}
-        _table_edges(name, deps, extra, edges, reach)
         ret[extra] = edges
+        if extra and "" in component:
+            # The package without extras has the dependencies.
+            continue
+        for table in component:
+            for dep in deps[table]:
+                if dep.name != name:
+                    for e in dep.extras or [""]:
+                        node = _node(dep.name, e)
+                        edges.setdefault(node, []).append(dep.marker)
+                    continue
+                for e in dep.extras:
+                    target = components.get(e)
+                    if not target or target == component or "" in target:
+                        continue
+
+                    # The targets of a component have the same dependencies,
+                    # so the first one is used.
+                    node = _node(name, target[0])
+                    edges.setdefault(node, []).append(dep.marker)
     return ret
 
 def hub_graph(*, lock_deps, extras):

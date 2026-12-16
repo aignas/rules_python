@@ -579,6 +579,72 @@ def _test_hub_graph_self_extras(env):
 
 _tests.append(_test_hub_graph_self_extras)
 
+def _test_hub_graph_self_extra_cycles(env):
+    a_extras = ["all", "aws", "s3", "x", "y", "z"]
+    group = ["a", "b"] + ["a[{}]".format(e) for e in a_extras]
+    for b_requires, groups in [
+        ([], {}),
+        # `b` depends back on `a[aws]`, so they are a group.
+        (["a[aws]"], {"g": group}),
+    ]:
+        packages = {
+            "a": pkg(
+                requires_dist = [
+                    # A chain of the extras.
+                    "a[aws]; extra == 'all'",
+                    "a[s3]; extra == 'aws'",
+                    "b; extra == 'aws'",
+                    "c; extra == 's3'",
+                    # A cycle between the extras.
+                    "a[y]; extra == 'x'",
+                    "a[x]; extra == 'y'",
+                    "d; extra == 'x'",
+                    "e; extra == 'y'",
+                    # The package without extras depends on its extra.
+                    "a[z]; sys_platform == 'linux'",
+                    "f; extra == 'z'",
+                ],
+                provides_extra = a_extras,
+            ),
+            "b": pkg(requires_dist = b_requires),
+            "c": pkg(),
+            "d": pkg(),
+            "e": pkg(),
+            "f": pkg(),
+        }
+        others = {"b": "", "c": "", "d": "", "e": "", "f": ""}
+        graph = build_graph(
+            packages = packages,
+            lock = {
+                "linux": {"a": "[all]"} | others,
+                "osx": {"a": "[x]"} | others,
+                "windows": {"a": "[z]"} | others,
+            },
+            groups = groups,
+            hub_graph_mode = True,
+        )
+        expect_no_cycle(env, graph)
+        if groups:
+            # The group library has the dependencies of all of its members.
+            expect_contains_installed(env, graph, "a")
+            continue
+        expect_closure(env, graph, "a", {
+            "linux": ["a", "b", "c", "f"],
+            # The extras of the cycle with the package without extras have
+            # the dependencies of the cycle on all of the platforms, which is
+            # more than what is installed.
+            "osx": ["a", "d", "e", "f"],
+            "windows": ["a", "f"],
+        })
+        for platform, extra, want in [
+            ("linux", "aws", ["a", "b", "c", "f"]),
+            ("osx", "y", ["a", "d", "e", "f"]),
+        ]:
+            target = "[{}]".format(extra)
+            expect_closure(env, graph, "a", {platform: want}, target = target)
+
+_tests.append(_test_hub_graph_self_extra_cycles)
+
 def _test_extras_that_are_not_provided(env):
     packages = {
         "a": pkg(requires_dist = ["b"]),

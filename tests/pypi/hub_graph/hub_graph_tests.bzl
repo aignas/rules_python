@@ -59,6 +59,110 @@ def _test_self_extras_markers_are_widened(env):
 
 _tests.append(_test_self_extras_markers_are_widened)
 
+def _test_self_extras_chain(env):
+    linux = "sys_platform == 'linux'"
+    graph = _graph({
+        "boto": {},
+        "foo": {
+            "all": [lock_dep(name = "foo", extras = ["aws"])],
+            "aws": [
+                lock_dep(name = "boto"),
+                lock_dep(name = "foo", extras = ["s3"], marker = linux),
+            ],
+            "s3": [lock_dep(name = "s3lib")],
+        },
+        "s3lib": {},
+    })
+
+    # The extras depend on the targets of the other extras and keep the
+    # markers of the edges.
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        "all": {"foo[aws]": ""},
+        "aws": {"boto": "", "foo[s3]": linux},
+        "s3": {"s3lib": ""},
+    })
+
+_tests.append(_test_self_extras_chain)
+
+def _test_self_extras_cycle(env):
+    linux = "sys_platform == 'linux'"
+    osx = "sys_platform == 'darwin'"
+    graph = _graph({
+        "bar": {},
+        "baz": {},
+        "foo": {
+            "a": [
+                lock_dep(name = "foo", extras = ["b"], marker = osx),
+                lock_dep(name = "bar"),
+            ],
+            "b": [
+                lock_dep(name = "foo", extras = ["a"]),
+                lock_dep(name = "baz", marker = linux),
+            ],
+            "c": [lock_dep(name = "foo", extras = ["b"], marker = linux)],
+        },
+    })
+
+    # The extras of a cycle have the union of the dependencies of the cycle,
+    # the markers of the edges in the cycle are not used. The other targets
+    # depend on the first extra of the cycle.
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        "a": {"bar": "", "baz": linux},
+        "b": {"bar": "", "baz": linux},
+        "c": {"foo[a]": linux},
+    })
+
+_tests.append(_test_self_extras_cycle)
+
+def _test_self_extras_of_the_base(env):
+    linux = "sys_platform == 'linux'"
+    graph = _graph({
+        "bar": {},
+        "baz": {},
+        "foo": {
+            "": [
+                lock_dep(name = "foo", extras = ["y"], marker = linux),
+                lock_dep(name = "bar"),
+            ],
+            "x": [lock_dep(name = "foo", extras = ["y"])],
+            "y": [lock_dep(name = "baz", marker = linux)],
+        },
+    })
+
+    # The package without extras depends on its extra, so the extra has no
+    # dependencies of its own and the targets that depend on it use the
+    # package without extras.
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        "": {"bar": "", "baz": linux},
+        "x": {},
+        "y": {},
+    })
+
+_tests.append(_test_self_extras_of_the_base)
+
+def _test_self_extras_dense(env):
+    # Every extra reaches every other extra through many paths, so they are
+    # one component and none of them depends on another one.
+    reqs = {
+        "a": ["b", "c", "d", "e"],
+        "b": ["a", "c", "d"],
+        "c": ["b", "d", "e"],
+        "d": ["a", "c"],
+        "e": ["c"],
+    }
+    deps = {}
+    for table, extras in reqs.items():
+        deps[table] = [lock_dep(name = "foo", extras = [e]) for e in extras]
+    deps["e"].append(lock_dep(name = "bar"))
+    graph = _graph({"bar": {}, "foo": deps})
+
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        e: {"bar": ""}
+        for e in reqs
+    })
+
+_tests.append(_test_self_extras_dense)
+
 def _test_conflict_markers(env):
     graph = _graph({
         "bar": {},

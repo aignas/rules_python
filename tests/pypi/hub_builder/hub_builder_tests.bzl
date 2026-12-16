@@ -2613,7 +2613,13 @@ def _test_uv_lock_graph_group_warnings(env):
             mock_files = {"uv.lock": json.encode({"package": [
                 _lock_pkg("foo", dependencies = [{"extra": ["y"], "name": "bar"}]),
                 _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}], **{
-                    "optional-dependencies": {"y": [{"name": "baz"}]},
+                    "optional-dependencies": {
+                        # The extras of the package itself are not group
+                        # members.
+                        "all": [{"extra": ["z"], "name": "bar"}],
+                        "y": [{"name": "baz"}],
+                        "z": [{"name": "baz"}],
+                    },
                 }),
                 _lock_pkg("baz", digest = "ba22"),
             ]})},
@@ -2642,6 +2648,7 @@ def _test_uv_lock_graph_group_warnings(env):
     # The group library only has `bar`, so the deps of `bar[y]` are missing.
     warnings = [m for k, m in logs if "WARN" in k]
     env.expect.that_str("\n".join(warnings)).contains("add them to the group: bar[y]")
+    env.expect.that_bool("bar[z]" in "\n".join(warnings)).equals(False)
 
 _tests.append(_test_uv_lock_graph_group_warnings)
 

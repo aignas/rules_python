@@ -825,6 +825,12 @@ bzl_library(
 )
 
 bzl_library(
+    name = "hub_graph",
+    srcs = ["hub_graph.bzl"],
+    deps = [":cycles"],
+)
+
+bzl_library(
     name = "argparse",
     srcs = ["argparse.bzl"],
 )
@@ -842,11 +848,6 @@ bzl_library(
 bzl_library(
     name = "hash",
     srcs = ["hash.bzl"],
-)
-
-bzl_library(
-    name = "hub_graph",
-    srcs = ["hub_graph.bzl"],
 )
 
 bzl_library(
