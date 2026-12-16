@@ -131,9 +131,41 @@ def _redact_userinfo(text):
 
     return "://".join(redacted)
 
+def _strip_credentials(url):
+    """Return the URL without the user info, the query and the fragment.
+
+    It identifies an index in the lockfile facts and the PURLs without the
+    credentials that an index URL may have, e.g. `user:password@` or a
+    `?token=` query. The secrets that are a part of the path, e.g.
+    `https://example.org/<token>/simple`, cannot be told apart from the
+    path, so they are kept. It only uses string partitions, because it is
+    called for each index and package page URL.
+
+    Args:
+        url: {type}`str` the URL, e.g. a resolved index URL.
+
+    Returns:
+        {type}`str` the URL without the user info, the query and the
+        fragment.
+    """
+    url = url.partition("#")[0].partition("?")[0]
+    scheme, sep, rest = url.partition("://")
+    if not sep:
+        # A URL without a scheme, e.g. `user:password@host/simple`.
+        scheme, rest = "", url
+    authority, slash, path = rest.partition("/")
+
+    # The user info ends at the last `@` of the authority, because the
+    # password may have an unencoded `@`.
+    _, at, host = authority.rpartition("@")
+    if at:
+        authority = host
+    return scheme + sep + authority + slash + path
+
 urllib = struct(
     is_absolute = _is_downloadable,
     absolute_url = _resolved_absolute_url,
     redact_userinfo = _redact_userinfo,
+    strip_credentials = _strip_credentials,
     strip_empty_path_segments = _strip_empty_path_segments,
 )

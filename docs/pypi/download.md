@@ -556,6 +556,23 @@ If your patterns don't seem to match or rewrite:
 * [URLRewriterConfig.java Source Code](https://github.com/bazelbuild/bazel/blob/master/src/main/java/com/google/devtools/build/lib/bazel/repository/downloader/UrlRewriterConfig.java)
 * [Issue 3519](https://github.com/bazel-contrib/rules_python/issues/3519)
 
+(index-url-secrets)=
+## Secrets in the index URLs
+
+:::{warning}
+Do not put secrets in the index URLs, e.g. `https://user:token@host/simple`,
+`https://host/simple?token=...` or a token in the path, even through
+`envsubst`. Authenticate with headers instead, either with `netrc` and
+`auth_patterns` or with a [credential helper](#credential-helper)
+(`--credential_helper`).
+
+`rules_python` passes the index URL templates to the repositories unresolved,
+and it removes the user info, the query and the fragment of the resolved index
+URLs before it writes them to the `MODULE.bazel.lock` facts and the PURLs of
+the packages. It cannot detect the secrets in the path, so they end up there.
+It warns once per hub if an index URL has user info or a query.
+:::
+
 (credential-helper)=
 ## Credential Helper
 

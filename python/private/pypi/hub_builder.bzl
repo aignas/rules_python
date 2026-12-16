@@ -95,6 +95,9 @@ def hub_builder(
         # dict[str python_version, dict[str package_name, bool use_downloader]]
         _use_downloader = {},
         _simpleapi_cache = simpleapi_cache,
+        # Whether the hub warned about the secrets in its index URLs.
+        # dict[str, bool]
+        _warned_index_url_secrets = {},
 
         # Instance constants passed in by callers
         _config = config,
@@ -520,6 +523,12 @@ def _set_get_index_urls(
     is_default_public = (
         resolved_index_url.rstrip("/") == _PUBLIC_INDEX_URL
     )
+    _warn_index_url_secrets(
+        self,
+        [resolved_index_url] + default_extra_index_urls +
+        (pip_attr.experimental_index_url_overrides or {}).values(),
+        lambda url: envsubst(url, combined_envsubst, mctx.getenv),
+    )
 
     self._use_downloader.setdefault(python_version, {}).update({
         normalize_name(s): False
@@ -551,6 +560,29 @@ def _set_get_index_urls(
         cache = self._simpleapi_cache,
         parallel_download = pip_attr.parallel_download,
     )
+
+def _warn_index_url_secrets(self, urls, resolve):
+    """Warn once per hub if an index URL has credentials or a query.
+
+    The URL is not printed, because it may have secrets.
+    """
+    if self._warned_index_url_secrets:
+        return
+
+    for url in urls:
+        url = resolve(url).rstrip("/")
+        if url == urllib.strip_credentials(url):
+            continue
+
+        self._warned_index_url_secrets["warned"] = True
+        self._logger.warn(lambda: (
+            "An index URL of hub '{hub}' has user info or a query, which " +
+            "may be secrets. Authenticate with `netrc` and " +
+            "`auth_patterns` or a credential helper instead, see " +
+            "https://rules-python.readthedocs.io/en/latest/pypi/" +
+            "download.html#index-url-secrets"
+        ).format(hub = self.name))
+        return
 
 def _select_default_index(index, default, *, is_default_public):
     # We will use the value from the requirements file by default

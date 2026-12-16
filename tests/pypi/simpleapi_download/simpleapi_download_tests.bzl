@@ -688,10 +688,10 @@ def _test_locked_template_primary_index(env):
 
 _tests.append(_test_locked_template_primary_index)
 
-def _test_template_index_facts_redact_userinfo(env):
+def _test_template_index_facts_strip_credentials(env):
     """The credentials of a resolved index template are not in the facts."""
     mirror = "https://user:secret@mirror.example/simple"
-    redacted = "https://***@mirror.example/simple"
+    stripped = "https://mirror.example/simple"
     whl_url = "https://mirror.example/files/" + _WHL_FILENAME
     page = '<a href="{}#{}">{}</a>'.format(
         whl_url,
@@ -701,11 +701,11 @@ def _test_template_index_facts_redact_userinfo(env):
     for sources, want_facts in [
         (
             {"foo": {"1.0": [_FOO_WHL]}},
-            _facts({"foo@{}@{}".format(_FOO_WHL, redacted): whl_url}),
+            _facts({"foo@{}@{}".format(_FOO_WHL, stripped): whl_url}),
         ),
         (
             _unlocked("foo"),
-            _facts({"foo@" + redacted: {whl_url: _FOO_WHL}}),
+            _facts({"foo@" + stripped: {whl_url: _FOO_WHL}}),
         ),
     ]:
         mctx = mocks.mctx(
@@ -717,7 +717,7 @@ def _test_template_index_facts_redact_userinfo(env):
         _download(mctx, sources, cache, index_url = "$MIRROR", extra = [])
         env.expect.that_dict(cache.get_facts()).contains_exactly(want_facts)
 
-_tests.append(_test_template_index_facts_redact_userinfo)
+_tests.append(_test_template_index_facts_strip_credentials)
 
 def _test_unlocked_partial_extra_index_reads_only_facts(env):
     """The packages that are not on an index are stored as facts.

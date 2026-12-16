@@ -2044,6 +2044,61 @@ Attempting to create a duplicate library pypi_315_foo for foo with different arg
 
 _tests.append(_test_err_duplicate_repos)
 
+def _test_warn_index_url_secrets(env):
+    for name, index_url, extra_index_urls, want in [
+        ("plain", "${PIP_INDEX_URL}", [], 0),
+        ("userinfo", "${SECRET_INDEX_URL}", [], 1),
+        ("query", "https://example.org/simple?token=hunter2", [], 1),
+        (
+            "once per hub",
+            "${SECRET_INDEX_URL}",
+            ["https://user:hunter2@extra.example.org/simple"],
+            1,
+        ),
+    ]:
+        logs = {}
+        builder = hub_builder(
+            env,
+            debug = True,
+            log_printer = lambda key, message: logs.setdefault(
+                key.strip(),
+                [],
+            ).append(message),
+            available_interpreters = {
+                "python_3_14_host": "unit_test_interpreter_target",
+                "python_3_15_host": "unit_test_interpreter_target",
+            },
+            minor_mapping = {"3.14": "3.14.9", "3.15": "3.15.19"},
+        )
+        for python_version in ["3.14", "3.15"]:
+            builder.pip_parse(
+                _mock_mctx(
+                    environ = {
+                        "PIP_INDEX_URL": "https://example.org/simple",
+                        "SECRET_INDEX_URL": "https://user:hunter2@example.org/simple",
+                    },
+                    mock_files = {"requirements.txt": "foo==0.0.1"},
+                ),
+                _parse(
+                    hub_name = "pypi",
+                    python_version = python_version,
+                    experimental_index_url = index_url,
+                    experimental_extra_index_urls = extra_index_urls,
+                    envsubst = ["PIP_INDEX_URL", "SECRET_INDEX_URL"],
+                    requirements_lock = "requirements.txt",
+                ),
+            )
+
+        warnings = logs.get("rules_python:unit-test WARNING:", [])
+        env.expect.where(case = name).that_collection(warnings).has_size(want)
+        for warning in warnings:
+            # The URL is not printed, because it has the secret.
+            env.expect.where(case = name).that_bool(
+                "hunter2" in warning,
+            ).equals(False)
+
+_tests.append(_test_warn_index_url_secrets)
+
 def hub_builder_test_suite(name):
     """Create the test suite.
 

@@ -715,6 +715,8 @@ if the `--hash` values are not present in the requirements.txt lock file.
 
 Defaults to `https://pypi.org/simple`.
 
+Do not put secrets in it, see {ref}`index-url-secrets`.
+
 :::{versionadded} 2.0.0
 This has been added as a replacement for 
 {obj}`pip.parse.experimental_index_url` and 
@@ -929,6 +931,8 @@ packages come from which source. We want to avoid issues similar to what happene
 
 The indexes must support Simple API as described here:
 <https://packaging.python.org/en/latest/specifications/simple-repository-api/>
+
+Do not put secrets in it, see {ref}`index-url-secrets`.
 """,
         ),
         "hub_name": attr.string(

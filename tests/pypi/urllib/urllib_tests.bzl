@@ -60,6 +60,32 @@ def _test_strip_empty_path_segments(env):
 
 _tests.append(_test_strip_empty_path_segments)
 
+def _test_strip_credentials(env):
+    for url, want in [
+        # keep-sorted start
+        ("/local/simple/@scope/foo/", "/local/simple/@scope/foo/"),
+        ("file:///local/@scope/simple", "file:///local/@scope/simple"),
+        ("https://[::1]:8080/simple", "https://[::1]:8080/simple"),
+        ("https://example.org/simple", "https://example.org/simple"),
+        ("https://example.org/simple#frag", "https://example.org/simple"),
+        ("https://example.org/simple/@scope/foo/", "https://example.org/simple/@scope/foo/"),
+        ("https://example.org/simple?q=a@b", "https://example.org/simple"),
+        ("https://example.org/simple?token=secret", "https://example.org/simple"),
+        ("https://token@example.org/simple", "https://example.org/simple"),
+        ("https://us%40er:p%3Ass@example.org/simple", "https://example.org/simple"),
+        ("https://user:p@ss@example.org:8443/simple", "https://example.org:8443/simple"),
+        ("https://user:pass@[::1]:8080/simple", "https://[::1]:8080/simple"),
+        ("https://user:pass@example.org", "https://example.org"),
+        ("https://user:pass@example.org/simple", "https://example.org/simple"),
+        ("user:pass@example.org/simple", "example.org/simple"),
+        # keep-sorted end
+    ]:
+        env.expect.where(url = url).that_str(
+            urllib.strip_credentials(url),
+        ).equals(want)
+
+_tests.append(_test_strip_credentials)
+
 def _test_redact_userinfo(env):
     for text, want in {
         "": "",

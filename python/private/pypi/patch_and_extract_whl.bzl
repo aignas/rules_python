@@ -67,7 +67,7 @@ def to_purl(*, index_url, envsubst, getenv, metadata, filename):
         "version": metadata.version,
     }
     if index_url:
-        purl["repository_url"] = urllib.redact_userinfo(
+        purl["repository_url"] = urllib.strip_credentials(
             _envsubst(index_url, envsubst, getenv),
         )
     if filename:

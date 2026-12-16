@@ -106,7 +106,13 @@ def simpleapi_download(
     resolve_url = lambda url: _normalize_url(
         envsubst(url, attr.envsubst, ctx.getenv),
     )
-    fact_url = lambda url: urllib.redact_userinfo(resolve_url(url))
+
+    # The index URL is the same for many packages, so it is stripped once.
+    fact_urls = {}
+    fact_url = lambda url: fact_urls.get(url) or fact_urls.setdefault(
+        url,
+        urllib.strip_credentials(resolve_url(url)),
+    )
 
     # Ensure the value is not frozen
     index_urls = [] + (attr.extra_index_urls or [])
@@ -505,7 +511,7 @@ def _read_simpleapi(ctx, url, attr, cache, versions, parse_index, get_auth = Non
     """
     real_url = _normalize_url(envsubst(url, attr.envsubst, ctx.getenv))
 
-    cache_key = (urllib.redact_userinfo(real_url), real_url, versions)
+    cache_key = (urllib.strip_credentials(real_url), real_url, versions)
     cached_result = cache.get(cache_key)
     if cached_result != None:
         # An empty result is an index root page without the packages.
