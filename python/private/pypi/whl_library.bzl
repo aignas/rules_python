@@ -33,7 +33,7 @@ def _filter(kwargs, subset, debug = False):
 
     return filtered
 
-def whl_library(name, repo = None, files_only = False, **kwargs):
+def whl_library(name, repo = None, **kwargs):
     """Create a whl_library.
 
     This proxies to one of the underlying implementations:
@@ -49,9 +49,6 @@ def whl_library(name, repo = None, files_only = False, **kwargs):
     Args:
         name: {type}`str` The name of the repo.
         repo: Unused, will be dropped in the next major release.
-        files_only: {type}`bool` Only create the targets with the files of
-            the package, because the hub repository has the dependency graph
-            of the packages. Internal, used by the `uv.lock` hubs.
         **kwargs: The args passed to the underlying implementation.
 
     Returns:
@@ -63,7 +60,7 @@ def whl_library(name, repo = None, files_only = False, **kwargs):
     urls = kwargs.get("urls", [])
     filename = kwargs.get("filename")
 
-    if files_only:
+    if kwargs.get("files_only"):
         # Without the `dep_template` the BUILD file has no dependencies and
         # does not depend on the hub repository.
         for key in [

@@ -66,6 +66,7 @@ def generate_whl_library_build_bazel(
         purl = None,
         requires_dist = [],
         extras = [],
+        files_only = False,
         **kwargs):
     """Generate a BUILD file for an unzipped Wheel
 
@@ -77,6 +78,8 @@ def generate_whl_library_build_bazel(
             to {obj}`whl_package_metadata`.
         requires_dist: {type}`list[str]` The list of dependencies from the METADATA file.
         extras: {type}`list[str]` The list of requested extras.
+        files_only: {type}`bool` Only create the targets with the files,
+            because the hub has the dependency graph.
         **kwargs: Extra args serialized to be passed to the
             {obj}`whl_library_targets`.
 
@@ -86,9 +89,9 @@ def generate_whl_library_build_bazel(
 
     loads = []
 
-    if not kwargs.get("dep_template") and not kwargs.get("repo"):
-        # The hub has the dependency graph, so only the files are needed,
-        # see `whl_library` `files_only`.
+    if files_only:
+        # The hub has the dependency graph, so only the files are needed.
+        config_load = ""
         requires_dist = []
         extras = []
         for key in [

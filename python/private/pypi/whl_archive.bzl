@@ -41,6 +41,13 @@ whl_archive_attrs = whl_deps_attrs | {
     "filename": attr.string(
         doc = "Download the whl file to this filename. Only used when the `urls` is passed. If not specified, will be auto-detected from the `urls`.",
     ),
+    "files_only": attr.bool(
+        doc = """
+Only create the targets with the files of the package, because the hub
+repository has the dependency graph of the packages. Internal, used by the
+`uv.lock` hubs.
+""",
+    ),
     "index_url": attr.string(
         doc = "The index_url that the package will be downloaded from.",
     ),
