@@ -494,18 +494,36 @@ graph_harness = use_extension(
     dev_dependency = True,
 )
 
-# dict[str case, str python_version]: the cases in
-# tests/pypi/graph_harness/cases.
+# dict[str case, dict[str, Any]]: the cases in
+# tests/pypi/graph_harness/cases and their `experimental_requirement_cycles`
+# and `uv_lock`, which defaults to `cases/<case>/uv.lock`.
 _GRAPH_HARNESS_CASES = {
-    "lerobot": "3.12",
-    "litellm": "3.12",
-    "pydantic_ai": "3.12",
+    "cycle_group": {
+        "experimental_requirement_cycles": {
+            "ab": [
+                "a",
+                "b",
+            ],
+        },
+    },
+    "extras_chain": {},
+    "forked_versions": {},
+    "lerobot": {},
+    "litellm": {},
+    "markers": {},
+    "mixed_platforms": {},
+    "pydantic_ai": {},
+    "self_extras": {},
 }
 
 [
     graph_harness.parse(
+        experimental_requirement_cycles = attrs.get(
+            "experimental_requirement_cycles",
+            {},
+        ),
         hub_name = "graph_harness_" + case,
-        python_version = python_version,
+        python_version = "3.12",
         # The goldens must not depend on the host platform.
         target_platforms = [
             "linux_aarch64",
@@ -513,9 +531,12 @@ _GRAPH_HARNESS_CASES = {
             "osx_aarch64",
             "windows_x86_64",
         ],
-        uv_lock = "//tests/pypi/graph_harness:cases/{}/uv.lock".format(case),
+        uv_lock = attrs.get(
+            "uv_lock",
+            "//tests/pypi/graph_harness:cases/{}/uv.lock".format(case),
+        ),
     )
-    for case, python_version in _GRAPH_HARNESS_CASES.items()
+    for case, attrs in _GRAPH_HARNESS_CASES.items()
 ]
 
 # The hubs are used by the genquery targets in this repo.

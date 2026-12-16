@@ -1,0 +1,21 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//a:[]
+//a:[x]
+    //a:[]
+    //b:[y]
+//b:[]
+    //c:[]
+//b:[unused]
+    //b:[]
+    //e:[]
+//b:[y]
+    //b:[]
+    //c:[z]
+//c:[]
+//c:[z]
+    //c:[]
+    //d:[]
+//d:[]
+//e:[]

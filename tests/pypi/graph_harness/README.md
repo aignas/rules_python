@@ -52,8 +52,10 @@ Review the diff of the golden files before committing it.
 
 1. Add `cases/<case>/uv.lock`, e.g. a synthesized one or one trimmed with
    `trim_uv_lock.py` (see below).
-2. Add `"<case>": "<python_version>"` to `_GRAPH_HARNESS_CASES` in the root
-   `MODULE.bazel`.
+2. Add `"<case>": {}` to `_GRAPH_HARNESS_CASES` in the root `MODULE.bazel`.
+   The dict can set the `experimental_requirement_cycles` of the hub and a
+   `uv_lock` other than `cases/<case>/uv.lock`. All of the hubs are for
+   Python 3.12.
 3. Run `bazel run //tests/pypi/graph_harness:update` to create
    `cases/<case>/graph.txt` and review it.
 
@@ -70,7 +72,25 @@ bazel run //tests/pypi/graph_harness:trim_uv_lock -- \
     --root <workspace member> --dep <name> --extra <name> --python-tag cp312
 ```
 
-## Sources of the cases
+## Synthetic cases
+
+These cases have small hand-written `uv.lock` files, the comment at the top of
+each file says what it is for:
+
+| Case | What it covers |
+|------|----------------|
+| `extras_chain` | a chain of extras `a[x] -> b[y] -> c[z] -> d` and an extra that nothing requests |
+| `self_extras` | extras that request the extras of their own package, a cycle `p[a] <-> p[b]` and a base that requests its own extra |
+| `cycle_group` | a cycle in an `experimental_requirement_cycles` group and a cycle without a group |
+| `markers` | one marker written in two ways, a marker that is always true and one that is always false |
+| `forked_versions` | `resolution-markers` with two versions of a package, the `_v<n>` variants |
+| `mixed_platforms` | packages with the wheels of only one platform |
+
+The cycle `c <-> d[x]` of `cycle_group` is not in a group, so its golden file
+has the cycle: the query of the graph works, but building `c` or `d` fails
+until the hub detects the cycles of the `uv.lock` file.
+
+## Sources of the trimmed cases
 
 The cases are trimmed from the `uv.lock` files of these projects:
 
