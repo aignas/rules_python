@@ -1,0 +1,223 @@
+"""Build the dependency graph of the packages of a hub from a lock file.
+
+The graph is rendered in the hub repository, so that the whl repositories
+only need to have the files of the packages, see {obj}`hub_graph`.
+"""
+
+def _node(name, extra = ""):
+    """The target of a package or of its extra, e.g. `foo` or `foo[bar]`."""
+    return "{}[{}]".format(name, extra) if extra else name
+
+def _and(first, second):
+    """Return the marker that matches when both markers match."""
+    if not first:
+        return second
+    if not second:
+        return first
+    return "({}) and ({})".format(first, second)
+
+def _or(markers):
+    """Return the marker that matches when any of the markers matches.
+
+    Args:
+        markers: {type}`list[str]` the markers, an empty string matches on
+            all of the platforms.
+
+    Returns:
+        {type}`str` the marker, an empty string if it matches on all of the
+        platforms.
+    """
+    unique = sorted({m: None for m in markers})
+    if not unique or "" in unique:
+        return ""
+    if len(unique) == 1:
+        return unique[0]
+    return " or ".join(["({})".format(m) for m in unique])
+
+def _has_extra_marker(marker):
+    """Whether the marker uses the `extra` variable.
+
+    uv only writes the `extra` variable in the markers of the dependencies
+    with the `[tool.uv] conflicts` setting. The quoted values are not
+    variables, e.g. `platform_release == 'extra'`.
+    """
+    chars = []
+    quote = ""
+    for c in marker.elems():
+        if quote:
+            if c == quote:
+                quote = ""
+            chars.append(" ")
+        elif c in "'\"":
+            quote = c
+            chars.append(" ")
+        elif c in "()=!<>~":
+            chars.append(" ")
+        else:
+            chars.append(c)
+    return "extra" in "".join(chars).split(" ")
+
+# The number of the visits of each table of a package, see `_table_edges`.
+_MAX_VISITS = 4
+
+def _table_edges(name, deps, extra, edges):
+    """Collect the edges of a table of the package.
+
+    The dependencies on the extras of the package itself are replaced with
+    the edges of those extras, so that the targets of a package do not depend
+    on each other, which could be a cycle.
+
+    Args:
+        name: {type}`str` the name of the package.
+        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
+        extra: {type}`str` the table, `""` for the package without extras.
+        edges: {type}`dict[str, list[str]]` the nodes to their markers, it is
+            modified.
+    """
+
+    # The markers of the paths that reach each table. A table is visited
+    # again when another path widens its marker.
+    contexts = {extra: ""}
+    queue = [extra]
+
+    # NOTE: the markers of the cycles between the extras of the package that
+    # do not go through `extra` can widen many times, so the number of the
+    # visits is bounded and the deeper paths of such cycles are not followed.
+    for _ in range(_MAX_VISITS * (len(deps) + 1)):
+        if not queue:
+            break
+        table = queue.pop()
+        context = contexts[table]
+        for dep in deps.get(table, []):
+            marker = _and(context, dep.marker)
+            if dep.name != name:
+                for e in dep.extras or [""]:
+                    edges.setdefault(_node(dep.name, e), []).append(marker)
+                continue
+
+            for e in dep.extras:
+                if e not in deps:
+                    # An extra without a table adds no dependencies.
+                    continue
+                widened = marker
+                if e in contexts:
+                    widened = _or([contexts[e], marker])
+                    if widened == contexts[e]:
+                        continue
+                contexts[e] = widened
+                queue.append(e)
+
+def _package_edges(name, deps):
+    """Return the edges of the targets of a package.
+
+    Args:
+        name: {type}`str` the name of the package.
+        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
+
+    Returns:
+        {type}`dict[str, dict[str, list[str]]]` the targets, `""` for the
+        package without extras, to the nodes that they depend on and their
+        markers.
+    """
+    ret = {}
+    for extra in deps:
+        edges = {}
+        _table_edges(name, deps, extra, edges)
+        ret[extra] = edges
+    return ret
+
+def hub_graph(*, lock_deps, extras):
+    """Build the graph of the hub.
+
+    Args:
+        lock_deps: {type}`dict[str, dict[str, struct]]` the packages to their
+            whl repositories to the lock entry of the repository, with its
+            `version` and its {obj}`lock_dep` edges in `deps`.
+        extras: {type}`dict[str, list[str]]` the extras of each package that
+            are selected by the config settings of the hub.
+
+    Returns:
+        A struct with:
+        * `packages`: {type}`dict[str, dict]` the package to the JSON
+          compatible value with its `extras` and `variants`, each variant has
+          the `repos` that use it, the `version` of the package and the
+          `deps` of each target, `""` for the package without extras, as the
+          dependency (e.g. `bar` or `bar[x]`) to the marker of the edge.
+        * `dropped`: {type}`list[str]` the edges to the packages that are not
+          in the hub.
+        * `conflicts`: {type}`list[str]` the edges with markers that use the
+          `extra` variable.
+    """
+    dropped = {}
+    conflicts = {}
+    all_extras = {}
+    variants_by_package = {}
+    for name, repos in lock_deps.items():
+        all_extras.setdefault(name, {}).update({
+            e: None
+            for e in extras.get(name, [])
+        })
+        variants = {}
+        for repo, entry in repos.items():
+            targets = {}
+            for extra, edges in _package_edges(name, entry.deps).items():
+                if extra:
+                    all_extras[name][extra] = None
+                kept = {}
+                for node, markers in edges.items():
+                    dep, _, dep_extra = node.partition("[")
+                    for m in markers:
+                        if _has_extra_marker(m):
+                            edge = "{} -> {}; {}".format(name, node, m)
+                            conflicts[edge] = None
+                    if dep not in lock_deps:
+                        dropped["{} -> {}".format(name, dep)] = None
+                        continue
+                    if dep_extra:
+                        all_extras.setdefault(dep, {})[dep_extra[:-1]] = None
+                    kept[node] = _or(markers)
+                if kept or extra:
+                    targets[extra] = kept
+
+            # The targets of the extras depend on the package without extras,
+            # so they do not need its unconditional dependencies.
+            base = targets.get("", {})
+            for extra, edges in targets.items():
+                if not extra:
+                    continue
+                targets[extra] = {
+                    node: marker
+                    for node, marker in edges.items()
+                    if base.get(node) != ""
+                }
+
+            sorted_targets = {}
+            for extra, edges in sorted(targets.items()):
+                sorted_targets[extra] = {n: edges[n] for n in sorted(edges)}
+            key = json.encode([entry.version, sorted_targets])
+            variants.setdefault(key, struct(
+                deps = sorted_targets,
+                repos = [],
+                version = entry.version,
+            )).repos.append(repo)
+        variants_by_package[name] = variants
+
+    packages = {}
+    for name in sorted(variants_by_package):
+        variants = [
+            {"deps": v.deps, "repos": sorted(v.repos), "version": v.version}
+            for v in variants_by_package[name].values()
+        ]
+        packages[name] = {
+            "extras": sorted(all_extras.get(name, {})),
+            "variants": sorted(variants, key = lambda v: v["repos"]),
+        }
+
+    return struct(
+        # dict[str, dict]: the graph of each package.
+        packages = packages,
+        # list[str]: the edges to the packages that are not in the hub.
+        dropped = sorted(dropped),
+        # list[str]: the edges with the markers of the uv conflicts.
+        conflicts = sorted(conflicts),
+    )

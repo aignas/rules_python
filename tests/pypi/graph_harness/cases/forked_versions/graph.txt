@@ -1,0 +1,18 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:sys_platform_linux_56c5cd2b
+//_markers:sys_platform_linux_56c5cd2b
+//a:[]
+    //b:[]
+//b:[]
+    //b:_v1[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //b:_v2[] if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:_v1[]
+    //_markers:is_sys_platform_linux_56c5cd2b_true
+    //c:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+//b:_v2[]
+//c:[]
+    //c:_no_wheel_for_current_config
+//c:_no_wheel_for_current_config

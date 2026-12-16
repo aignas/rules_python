@@ -130,6 +130,12 @@ rules_python_integration_test(
 )
 
 rules_python_integration_test(
+    name = "uv_lock_hub_graph_test",
+    bazel_versions = ["self"],
+    py_main = "uv_lock_hub_graph_test.py",
+)
+
+rules_python_integration_test(
     name = "uv_lock_workspace_test",
     bzlmod = False,
     py_deps = [

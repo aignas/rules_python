@@ -161,6 +161,7 @@ def _parse_modules(env, **kwargs):
             default_hub = subjects.str,
             exposed_packages = subjects.dict,
             hub_group_map = subjects.dict,
+            hub_package_deps = subjects.dict,
             hub_whl_map = subjects.dict,
             unified_hub_requirements_bzl = subjects.bool,
             whl_libraries = subjects.dict,
@@ -207,6 +208,7 @@ def _test_simple(env):
 
     pypi.exposed_packages().contains_exactly({"pypi": ["simple"]})
     pypi.hub_group_map().contains_exactly({"pypi": {}})
+    pypi.hub_package_deps().contains_exactly({"pypi": {}})
     pypi.hub_whl_map().contains_exactly({"pypi": {
         "simple": {
             "pypi_315_simple": [
@@ -227,6 +229,70 @@ def _test_simple(env):
     pypi.whl_mods().contains_exactly({})
 
 _tests.append(_test_simple)
+
+_UV_LOCK_GRAPH = """\
+version = 1
+
+[[package]]
+name = "foo"
+version = "1.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [{ name = "bar", marker = "sys_platform == 'linux'" }]
+wheels = [{ url = "https://example.org/foo-1.0-py3-none-any.whl", hash = "sha256:f000" }]
+
+[[package]]
+name = "bar"
+version = "1.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [{ url = "https://example.org/bar-1.0-py3-none-any.whl", hash = "sha256:ba44" }]
+"""
+
+def _test_uv_lock_hub_graph(env):
+    pypi = _parse_modules(
+        env,
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [
+                    _parse(
+                        hub_name = "pypi",
+                        python_version = "3.15",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                    ),
+                ],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {"uv.lock": _UV_LOCK_GRAPH},
+        ),
+        available_interpreters = {
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.15": "3.15.19"},
+    )
+
+    pypi.hub_package_deps().contains_exactly({"pypi": {
+        "bar": {
+            "extras": [],
+            "variants": [{
+                "deps": {},
+                "repos": ["pypi_315_bar_py3_none_any_ba44"],
+                "version": "1.0",
+            }],
+        },
+        "foo": {
+            "extras": [],
+            "variants": [{
+                # The marker is true on the only platform of the hub.
+                "deps": {"": {"bar": ""}},
+                "repos": ["pypi_315_foo_py3_none_any_f000"],
+                "version": "1.0",
+            }],
+        },
+    }})
+
+_tests.append(_test_uv_lock_hub_graph)
 
 def _test_unified_hub_extras(env):
     mods = parse_modules(
@@ -275,6 +341,45 @@ def _test_unified_hub_extras(env):
     })
 
 _tests.append(_test_unified_hub_extras)
+
+def _test_unified_hub_extras_uv_lock_graph(env):
+    mods = parse_modules(
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [
+                    _parse(
+                        hub_name = "pypi_a",
+                        python_version = "3.15",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                    ),
+                ],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {"uv.lock": _UV_LOCK_GRAPH.replace(
+                """{ name = "bar", marker""",
+                """{ name = "bar", extra = ["socks"], marker""",
+            ) + """optional-dependencies = { socks = [] }
+"""},
+        ),
+        available_interpreters = {
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.15": "3.15.19"},
+    )
+
+    # The unified hub forwards the targets of the extras that the graph of
+    # the hub has, e.g. the ones that are only on the dependency edges.
+    env.expect.that_dict(unified_hub_args(mods)["extra_aliases"]).contains_exactly({
+        "bar:[socks]": ["pypi_a"],
+    })
+    env.expect.that_collection(
+        mods.hub_package_deps["pypi_a"]["bar"]["extras"],
+    ).contains_exactly(["socks"])
+
+_tests.append(_test_unified_hub_extras_uv_lock_graph)
 
 def _test_pip_parse_pyproject_toml(env):
     # pip.parse() reads the version from pyproject.toml's requires-python when

@@ -1,0 +1,13 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//a:[]
+    //a:_no_wheel_for_current_config
+//a:_no_wheel_for_current_config
+//b:[]
+    //a:[]
+    //c:[]
+//c:[]
+//d:[]
+    //d:_no_wheel_for_current_config
+//d:_no_wheel_for_current_config

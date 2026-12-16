@@ -23,7 +23,6 @@ load(
     "pkg_aliases",
 )  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:whl_config_setting.bzl", "whl_config_setting")  # buildifier: disable=bzl-visibility
-load("//python/private/pypi:whl_library_deps_targets.bzl", "whl_library_deps_targets")  # buildifier: disable=bzl-visibility
 
 _tests = []
 
@@ -525,149 +524,6 @@ def _test_group_aliases_no_match(env):
 
 _tests.append(_test_group_aliases_no_match)
 
-def _test_deps_and_aliases(env):
-    # Use this function as it is used in pip_repository
-    actual_aliases = []
-    actual_deps_targets = {}
-
-    # buildifier: disable=unsorted-dict-items
-    want_aliases = [
-        {
-            "name": "foo",
-            "actual": ":pkg",
-        },
-        {
-            "name": "data",
-            "actual": "@repo//:data",
-        },
-        {
-            "name": "dist_info",
-            "actual": "@repo//:dist_info",
-        },
-        {
-            "name": "extracted_whl_files",
-            "actual": "@repo//:extracted_whl_files",
-        },
-        {
-            "name": "srcs",
-            "actual": "@repo//:srcs",
-            "visibility": ["//visibility:private"],
-        },
-        {
-            "name": "whl_file",
-            "actual": "@repo//:whl_file",
-            "visibility": ["//visibility:private"],
-        },
-    ]
-    want_deps_targets = {
-        "aliases": {},
-        "dep_template": "//{name}:{target}",
-        "include": [],
-        "metadata_name": "foo",
-        "repo": None,
-        "requires_dist": ["bar", "baz; python_version > \"3.10\""],
-        "visibility": ["//visibility:public"],
-    }
-
-    pkg_aliases(
-        name = "foo",
-        actual = "repo",
-        requires_dist = [
-            "bar",
-            "baz; python_version > \"3.10\"",
-        ],
-        native = struct(
-            alias = lambda **kwargs: actual_aliases.append(kwargs),
-        ),
-        rules = struct(
-            whl_library_deps_targets = lambda **kwargs: actual_deps_targets.update(kwargs),
-        ),
-    )
-    env.expect.that_collection(actual_aliases).contains_exactly(want_aliases)
-    env.expect.that_dict(actual_deps_targets).contains_at_least(want_deps_targets)
-
-_tests.append(_test_deps_and_aliases)
-
-def _test_deps_and_aliases_integration(env):
-    # Use this function as it is used in pip_repository
-    actual_aliases = []
-    actual_env_marker_settings = []
-    actual_py_library = []
-
-    # buildifier: disable=unsorted-dict-items
-    want_aliases = [
-        {
-            "name": "foo",
-            "actual": ":pkg",
-        },
-        {
-            "name": "data",
-            "actual": "@repo//:data",
-        },
-        {
-            "name": "dist_info",
-            "actual": "@repo//:dist_info",
-        },
-        {
-            "name": "extracted_whl_files",
-            "actual": "@repo//:extracted_whl_files",
-        },
-        {
-            "name": "srcs",
-            "actual": "@repo//:srcs",
-            "visibility": ["//visibility:private"],
-        },
-        {
-            "name": "whl_file",
-            "actual": "@repo//:whl_file",
-            "visibility": ["//visibility:private"],
-        },
-    ]
-
-    # buildifier: disable=unsorted-dict-items
-    want_settings = [
-        {
-            "name": "include_baz",
-            "expression": "python_version > \"3.10\"",
-            "visibility": ["//visibility:private"],
-        },
-    ]
-
-    # buildifier: disable=unsorted-dict-items
-    want_library = {
-        "name": "[]",
-        "deps": ["srcs", "//bar:pkg"] + select({":is_include_baz_true": ["//baz:pkg"], "//conditions:default": []}),
-        "srcs": ["srcs"],
-        "tags": ["pypi_name=foo"],
-        "visibility": ["//visibility:public"],
-    }
-
-    pkg_aliases(
-        name = "foo",
-        actual = "repo",
-        requires_dist = [
-            "bar",
-            "baz; python_version > \"3.10\"",
-        ],
-        native = struct(
-            alias = lambda **kwargs: actual_aliases.append(kwargs),
-        ),
-        rules = struct(
-            whl_library_deps_targets = whl_library_deps_targets,
-            env_marker_setting = lambda **kwargs: actual_env_marker_settings.append(kwargs),
-            py_library = lambda **kwargs: actual_py_library.append(kwargs),
-        ),
-    )
-    env.expect.that_collection(actual_aliases).contains_exactly(want_aliases)
-    env.expect.that_collection(actual_env_marker_settings).contains_exactly(want_settings)
-    env.expect.that_collection([
-        c["name"]
-        for c in actual_py_library
-    ]).contains_exactly(["[]", "pkg"])
-    env.expect.that_dict(actual_py_library[0]).contains_at_least(want_library)
-
-_tests.append(_test_deps_and_aliases_integration)
-
 def _test_multiplatform_whl_aliases_empty(env):
     # Check that we still work with an empty requirements.txt
     got = multiplatform_whl_aliases(aliases = {})
@@ -907,27 +763,6 @@ def _test_extras_targets(env):
 
 _tests.append(_test_extras_targets)
 
-def _test_extras_with_deps(env):
-    got = {}
-
-    # The hub creates the targets if it has the dependencies, so it needs all
-    # of the requested extras.
-    pkg_aliases(
-        name = "foo",
-        actual = _extras_actual({
-            "linux_x86_64": ("repo", ["b"]),
-            "osx_aarch64": ("repo", ["a"]),
-        }),
-        requires_dist = ["bar; extra == 'a'"],
-        provides_extra = ["a", "b"],
-        native = struct(alias = lambda **_: None),
-        rules = struct(whl_library_deps_targets = lambda **kwargs: got.update(kwargs)),
-        select = lambda value, no_match_error = None: value,
-    )
-    env.expect.that_dict(got).contains_at_least({"extras": ["a", "b"], "provides_extra": ["a", "b"]})
-
-_tests.append(_test_extras_with_deps)
-
 def _test_extras_aliases_group(env):
     got = _group_targets(
         actual = _extras_actual({
@@ -1113,6 +948,224 @@ def _test_wheels_of_the_extras_are_private(env):
     env.expect.that_collection(got.keys()).contains_none_of(["_whl[a,b]"])
 
 _tests.append(_test_wheels_of_the_extras_are_private)
+
+def _graph_pkg_aliases(**kwargs):
+    """Call `pkg_aliases` with the graph and record the targets."""
+    got = struct(aliases = {}, libraries = {}, wheels = {})
+
+    def _py_library(*, name, **kwargs):
+        got.libraries[name] = kwargs
+
+    def _filegroup(*, name, **kwargs):
+        got.wheels[name] = kwargs
+
+    pkg_aliases(
+        name = "foo",
+        native = struct(
+            alias = lambda *, name, actual, **_: got.aliases.update({name: actual}),
+            filegroup = _filegroup,
+        ),
+        rules = struct(py_library = _py_library),
+        # The selects are kept as values in the lists of the deps.
+        select = lambda value, no_match_error = None: [value],
+        **kwargs
+    )
+    return got
+
+def _test_graph_targets(env):
+    got = _graph_pkg_aliases(
+        actual = _extras_actual({
+            "linux_x86_64": ("repo", ["fast"]),
+            "osx_aarch64": ("repo", []),
+        }),
+        graph = {
+            "extras": ["fast", "socks"],
+            "variants": [{
+                "deps": {
+                    "": {"bar": "", "baz": "linux_1"},
+                    "fast": {"baz[socks]": "", "qux": "py_2"},
+                },
+                "repos": ["repo"],
+            }],
+        },
+    )
+
+    # The libraries are in the hub and depend on the targets of the hub.
+    env.expect.that_dict(got.libraries).contains_exactly({
+        "[]": {
+            "deps": [":srcs", "//bar:[]", {
+                "//_markers:is_linux_1_true": ["//baz:[]"],
+                "//conditions:default": [],
+            }],
+            "precompile": "disabled",
+            "srcs": [":srcs"],
+            "tags": ["pypi_name=foo"],
+        },
+        "[fast]": {
+            "deps": [":[]", "//baz:[socks]", {
+                "//_markers:is_py_2_true": ["//qux:[]"],
+                "//conditions:default": [],
+            }],
+            "precompile": "disabled",
+            "srcs": [":srcs"],
+            "tags": ["pypi_name=foo", "pypi_extra=fast"],
+        },
+        "[socks]": {
+            "deps": [":[]"],
+            "precompile": "disabled",
+            "srcs": [":srcs"],
+            "tags": ["pypi_name=foo", "pypi_extra=socks"],
+        },
+    })
+    env.expect.that_dict(got.wheels).contains_exactly({
+        "_whl[]": {
+            "data": ["//bar:_whl[]", {
+                "//_markers:is_linux_1_true": ["//baz:_whl[]"],
+                "//conditions:default": [],
+            }],
+            "srcs": [":whl_file"],
+            "visibility": ["//:__subpackages__"],
+        },
+        "_whl[fast]": {
+            "data": [":_whl[]", "//baz:_whl[socks]", {
+                "//_markers:is_py_2_true": ["//qux:_whl[]"],
+                "//conditions:default": [],
+            }],
+            "srcs": [":_whl[]"],
+            "visibility": ["//:__subpackages__"],
+        },
+        "_whl[socks]": {
+            "data": [":_whl[]"],
+            "srcs": [":_whl[]"],
+            "visibility": ["//:__subpackages__"],
+        },
+    })
+    env.expect.that_dict(got.aliases).contains_at_least({
+        "pkg": [{_LINUX: ":[fast]", _OSX: ":[]", "//conditions:default": ":[]"}],
+        "srcs": [{_LINUX: "@repo//:srcs", _OSX: "@repo//:srcs", "//conditions:default": _NO_MATCH}],
+        "whl": [{_LINUX: ":_whl[fast]", _OSX: ":_whl[]", "//conditions:default": ":_whl[]"}],
+    })
+    env.expect.that_collection(got.aliases.keys()).contains_none_of(["[]", "[fast]", "_whl[]"])
+
+_tests.append(_test_graph_targets)
+
+def _test_graph_targets_variants(env):
+    got = _graph_pkg_aliases(
+        actual = _extras_actual({
+            "linux_x86_64": ("repo1", []),
+            "osx_aarch64": ("repo2", []),
+            "windows_x86_64": ("repo2", []),
+        }),
+        graph = {
+            "extras": [],
+            "variants": [
+                {"deps": {"": {"bar": ""}}, "repos": ["repo1"], "version": "1.0"},
+                {"deps": {}, "repos": ["repo2"], "version": "2.0"},
+            ],
+        },
+    )
+
+    # Each variant has its own targets and the public ones select them with
+    # the same config settings as the files.
+    env.expect.that_dict({
+        name: lib["deps"]
+        for name, lib in got.libraries.items()
+    }).contains_exactly({
+        "_v1[]": [":srcs", "//bar:[]"],
+        "_v2[]": [":srcs"],
+    })
+    env.expect.that_dict({
+        name: whl["data"]
+        for name, whl in got.wheels.items()
+    }).contains_exactly({
+        "_v1_whl[]": ["//bar:_whl[]"],
+        "_v2_whl[]": [],
+    })
+
+    # The targets of the variants have the version and are internal.
+    env.expect.that_dict({
+        name: lib["tags"]
+        for name, lib in got.libraries.items()
+    }).contains_exactly({
+        "_v1[]": ["pypi_name=foo", "pypi_version=1.0", "manual"],
+        "_v2[]": ["pypi_name=foo", "pypi_version=2.0", "manual"],
+    })
+    env.expect.that_dict(got.aliases).contains_at_least({
+        "[]": [{
+            _LINUX: ":_v1[]",
+            _OSX: ":_v2[]",
+            _WINDOWS: ":_v2[]",
+            "//conditions:default": _NO_MATCH,
+        }],
+        "pkg": ":[]",
+        "whl": ":_whl[]",
+        "_whl[]": [{
+            _LINUX: ":_v1_whl[]",
+            _OSX: ":_v2_whl[]",
+            _WINDOWS: ":_v2_whl[]",
+            "//conditions:default": _NO_MATCH,
+        }],
+    })
+
+_tests.append(_test_graph_targets_variants)
+
+def _test_graph_targets_group(env):
+    got = _graph_pkg_aliases(
+        actual = _extras_actual({"linux_x86_64": ("repo", [])}),
+        graph = {
+            "extras": ["fast"],
+            "variants": [{
+                "deps": {"": {"bar": ""}, "fast": {"baz": "linux_1"}},
+                "repos": ["repo"],
+            }],
+        },
+        group_name = "Group",
+        group_extras = ["", "socks"],
+    )
+
+    # The members of the group are the libraries of the graph without the
+    # dependencies on the group, which the hub drops from the graph.
+    env.expect.that_dict({
+        name: lib["deps"]
+        for name, lib in got.libraries.items()
+    }).contains_exactly({
+        "[]": ["//_groups:group_pkg", ":_[]"],
+        "[fast]": ["//_groups:group_pkg", ":_[fast]"],
+        "[socks]": ["//_groups:group_pkg", ":_[socks]"],
+        "_[]": [":srcs", "//bar:[]"],
+        "_[fast]": [":_[]", {
+            "//_markers:is_linux_1_true": ["//baz:[]"],
+            "//conditions:default": [],
+        }],
+        "_[socks]": [":_[]"],
+        "_pkg": [":_[]", ":_[socks]"],
+    })
+    env.expect.that_dict({
+        name: whl["srcs"]
+        for name, whl in got.wheels.items()
+    }).contains_exactly({
+        "_whl": [":_whl_member[]", ":_whl_member[socks]"],
+        "_whl[]": ["//_groups:group_whl", ":_whl_member[]"],
+        "_whl[fast]": ["//_groups:group_whl", ":_whl_member[fast]"],
+        "_whl[socks]": ["//_groups:group_whl", ":_whl_member[socks]"],
+        "_whl_member[]": [":whl_file"],
+        "_whl_member[fast]": [":_whl_member[]"],
+        "_whl_member[socks]": [":_whl_member[]"],
+    })
+
+    # The other packages of the hub depend on the wheels of the extras.
+    env.expect.that_dict(got.wheels["_whl[fast]"]).contains_at_least({
+        "visibility": ["//:__subpackages__"],
+    })
+    env.expect.that_dict(got.wheels["_whl_member[fast]"]).contains_at_least({
+        "visibility": ["//visibility:private"],
+    })
+    env.expect.that_dict(got.aliases).contains_at_least({
+        "pkg": ":[]",
+        "whl": ":_whl[]",
+    })
+
+_tests.append(_test_graph_targets_group)
 
 def pkg_aliases_test_suite(name):
     """Create the test suite.

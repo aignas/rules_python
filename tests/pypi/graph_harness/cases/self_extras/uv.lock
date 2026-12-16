@@ -1,0 +1,48 @@
+# A package with extras that request its own extras: the base requests
+# p[core], p[a] and p[b] request each other and p[all] requests p[a].
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "p"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+dependencies = [{ name = "p", extra = ["core"] }]
+wheels = [{ url = "https://example.org/p-1.0-py3-none-any.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
+
+[package.optional-dependencies]
+a = [
+    { name = "p", extra = ["b"] },
+    { name = "r" },
+]
+all = [{ name = "p", extra = ["a"] }]
+b = [
+    { name = "p", extra = ["a"] },
+    { name = "s" },
+]
+core = [{ name = "q" }]
+
+[[package]]
+name = "q"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+wheels = [{ url = "https://example.org/q-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
+
+[[package]]
+name = "r"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+wheels = [{ url = "https://example.org/r-1.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
+
+[[package]]
+name = "root"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [{ name = "p", extra = ["all"] }]
+
+[[package]]
+name = "s"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+wheels = [{ url = "https://example.org/s-1.0-py3-none-any.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]

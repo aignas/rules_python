@@ -43,6 +43,10 @@ def _impl(rctx):
         requirement_cycles = rctx.attr.groups,
         platform_config_settings = rctx.attr.platform_config_settings,
         target_platforms = rctx.attr.target_platforms,
+        package_deps = {
+            key: json.decode(value)
+            for key, value in rctx.attr.package_deps.items()
+        },
     )
     for path, contents in aliases.items():
         rctx.file(path, contents)
@@ -93,6 +97,14 @@ hub_repository = repository_rule(
             doc = """
 Make the aliases of the packages that are not in `public_packages` visible only
 to the wheel repositories.
+""",
+        ),
+        "package_deps": attr.string_dict(
+            mandatory = False,
+            doc = """
+The JSON encoded dependency graph of each package if the hub has it instead of
+the wheel repositories, see `hub_graph`. It is JSON like `whl_map`, because the
+graph is nested.
 """,
         ),
         "packages": attr.string_list(

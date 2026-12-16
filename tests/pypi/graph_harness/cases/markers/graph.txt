@@ -1,0 +1,34 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //_markers:platform_machine_aarch64_and_sys_platfor_c9ddde76
+//_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:sys_platform_linux_56c5cd2b
+//_markers:is_sys_platform_win32_698a1bc4_true
+    //_markers:sys_platform_win32_698a1bc4
+//_markers:platform_machine_aarch64_and_sys_platfor_c9ddde76
+//_markers:sys_platform_linux_56c5cd2b
+//_markers:sys_platform_win32_698a1bc4
+//a:[]
+    //_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:is_sys_platform_win32_698a1bc4_true
+    //b:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //c:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //d:[]
+    //f:[] if //_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //g:[] if //_markers:is_sys_platform_win32_698a1bc4_true
+//b:[]
+    //b:_no_wheel_for_current_config
+//b:_no_wheel_for_current_config
+//c:[]
+    //c:_no_wheel_for_current_config
+//c:_no_wheel_for_current_config
+//d:[]
+//f:[]
+    //f:_no_wheel_for_current_config
+//f:_no_wheel_for_current_config
+//g:[]
+    //g:_no_wheel_for_current_config
+//g:_no_wheel_for_current_config

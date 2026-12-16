@@ -17,6 +17,7 @@
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("//python/private:envvars.bzl", "envvars")  # buildifier: disable=bzl-visibility
 load("//python/private:repo_utils.bzl", "repo_utils")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:lock_model.bzl", "lock_dep")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:parse_requirements.bzl", "select_requirement", _parse_requirements = "parse_requirements")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_env.bzl", pep508_env = "env")  # buildifier: disable=bzl-visibility
 load("//tests/support/mocks:mocks.bzl", "mocks")
@@ -107,7 +108,7 @@ bar==0.0.1 --hash=sha256:deadb00f
             {"name":"foo","version":"0.0.1","source":{"registry":"https://pypi.org/simple"},"wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]}
         ]}""",
         "uv_lock_empty": """{"package":[]}""",
-        "uv_lock_foo": """{"package":[{"dependencies":[{"extra":"extra","name":"bar"}],"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"0.0.1","wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]}]}""",
+        "uv_lock_foo": """{"package":[{"dependencies":[{"extra":["extra"],"name":"bar"}],"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"0.0.1","wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]}]}""",
         "uv_lock_foo_bar": """{"package":[{"name":"bar","version":"0.0.1","source":{"registry":"https://pypi.org/simple"},"sdist":{"hash":"sha256:deadb00f","url":"https://files.pythonhosted.org/packages/bar-0.0.1.tar.gz"}},{"name":"foo","version":"0.0.1","source":{"registry":"https://pypi.org/simple"},"wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]}]}""",
         "uv_lock_foo_dep_extra": """{"package":[{"name":"bar","version":"0.0.2","source":{"registry":"https://pypi.org/simple"},"wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/bar-0.0.2-py3-none-any.whl"}]},{"name":"foo","version":"0.0.1","source":{"registry":"https://pypi.org/simple"},"dependencies":[{"name":"bar","extra":["extra1"]}],"wheels":[{"hash":"sha256:baadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]}]}""",
         "uv_lock_foo_multi_versions": """{"package":[{"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"0.0.1","wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl"}]},{"name":"foo","source":{"registry":"https://pypi.org/simple"},"version":"0.0.2","wheels":[{"hash":"sha256:deadb11f","url":"https://files.pythonhosted.org/packages/foo-0.0.2-py3-none-any.whl"}]}]}""",
@@ -1137,6 +1138,8 @@ def _test_uv_lock_consistent(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1165,6 +1168,8 @@ def _test_uv_lock_primary_source(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1201,6 +1206,8 @@ def _test_uv_lock_url_sdist(env):
                     digest = "sha256:feedcafe",
                     url = "https://example.org/archive/0123abcd.tar.gz",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1441,6 +1448,8 @@ def _test_uv_lock_non_sha256_hash(env):
                     digest = "sha512:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1469,6 +1478,8 @@ def _test_uv_lock_primary_source_multiple_versions(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
                 struct(
                     distribution = "foo",
@@ -1479,6 +1490,8 @@ def _test_uv_lock_primary_source_multiple_versions(env):
                     digest = "sha256:deadb11f",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.2-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1507,6 +1520,8 @@ def _test_uv_lock_primary_source_with_extras(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1535,6 +1550,8 @@ def _test_uv_lock_primary_source_includes_virtual(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1584,6 +1601,8 @@ def _test_uv_lock_cross_consistent(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1612,6 +1631,8 @@ def _test_uv_lock_vcs_entry(env):
                     digest = "",
                     url = "",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1640,6 +1661,8 @@ def _test_uv_lock_vcs_entry_subdirectory(env):
                     digest = "",
                     url = "",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1668,6 +1691,8 @@ def _test_uv_lock_rules_python_pkg_not_skipped(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/rules_python-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1701,6 +1726,8 @@ def _test_uv_lock_no_consistency_check(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {"": [lock_dep(name = "bar", extras = ["extra"])]},
+                    marker = "",
                 ),
             ],
         ),
@@ -1729,6 +1756,8 @@ def _test_uv_lock_multiple_packages(env):
                     digest = "sha256:deadb00f",
                     url = "https://files.pythonhosted.org/packages/bar-0.0.1.tar.gz",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1747,6 +1776,8 @@ def _test_uv_lock_multiple_packages(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1776,6 +1807,8 @@ def _test_uv_lock_with_extra_pip_args(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {"": [lock_dep(name = "bar", extras = ["extra"])]},
+                    marker = "",
                 ),
             ],
         ),
@@ -1808,6 +1841,8 @@ def _test_uv_lock_multi_os_with_requirements(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {"": [lock_dep(name = "bar", extras = ["extra"])]},
+                    marker = "",
                 ),
             ],
         ),
@@ -1836,6 +1871,8 @@ def _test_uv_lock_extras_optional_deps(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {"extra1": [], "extra2": []},
+                    marker = "",
                 ),
             ],
         ),
@@ -1864,6 +1901,8 @@ def _test_uv_lock_extras_dep_edge(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/bar-0.0.2-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1882,6 +1921,8 @@ def _test_uv_lock_extras_dep_edge(env):
                     digest = "sha256:baadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {"": [lock_dep(name = "bar", extras = ["extra1"])]},
+                    marker = "",
                 ),
             ],
         ),
@@ -1917,6 +1958,8 @@ def _test_uv_lock_wheel_dedup_single_version(env):
                     digest = "sha256:aaa",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-cp39-cp39-manylinux_2_17_x86_64.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -1963,6 +2006,8 @@ def _test_uv_lock_wheel_dedup_resolution_markers(env):
                     digest = "sha256:aaa",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-cp39-cp39-manylinux_2_17_x86_64.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "sys_platform == 'linux'",
                 ),
                 struct(
                     distribution = "foo",
@@ -1973,6 +2018,8 @@ def _test_uv_lock_wheel_dedup_resolution_markers(env):
                     digest = "sha256:ccc",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.2-cp39-cp39-macosx_11_0_arm64.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "sys_platform == 'darwin'",
                 ),
             ],
         ),
@@ -2001,6 +2048,8 @@ def _test_uv_lock_requires_dist_extras(env):
                     digest = "sha256:deadbeef",
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-py3-none-any.whl",
                     yanked = None,
+                    deps = {},
+                    marker = "",
                 ),
             ],
         ),
@@ -2389,6 +2438,88 @@ def _test_uv_lock_root_extra_enabled_by_dev_group(env):
     env.expect.that_collection(got["colorama"].srcs[0].target_platforms).contains_exactly(["linux_x86_64", "osx_aarch64"])
 
 _tests.append(_test_uv_lock_root_extra_enabled_by_dev_group)
+
+def _test_uv_lock_deps(env):
+    got = _parse_uv_graph([
+        _uv_graph_package("root", source = {"virtual": "."}, dependencies = [
+            {"name": "Foo"},
+        ]),
+        _uv_graph_package(
+            "Foo",
+            dependencies = [
+                {"name": "Bar_Baz"},
+                {"marker": "sys_platform == 'linux'", "name": "qux"},
+                {"extra": ["Fast", "socks"], "name": "quux"},
+                {
+                    "marker": "sys_platform == 'linux'",
+                    "name": "num",
+                    "version": "1.0",
+                },
+                {
+                    "marker": "sys_platform == 'darwin'",
+                    "name": "num",
+                    "version": "2.0",
+                },
+            ],
+            **{"optional-dependencies": {"Speed_Up": [
+                {"marker": "python_version >= '3.10'", "name": "uvloop"},
+            ]}}
+        ),
+        _uv_graph_package("bar-baz"),
+        _uv_graph_package("qux"),
+        _uv_graph_package("quux", **{"optional-dependencies": {
+            "fast": [],
+            "socks": [{"name": "pysocks"}],
+        }}),
+        _uv_graph_package("pysocks"),
+        _uv_graph_package("uvloop"),
+        _uv_graph_package(
+            "num",
+            version = "1.0",
+            **{"resolution-markers": ["sys_platform == 'linux'"]}
+        ),
+        _uv_graph_package(
+            "num",
+            version = "2.0",
+            dependencies = [{"name": "bar-baz"}],
+            **{"resolution-markers": ["sys_platform == 'darwin'"]}
+        ),
+    ])
+
+    env.expect.that_dict({
+        name: [(s.target_platforms, s.deps) for s in pkg.srcs]
+        for name, pkg in got.items()
+    }).contains_exactly({
+        "bar_baz": [(["linux_x86_64", "osx_aarch64"], {})],
+        "foo": [(["linux_x86_64", "osx_aarch64"], {
+            "": [
+                lock_dep(name = "bar_baz"),
+                lock_dep(name = "qux", marker = "sys_platform == 'linux'"),
+                lock_dep(name = "quux", extras = ["fast", "socks"]),
+                lock_dep(name = "num", marker = "sys_platform == 'linux'"),
+                lock_dep(name = "num", marker = "sys_platform == 'darwin'"),
+            ],
+            "speed_up": [
+                lock_dep(name = "uvloop", marker = "python_version >= '3.10'"),
+            ],
+        })],
+        "num": [
+            (["linux_x86_64"], {}),
+            (["osx_aarch64"], {"": [lock_dep(name = "bar_baz")]}),
+        ],
+        "pysocks": [(["linux_x86_64", "osx_aarch64"], {})],
+        "quux": [(["linux_x86_64", "osx_aarch64"], {
+            "fast": [],
+            "socks": [lock_dep(name = "pysocks")],
+        })],
+        "qux": [(["linux_x86_64"], {})],
+        "root": [(["linux_x86_64", "osx_aarch64"], {
+            "": [lock_dep(name = "foo")],
+        })],
+        "uvloop": [(["linux_x86_64", "osx_aarch64"], {})],
+    })
+
+_tests.append(_test_uv_lock_deps)
 
 def _test_uv_lock_bare_linux_platform_wheels(env):
     """Wheels with bare `linux_<arch>` platform tags are selected when compatible."""
