@@ -1227,6 +1227,61 @@ def _test_graph_targets_variants(env):
 
 _tests.append(_test_graph_targets_variants)
 
+def _test_graph_targets_group(env):
+    got = _graph_pkg_aliases(
+        actual = _extras_actual({"linux_x86_64": ("repo", [])}),
+        graph = {
+            "extras": ["fast"],
+            "variants": [{
+                "deps": {"": {"bar": ""}, "fast": {"baz": "linux_1"}},
+                "repos": ["repo"],
+            }],
+        },
+        group_name = "Group",
+        group_extras = ["", "socks"],
+    )
+
+    # The members of the group are the libraries of the graph without the
+    # dependencies on the group, which the hub drops from the graph.
+    env.expect.that_dict({
+        name: lib["deps"]
+        for name, lib in got.libraries.items()
+    }).contains_exactly({
+        "[]": ["//_groups:group_pkg", ":_[]"],
+        "[fast]": ["//_groups:group_pkg", ":_[fast]"],
+        "[socks]": ["//_groups:group_pkg", ":_[socks]"],
+        "_[]": [":srcs", "//bar:[]"],
+        "_[fast]": [":_[]", {
+            "//_markers:is_linux_1_true": ["//baz:[]"],
+            "//conditions:default": [],
+        }],
+        "_[socks]": [":_[]"],
+        "_pkg": [":_[]", ":_[socks]"],
+    })
+    env.expect.that_dict({
+        name: whl["srcs"]
+        for name, whl in got.wheels.items()
+    }).contains_exactly({
+        "_whl": [":_whl_member[]", ":_whl_member[socks]"],
+        "_whl[]": ["//_groups:group_whl", ":_whl_member[]"],
+        "_whl[fast]": ["//_groups:group_whl", ":_whl_member[fast]"],
+        "_whl[socks]": ["//_groups:group_whl", ":_whl_member[socks]"],
+        "_whl_member[]": [":whl_file"],
+        "_whl_member[fast]": [":_whl_member[]"],
+        "_whl_member[socks]": [":_whl_member[]"],
+    })
+
+    # The other packages of the hub depend on the wheels of the extras.
+    env.expect.that_dict(got.wheels["_whl[fast]"]).contains_at_least({
+        "visibility": ["//:__subpackages__"],
+    })
+    env.expect.that_dict(got.aliases).contains_at_least({
+        "pkg": ":[]",
+        "whl": ":_whl[]",
+    })
+
+_tests.append(_test_graph_targets_group)
+
 def pkg_aliases_test_suite(name):
     """Create the test suite.
 
