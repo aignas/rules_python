@@ -75,7 +75,7 @@ def _test_conflict_markers(env):
 
 _tests.append(_test_conflict_markers)
 
-def _test_versions_are_variants(env):
+def _test_versions_are_one_variant(env):
     graph = hub_graph(
         lock_deps = {"foo": {
             "repo_1": struct(version = "1.0", deps = {}),
@@ -84,14 +84,13 @@ def _test_versions_are_variants(env):
         extras = {},
     )
 
-    # The same dependencies of different versions are separate variants, so
-    # that the targets have the version in the tags.
+    # The same dependencies of different versions are one variant, which has
+    # no version.
     env.expect.that_collection(graph.packages["foo"]["variants"]).contains_exactly([
-        {"deps": {}, "repos": ["repo_1"], "version": "1.0"},
-        {"deps": {}, "repos": ["repo_2"], "version": "2.0"},
+        {"deps": {}, "repos": ["repo_1", "repo_2"], "version": ""},
     ])
 
-_tests.append(_test_versions_are_variants)
+_tests.append(_test_versions_are_one_variant)
 
 def hub_graph_test_suite(name):
     """Create the test suite.

@@ -194,20 +194,33 @@ def hub_graph(*, lock_deps, extras):
             sorted_targets = {}
             for extra, edges in sorted(targets.items()):
                 sorted_targets[extra] = {n: edges[n] for n in sorted(edges)}
-            key = json.encode([entry.version, sorted_targets])
-            variants.setdefault(key, struct(
+
+            # The entries with the same dependencies are one variant, also if
+            # their versions differ, e.g. for each Python version, so that
+            # there are fewer targets.
+            key = json.encode(sorted_targets)
+            variant = variants.setdefault(key, struct(
                 deps = sorted_targets,
                 repos = [],
-                version = entry.version,
-            )).repos.append(repo)
+                versions = {},
+            ))
+            variant.repos.append(repo)
+            variant.versions[entry.version] = None
         variants_by_package[name] = variants
 
     packages = {}
     for name in sorted(variants_by_package):
-        variants = [
-            {"deps": v.deps, "repos": sorted(v.repos), "version": v.version}
-            for v in variants_by_package[name].values()
-        ]
+        variants = []
+        for v in variants_by_package[name].values():
+            # The version is only known if all of the entries have the same.
+            version = ""
+            if len(v.versions) == 1:
+                version = v.versions.keys()[0]
+            variants.append({
+                "deps": v.deps,
+                "repos": sorted(v.repos),
+                "version": version,
+            })
         packages[name] = {
             "extras": sorted(all_extras.get(name, {})),
             "variants": sorted(variants, key = lambda v: v["repos"]),
