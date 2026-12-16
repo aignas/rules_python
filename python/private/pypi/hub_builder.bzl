@@ -336,9 +336,10 @@ def _simplify_markers(self, packages):
     """Write the markers of the graph in one way and drop the true ones.
 
     The markers are written as `pypackaging` writes them, so that the hub has
-    one marker setting for the same marker written in different ways, and the
+    one marker setting for the same marker written in different ways, the
     markers that are true on all of the platforms of the hub are dropped, so
-    that their dependencies need no setting at all.
+    that their dependencies need no setting at all, and the dependencies with
+    markers that are false on all of them are dropped.
 
     Args:
         self: the builder.
@@ -366,17 +367,29 @@ def _simplify_markers(self, packages):
                         continue
                     if marker not in simplified:
                         simplified[marker] = _simplify_marker(marker, envs)
-                    deps[node] = simplified[marker]
+                    if simplified[marker] == None:
+                        deps.pop(node)
+                    else:
+                        deps[node] = simplified[marker]
 
 def _simplify_marker(marker, envs):
-    """Return `""` if the marker is true in all envs, else its canonical form."""
-    always = bool(envs)
+    """Return the canonical form of the marker.
+
+    Args:
+        marker: {type}`str` the marker.
+        envs: {type}`list[dict[str, str]]` the environments of the hub.
+
+    Returns:
+        {type}`str | None` `""` if the marker is true in all of the envs,
+        `None` if it is false in all of them, else its canonical form.
+    """
+    values = {}
     for env_ in envs:
-        if not evaluate(marker, env = env_):
-            always = False
-            break
-    if always:
+        values[bool(evaluate(marker, env = env_))] = None
+    if values.keys() == [True]:
         return ""
+    if values.keys() == [False]:
+        return None
     return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):

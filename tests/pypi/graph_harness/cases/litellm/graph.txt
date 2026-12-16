@@ -1,11 +1,8 @@
 # The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
 # Update with: bazel run //tests/pypi/graph_harness:update
 
-//_markers:is_python_full_version_3_11_20dfb21e_true
-    //_markers:python_full_version_3_11_20dfb21e
 //_markers:is_sys_platform_win32_698a1bc4_true
     //_markers:sys_platform_win32_698a1bc4
-//_markers:python_full_version_3_11_20dfb21e
 //_markers:sys_platform_win32_698a1bc4
 //aiohappyeyeballs:[]
 //aiohttp:[]
@@ -30,9 +27,7 @@
     //pycparser:[]
 //click:[]
 //cryptography:[]
-    //_markers:is_python_full_version_3_11_20dfb21e_true
     //cffi:[]
-    //typing_extensions:[] if //_markers:is_python_full_version_3_11_20dfb21e_true
 //filelock:[]
 //frozenlist:[]
 //h11:[]
@@ -89,8 +84,6 @@
     //pydantic:[]
     //typing_extensions:[]
 //multidict:[]
-    //_markers:is_python_full_version_3_11_20dfb21e_true
-    //typing_extensions:[] if //_markers:is_python_full_version_3_11_20dfb21e_true
 //opentelemetry_api:[]
     //typing_extensions:[]
 //propcache:[]
@@ -103,8 +96,6 @@
 //pydantic_core:[]
     //typing_extensions:[]
 //pyjwt:[]
-    //_markers:is_python_full_version_3_11_20dfb21e_true
-    //typing_extensions:[] if //_markers:is_python_full_version_3_11_20dfb21e_true
 //pyjwt:[crypto]
     //cryptography:[]
     //pyjwt:[]
@@ -128,10 +119,8 @@
 //typing_inspection:[]
     //typing_extensions:[]
 //uvicorn:[]
-    //_markers:is_python_full_version_3_11_20dfb21e_true
     //click:[]
     //h11:[]
-    //typing_extensions:[] if //_markers:is_python_full_version_3_11_20dfb21e_true
 //yarl:[]
     //idna:[]
     //multidict:[]

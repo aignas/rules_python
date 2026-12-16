@@ -2491,6 +2491,8 @@ def _test_uv_lock_graph_markers(env):
         _lock_pkg("foo", dependencies = [
             # True on all of the platforms of the hub.
             {"marker": "python_full_version < '3.11' or python_full_version >= '3.11'", "name": "bar"},
+            # False on all of the platforms of the hub.
+            {"marker": "python_full_version < '3.11'", "name": "quux"},
             # The same marker written in two ways.
             {"marker": "sys_platform=='linux'", "name": "baz"},
             {"marker": "sys_platform == \"linux\"", "name": "qux"},
@@ -2498,8 +2500,10 @@ def _test_uv_lock_graph_markers(env):
         _lock_pkg("bar", digest = "ba44"),
         _lock_pkg("baz", digest = "ba22"),
         _lock_pkg("qux", digest = "c0c0"),
+        _lock_pkg("quux", digest = "c1c1"),
     ])
 
+    # The dependency that is not on any platform is dropped.
     pypi.package_deps().contains_at_least({
         "foo": {
             "extras": [],
