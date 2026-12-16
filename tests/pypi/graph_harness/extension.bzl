@@ -18,18 +18,19 @@ load(
 )
 
 # The targets of a whl repository that the hub aliases point to, see
-# `pkg_aliases`.
+# `pkg_aliases`. The `srcs` target is a `py_library`, see `_DUMMY_WHL_BUILD`.
 _WHL_TARGETS = [
     "data",
     "dist_info",
     "extracted_whl_files",
-    "srcs",
     "whl_file",
 ]
 
 _DUMMY_WHL_BUILD = """\
 # A dummy whl repository of the graph harness, see
 # //tests/pypi/graph_harness:README.md.
+
+load("{py_library}", "py_library")
 
 [
     filegroup(
@@ -38,19 +39,40 @@ _DUMMY_WHL_BUILD = """\
     )
     for name in {targets}
 ]
+
+# The file is named after the repository, so that the analysis tests can tell
+# which whl repositories a target depends on.
+py_library(
+    name = "srcs",
+    srcs = ["{repo}.py"],
+    visibility = ["//visibility:public"],
+)
+"""
+
+_DUMMY_WHL_PY = """\
+# The source of a dummy whl repository of the graph harness for {filename}.
 """
 
 def _dummy_whl_library_impl(rctx):
     rctx.file("BUILD.bazel", _DUMMY_WHL_BUILD.format(
-        targets = repr(rctx.attr.targets),
+        py_library = str(Label("//python:py_library.bzl")),
+        repo = rctx.attr.repo,
+        targets = repr(_WHL_TARGETS),
     ))
+    rctx.file(
+        rctx.attr.repo + ".py",
+        _DUMMY_WHL_PY.format(filename = rctx.attr.filename),
+    )
 
 _dummy_whl_library = repository_rule(
     implementation = _dummy_whl_library_impl,
     attrs = {
-        "targets": attr.string_list(mandatory = True),
+        # The filename of the wheel, e.g. `foo-1.0-py3-none-any.whl`.
+        "filename": attr.string(),
+        # The apparent name of the repository.
+        "repo": attr.string(mandatory = True),
     },
-    doc = "A whl repository with empty targets.",
+    doc = "A whl repository with empty targets and an empty `py_library`.",
 )
 
 _CASES_BZL = """\
@@ -132,8 +154,12 @@ def _graph_harness_impl(module_ctx):
         enable_pipstar_extract = rp_config.bazel_8_or_later,
     )
 
-    for name in mods.whl_libraries:
-        _dummy_whl_library(name = name, targets = _WHL_TARGETS)
+    for name, args in mods.whl_libraries.items():
+        _dummy_whl_library(
+            name = name,
+            filename = args.get("filename", ""),
+            repo = name,
+        )
 
     cases = {}
     for hub_name in mods.hub_whl_map:

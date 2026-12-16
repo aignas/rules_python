@@ -1,5 +1,6 @@
 load("//python:py_binary.bzl", "py_binary")
 load(":graph_harness.bzl", "graph_harness_tests")
+load(":hub_analysis_tests.bzl", "hub_analysis_test_suite")
 
 exports_files(glob(["cases/*/uv.lock"]))
 
@@ -16,3 +17,5 @@ py_binary(
 )
 
 graph_harness_tests(name = "graph_harness")
+
+hub_analysis_test_suite(name = "hub_analysis_tests")

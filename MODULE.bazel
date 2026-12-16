@@ -539,8 +539,18 @@ _GRAPH_HARNESS_CASES = {
     for case, attrs in _GRAPH_HARNESS_CASES.items()
 ]
 
-# The hubs are used by the genquery targets in this repo.
-use_repo(graph_harness, "graph_harness_cases")
+# The genquery targets of the hubs and the hubs of the analysis tests in
+# tests/pypi/graph_harness/hub_analysis_tests.bzl.
+use_repo(
+    graph_harness,
+    "graph_harness_cases",
+    "graph_harness_cycle_group",
+    "graph_harness_extras_chain",
+    "graph_harness_forked_versions",
+    "graph_harness_markers",
+    "graph_harness_mixed_platforms",
+    "graph_harness_self_extras",
+)
 
 # Bazel integration test setup below
 

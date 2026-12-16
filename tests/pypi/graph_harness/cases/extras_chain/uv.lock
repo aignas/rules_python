@@ -8,7 +8,7 @@ requires-python = ">=3.12"
 name = "a"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/a-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000001" }]
+wheels = [{ url = "https://example.org/a-1.0-py3-none-any.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
 
 [package.optional-dependencies]
 x = [{ name = "b", extra = ["y"] }]
@@ -18,7 +18,7 @@ name = "b"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
 dependencies = [{ name = "c" }]
-wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000002" }]
+wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
 
 [package.optional-dependencies]
 unused = [{ name = "e" }]
@@ -28,7 +28,7 @@ y = [{ name = "c", extra = ["z"] }]
 name = "c"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000003" }]
+wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
 
 [package.optional-dependencies]
 z = [{ name = "d" }]
@@ -37,13 +37,13 @@ z = [{ name = "d" }]
 name = "d"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/d-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000004" }]
+wheels = [{ url = "https://example.org/d-1.0-py3-none-any.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]
 
 [[package]]
 name = "e"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/e-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000005" }]
+wheels = [{ url = "https://example.org/e-1.0-py3-none-any.whl", hash = "sha256:5555555555555555555555555555555555555555555555555555555555555555" }]
 
 [[package]]
 name = "root"

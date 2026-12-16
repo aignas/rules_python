@@ -16,7 +16,7 @@ dependencies = [
     { name = "b", version = "1.0", source = { registry = "https://example.org/simple" }, marker = "sys_platform == 'linux'" },
     { name = "b", version = "2.0", source = { registry = "https://example.org/simple" }, marker = "sys_platform != 'linux'" },
 ]
-wheels = [{ url = "https://example.org/a-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000001" }]
+wheels = [{ url = "https://example.org/a-1.0-py3-none-any.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
 
 [[package]]
 name = "b"
@@ -26,7 +26,7 @@ resolution-markers = [
     "sys_platform == 'linux'",
 ]
 dependencies = [{ name = "c", marker = "sys_platform == 'linux'" }]
-wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000002" }]
+wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
 
 [[package]]
 name = "b"
@@ -35,13 +35,13 @@ source = { registry = "https://example.org/simple" }
 resolution-markers = [
     "sys_platform != 'linux'",
 ]
-wheels = [{ url = "https://example.org/b-2.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000003" }]
+wheels = [{ url = "https://example.org/b-2.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
 
 [[package]]
 name = "c"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000004" }]
+wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]
 
 [[package]]
 name = "root"

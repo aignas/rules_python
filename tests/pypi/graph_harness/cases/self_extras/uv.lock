@@ -9,7 +9,7 @@ name = "p"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
 dependencies = [{ name = "p", extra = ["core"] }]
-wheels = [{ url = "https://example.org/p-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000001" }]
+wheels = [{ url = "https://example.org/p-1.0-py3-none-any.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
 
 [package.optional-dependencies]
 a = [
@@ -27,13 +27,13 @@ core = [{ name = "q" }]
 name = "q"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/q-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000002" }]
+wheels = [{ url = "https://example.org/q-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
 
 [[package]]
 name = "r"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/r-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000003" }]
+wheels = [{ url = "https://example.org/r-1.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
 
 [[package]]
 name = "root"
@@ -45,4 +45,4 @@ dependencies = [{ name = "p", extra = ["all"] }]
 name = "s"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/s-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000004" }]
+wheels = [{ url = "https://example.org/s-1.0-py3-none-any.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]

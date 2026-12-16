@@ -34,6 +34,24 @@ The tests are fast and need no network, so they run with
   (`//_groups`) are in the graph when the hub has them.
 * `diff_test` compares the result with `cases/<case>/graph.txt`.
 
+## Analysis tests for each platform
+
+The golden files show the edges and their conditions, but not which packages
+a target gets on a platform. Each whl repository of the harness has a
+`py_library` named `srcs` with one empty file named after the repository, so
+the `PyInfo.transitive_sources` of a hub target list the whl repositories that
+it uses.
+
+`hub_analysis_tests.bzl` has a table of hub targets of the synthetic cases,
+e.g. an extra, a dependency with a marker, a forked package and a package with
+the wheels of one platform, with a target platform from
+`//tests/support/platforms` and the whl repositories that the target must
+use. The analysis tests set `--platforms` and the Python version flag, so they
+check the `select()` of the hub on platforms other than the host.
+
+The hubs of the analysis tests are in the `use_repo` of `graph_harness` in the
+root `MODULE.bazel`.
+
 ## Run the tests
 
 ```shell
@@ -109,3 +127,8 @@ The cases are trimmed from the `uv.lock` files of these projects:
   graph. The `_whl[...]` filegroups, the `pkg`/`whl` aliases and which wheel
   each platform gets are not.
 * The whl repositories are empty, so the tests cannot build or run anything.
+* A target that uses a package without a wheel for the platform is
+  incompatible, so its analysis test is skipped instead of checked. With
+  `--@rules_python//python/config_settings:unavailable_package_mode=fail_at_execution`
+  the analysis of the `[]` target of such a package fails, because its `srcs`
+  are the `_no_wheel_for_current_config` target without Python files.

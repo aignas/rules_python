@@ -9,7 +9,7 @@ requires-python = ">=3.12"
 name = "a"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/a-1.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000001" }]
+wheels = [{ url = "https://example.org/a-1.0-py3-none-manylinux_2_17_x86_64.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
 
 [[package]]
 name = "b"
@@ -19,19 +19,19 @@ dependencies = [
     { name = "a" },
     { name = "c" },
 ]
-wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000002" }]
+wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
 
 [[package]]
 name = "c"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000003" }]
+wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
 
 [[package]]
 name = "d"
 version = "1.0"
 source = { registry = "https://example.org/simple" }
-wheels = [{ url = "https://example.org/d-1.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:0000000000000000000000000000000000000000000000000000000000000004" }]
+wheels = [{ url = "https://example.org/d-1.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]
 
 [[package]]
 name = "root"
