@@ -131,6 +131,18 @@ def _redact_userinfo(text):
 
     return "://".join(redacted)
 
+_SECRET_PARAMS = [
+    "access_token",
+    "api_key",
+    "auth",
+    "key",
+    "password",
+    "secret",
+    "sig",
+    "signature",
+    "token",
+]
+
 def _strip_credentials(url):
     """Return the URL without the user info, the query and the fragment.
 
@@ -148,7 +160,15 @@ def _strip_credentials(url):
         {type}`str` the URL without the user info, the query and the
         fragment.
     """
-    url = url.partition("#")[0].partition("?")[0]
+    url, _, _ = url.partition("#")
+    url, qsep, query = url.partition("?")
+    params = []
+    for param in query.split("&") if query else []:
+        key, eq, _ = param.partition("=")
+        if key.lower() in _SECRET_PARAMS:
+            param = key + eq + "***"
+        params.append(param)
+    query = "&".join(params)
     scheme, sep, rest = url.partition("://")
     if not sep:
         # A URL without a scheme, e.g. `user:password@host/simple`.
@@ -160,7 +180,7 @@ def _strip_credentials(url):
     _, at, host = authority.rpartition("@")
     if at:
         authority = host
-    return scheme + sep + authority + slash + path
+    return scheme + sep + authority + slash + path + qsep + query
 
 urllib = struct(
     is_absolute = _is_downloadable,
