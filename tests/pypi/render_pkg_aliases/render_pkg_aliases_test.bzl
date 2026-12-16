@@ -189,6 +189,21 @@ pkg_aliases(
 
 _tests.append(_test_graph)
 
+def _test_graph_without_markers(env):
+    actual = render_pkg_aliases(
+        aliases = {"foo": {whl_config_setting(version = "3.12"): "pypi_312_foo"}},
+        package_deps = {"foo": {
+            "extras": [],
+            "variants": [{"deps": {}, "repos": ["pypi_312_foo"], "version": "1.0"}],
+        }},
+    )
+
+    # There are no marker settings if all of the dependencies are on all of
+    # the platforms.
+    env.expect.that_collection(actual.keys()).contains_exactly(["foo/BUILD.bazel"])
+
+_tests.append(_test_graph_without_markers)
+
 def _test_hidden_aliases(env):
     actual = render_pkg_aliases(
         aliases = {

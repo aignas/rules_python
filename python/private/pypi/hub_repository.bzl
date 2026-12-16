@@ -103,7 +103,8 @@ to the wheel repositories.
             mandatory = False,
             doc = """
 The JSON encoded dependency graph of each package if the hub has it instead of
-the wheel repositories, see `hub_graph`.
+the wheel repositories, see `hub_graph`. It is JSON like `whl_map`, because the
+graph is nested.
 """,
         ),
         "packages": attr.string_list(

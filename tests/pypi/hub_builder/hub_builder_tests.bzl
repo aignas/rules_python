@@ -2599,6 +2599,52 @@ def _test_uv_lock_graph_conflict_marker(env):
 
 _tests.append(_test_uv_lock_graph_conflict_marker)
 
+def _test_uv_lock_graph_group_warnings(env):
+    logs = []
+    builder = hub_builder(
+        env,
+        debug = True,
+        log_printer = lambda key, message: logs.append((key.strip(), message)),
+    )
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {"uv.lock": json.encode({"package": [
+                _lock_pkg("foo", dependencies = [{"extra": ["y"], "name": "bar"}]),
+                _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}], **{
+                    "optional-dependencies": {"y": [{"name": "baz"}]},
+                }),
+                _lock_pkg("baz", digest = "ba22"),
+            ]})},
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+            experimental_requirement_cycles = {"group": ["foo", "bar"]},
+        ),
+    )
+    pypi = builder.build()
+
+    # The whl repositories do not depend on the hub or on its groups.
+    pypi.whl_libraries().contains_at_least({
+        "pypi_315_bar_py3_none_any_ba44": {
+            "filename": "bar-1.0-py3-none-any.whl",
+            "files_only": True,
+            "index_url": "https://pypi.org/simple/bar",
+            "integrity": "sha256-ukQ=",
+            "urls": ["https://example.org/bar-1.0-py3-none-any.whl"],
+        },
+    })
+
+    # The group library only has `bar`, so the deps of `bar[y]` are missing.
+    warnings = [m for k, m in logs if "WARN" in k]
+    env.expect.that_str("\n".join(warnings)).contains("add them to the group: bar[y]")
+
+_tests.append(_test_uv_lock_graph_group_warnings)
+
 def hub_builder_test_suite(name):
     """Create the test suite.
 

@@ -331,8 +331,9 @@ The dependencies are the ones that `uv` locked, which can differ from the
   extra of another package of the group that is not a member of the group is
   missing and a warning names it.
 * The wheel repositories have no `pkg` or `[<extra>]` targets, so the
-  `additive_build_content` of {obj}`pip.whl_mods` that refers to them has to
-  use the targets of the hub instead.
+  `additive_build_content` of {obj}`pip.whl_mods` and other direct references
+  to the wheel repositories have to use the targets of the hub instead, which
+  are only visible outside of the hub for the exposed packages.
 
 The hubs that mix `uv.lock` and requirements files, and `pip_parse` in
 `WORKSPACE`, keep using the `METADATA` files of the wheels.

@@ -908,7 +908,9 @@ def _create_whl_repos(
 def _add_lock_deps(self, whl_name, repo_name, src):
     """Record the version and the edges of the lock entry of a repo."""
     entry = struct(
+        # str: the locked version, empty for the direct references.
         version = _pinned_version(src.requirement_line),
+        # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
     )
     repos = self._lock_deps.setdefault(whl_name, {})
@@ -925,7 +927,8 @@ def _pinned_version(requirement_line):
     """Return the version of a `name==version` line, or `""`."""
     if " @ " in requirement_line:
         return ""
-    return requirement_line.partition("==")[2].partition(" ")[0]
+    version = requirement_line.partition("==")[2].partition(" ")[0]
+    return version.partition(";")[0]
 
 def _merge_extras(srcs):
     """Merge the sources that differ only in the requested extras.

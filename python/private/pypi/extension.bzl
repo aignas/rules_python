@@ -489,7 +489,7 @@ def unified_hub_args(mods):
             # the extra. The hubs with the dependency graph have the targets
             # of the extras in the graph.
             extras = {}
-            graph = mods.hub_package_deps.get(hub_name, {}).get(pkg_name)
+            graph = mods.hub_package_deps.get(hub_name, {}).get(norm_pkg)
             if graph:
                 extras.update({extra_label(e): None for e in graph["extras"]})
             for settings in mods.hub_whl_map[hub_name].get(pkg_name, {}).values():

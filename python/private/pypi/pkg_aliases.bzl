@@ -308,6 +308,8 @@ def pkg_aliases(
 
     group_markers = group_markers or {}
     if graph:
+        if not types.is_dict(actual):
+            fail("BUG: the graph needs the config settings of the repos")
         _graph_package(
             name = name,
             graph = graph,
@@ -590,7 +592,9 @@ def _graph_targets(
                 name = prefix + whl_label(extra),
                 srcs = whl_srcs,
                 data = whl_data + _graph_deps(deps, dep_whl_label, select),
-                **_graph_visibility(private or prefix, ["//:__subpackages__"])
+                # The targets of the variants are internal.
+                **(_graph_visibility(private or prefix, ["//:__subpackages__"]) |
+                   ({"tags": ["manual"]} if prefix else {}))
             )
 
     if len(variants) == 1:
