@@ -3,5 +3,7 @@ name = "pypi-extras-e2e-test"
 version = "0.1.0"
 requires-python = ">=3.14"
 dependencies = [
+    # Depends on colorama only on Windows.
+    "click==8.1.8",
     "requests[socks]==2.32.5",
 ]
