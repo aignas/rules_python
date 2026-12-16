@@ -18,7 +18,7 @@ def _deps(graph, name):
     return graph.packages[name]["variants"][0]["deps"]
 
 def _test_self_extras_without_tables(env):
-    # The extras without a table do not use up the visits of the tables.
+    # The extras without a table add no dependencies.
     graph = _graph({
         "bar": {},
         "foo": {
@@ -38,7 +38,7 @@ def _test_self_extras_without_tables(env):
 
 _tests.append(_test_self_extras_without_tables)
 
-def _test_self_extras_markers_are_widened(env):
+def _test_self_extras_direct_edges(env):
     linux = "sys_platform == 'linux'"
     graph = _graph({
         "bar": {},
@@ -57,7 +57,7 @@ def _test_self_extras_markers_are_widened(env):
         "x": {"foo[y]": linux, "foo[z]": ""},
     })
 
-_tests.append(_test_self_extras_markers_are_widened)
+_tests.append(_test_self_extras_direct_edges)
 
 def _test_self_extras_chain(env):
     linux = "sys_platform == 'linux'"

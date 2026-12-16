@@ -66,9 +66,12 @@ def _package_edges(name, deps):
 
     NOTE: the markers of the dependencies within a component are not used,
     so the targets of a component have its dependencies on more platforms
-    than an installer installs them, e.g. `foo; sys_platform == 'linux'`
-    with `foo[x]` makes the package without extras depend on the
-    dependencies of `x` on all of the platforms.
+    than an installer installs them, e.g. `foo[x]; sys_platform == 'linux'`
+    in the dependencies of `foo` makes the package without extras depend on
+    the dependencies of `x` on all of the platforms. The tables of the
+    extras have no markers for the platforms of the extra, so such a
+    dependency without a wheel for the other platforms makes the package
+    fail to build on them.
 
     Args:
         name: {type}`str` the name of the package.
@@ -114,7 +117,11 @@ def _package_edges(name, deps):
                     continue
                 for e in dep.extras:
                     target = components.get(e)
-                    if not target or target == component or "" in target:
+
+                    # The edges within the component and on the component of
+                    # the package without extras, which is the first member
+                    # of its sorted component, are dropped.
+                    if not target or target[0] in (component[0], ""):
                         continue
 
                     # The targets of a component have the same dependencies,
