@@ -297,4 +297,40 @@ the host platform from the ones locked in `uv.lock`. See the
 `[tool.uv]` settings auto-detection and the {arg}`lock.project` attribute work
 the same way as described in the `uv pip compile` section above.
 
+(uv-lock-deps)=
+### Dependencies from `uv.lock`
+
+With `bzlmod`, if all of the {obj}`pip.parse` calls of a hub use
+{attr}`pip.parse.uv_lock`, then the hub builds the dependency graph of the
+packages from `uv.lock` instead of the `METADATA` files of the wheels. The
+wheel repositories only have the files of the packages, so the dependencies of
+a package are known without downloading anything, and `bazel cquery` only
+downloads the wheels that are selected for the target platform. The
+environment markers of the dependencies are evaluated by config settings that
+all of the packages of the hub share.
+
+The dependencies are the ones that `uv` locked, which can differ from the
+`Requires-Dist` values in the `METADATA` files:
+
+* The `override-dependencies` and `constraint-dependencies` of `[tool.uv]`
+  apply.
+* `uv` drops the dependencies whose markers cannot match with the
+  `requires-python` of the project, so a hub that is configured for a Python
+  version outside of it can miss those dependencies.
+* The patches of {obj}`pip.override` that edit `Requires-Dist` in `METADATA`
+  do not change the dependencies; change `pyproject.toml` and the lock file
+  instead.
+* The dependencies on packages that are not in the hub, e.g. local `path`
+  sources without a URL, are ignored with an info message.
+* The wheel repositories have no `pkg` or `[<extra>]` targets, so the
+  `additive_build_content` of {obj}`pip.whl_mods` that refers to them has to
+  use the targets of the hub instead.
+
+The hubs that mix `uv.lock` and requirements files, and `pip_parse` in
+`WORKSPACE`, keep using the `METADATA` files of the wheels.
+
+:::{versionchanged} VERSION_NEXT_FEATURE
+The `uv.lock` hubs build the dependency graph from the lock file.
+:::
+
 For more documentation see {obj}`lock`.
