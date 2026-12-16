@@ -284,7 +284,8 @@ def _test_uv_lock_hub_graph(env):
         "foo": {
             "extras": [],
             "variants": [{
-                "deps": {"": {"bar": "sys_platform == 'linux'"}},
+                # The marker is true on the only platform of the hub.
+                "deps": {"": {"bar": ""}},
                 "repos": ["pypi_315_foo_py3_none_any_f000"],
                 "version": "1.0",
             }],

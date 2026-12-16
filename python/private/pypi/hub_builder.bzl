@@ -336,6 +336,7 @@ def _package_deps(self):
             "    {}"
         ).format(self.name, "\n    ".join(graph.conflicts)))
         return {}
+    _simplify_markers(self, graph.packages)
     if graph.dropped:
         self._logger.info(lambda: (
             "The dependencies on the packages that are not in the hub '{}' " +
@@ -352,6 +353,53 @@ def _package_deps(self):
             "missing; add them to the group: {}"
         ).format(group_name, self.name, ", ".join(deps)))
     return graph.packages
+
+def _simplify_markers(self, packages):
+    """Write the markers of the graph in one way and drop the true ones.
+
+    The markers are written as `pypackaging` writes them, so that the hub has
+    one marker setting for the same marker written in different ways, and the
+    markers that are true on all of the platforms of the hub are dropped, so
+    that their dependencies need no setting at all.
+
+    Args:
+        self: the builder.
+        packages: {type}`dict[str, dict]` the graph, see `hub_graph`, it is
+            modified.
+    """
+    envs = []
+    for platforms in self._platforms.values():
+        for platform in platforms.values():
+            # The patch version of the interpreter can be any.
+            major_minor = platform.env["python_version"]
+            for patch in ["0", "999"]:
+                full_version = "{}.{}".format(major_minor, patch)
+                envs.append(platform.env | {
+                    "implementation_version": full_version,
+                    "python_full_version": full_version,
+                })
+
+    simplified = {}
+    for graph in packages.values():
+        for variant in graph["variants"]:
+            for deps in variant["deps"].values():
+                for node, marker in deps.items():
+                    if not marker:
+                        continue
+                    if marker not in simplified:
+                        simplified[marker] = _simplify_marker(marker, envs)
+                    deps[node] = simplified[marker]
+
+def _simplify_marker(marker, envs):
+    """Return `""` if the marker is true in all envs, else its canonical form."""
+    always = bool(envs)
+    for env_ in envs:
+        if not evaluate(marker, env = env_):
+            always = False
+            break
+    if always:
+        return ""
+    return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
 
 def _unlisted_group_extras(self, packages):
     """Return the extras of the group packages that the group lacks.

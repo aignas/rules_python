@@ -2458,14 +2458,16 @@ def _test_uv_lock_graph(env):
                 "deps": {
                     "": {
                         "bar": "",
-                        "baz": "sys_platform == 'linux'",
+                        "baz": "sys_platform == \"linux\"",
                     },
                     "fast": {
                         "baz[socks]": "",
-                        "qux": "python_version < '3.20'",
+                        # True on all of the platforms of the hub.
+                        "qux": "",
                     },
                     "speed": {
-                        "qux": "python_version < '3.20'",
+                        # True on all of the platforms of the hub.
+                        "qux": "",
                     },
                 },
                 "repos": ["pypi_315_foo_py3_none_any_f000"],
@@ -2483,6 +2485,37 @@ def _test_uv_lock_graph(env):
     })
 
 _tests.append(_test_uv_lock_graph)
+
+def _test_uv_lock_graph_markers(env):
+    pypi = _graph_hub(env, [
+        _lock_pkg("foo", dependencies = [
+            # True on all of the platforms of the hub.
+            {"marker": "python_full_version < '3.11' or python_full_version >= '3.11'", "name": "bar"},
+            # The same marker written in two ways.
+            {"marker": "sys_platform=='linux'", "name": "baz"},
+            {"marker": "sys_platform == \"linux\"", "name": "qux"},
+        ]),
+        _lock_pkg("bar", digest = "ba44"),
+        _lock_pkg("baz", digest = "ba22"),
+        _lock_pkg("qux", digest = "c0c0"),
+    ])
+
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [{
+                "deps": {"": {
+                    "bar": "",
+                    "baz": "sys_platform == \"linux\"",
+                    "qux": "sys_platform == \"linux\"",
+                }},
+                "repos": ["pypi_315_foo_py3_none_any_deadbeef"],
+                "version": "1.0",
+            }],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_markers)
 
 _FORKED_LOCK = [
     {
