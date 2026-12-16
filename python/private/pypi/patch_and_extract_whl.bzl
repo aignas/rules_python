@@ -39,14 +39,22 @@ def _move_scripts_needing_shebang_rewrite(rctx, entry_points):
             repo_utils.mkdir(rctx, rewrite_bin_dir)
             repo_utils.rename(rctx, script, rctx.path("rewrite-bin/" + script.basename))
 
-def _to_purl(*, index, metadata, filename):
-    """
-    Return the fields of the PyPI PURL from the metadata.
+def to_purl(*, index_url, metadata, filename):
+    """Return the fields of the PyPI PURL from the metadata.
 
     The PURL is built in the generated BUILD file, so that `@package_metadata`
     is not loaded by the repository rules.
 
     https://github.com/package-url/purl-spec/blob/main/types-doc/pypi-definition.md
+
+    Args:
+        index_url: {type}`str` the index URL. A template is omitted, because
+            it is not a URL and the resolved value may have credentials.
+        metadata: {type}`struct` the wheel metadata with `name` and `version`.
+        filename: {type}`str` the distribution filename.
+
+    Returns:
+        {type}`dict[str, str]` the PURL fields.
     """
 
     # https://github.com/package-url/purl-spec/blob/main/types-doc/pypi-definition.md#name-definition
@@ -54,8 +62,10 @@ def _to_purl(*, index, metadata, filename):
         "distribution": normalize_name(metadata.name).replace("_", "-"),
         "version": metadata.version,
     }
-    if index:
-        purl["repository_url"] = index
+
+    # A template is not a URL and the resolved one may have credentials.
+    if index_url and "$" not in index_url:
+        purl["repository_url"] = index_url
     if filename:
         purl["file_name"] = filename
 
@@ -146,8 +156,8 @@ def patch_and_extract_whl(rctx, *, whl_path, logger, sdist_filename = None, whl_
         namespace_package_files = namespace_package_files,
         extras = extras,
         entry_points = entry_points,
-        purl = _to_purl(
-            index = rctx.attr.index_url,
+        purl = to_purl(
+            index_url = rctx.attr.index_url,
             metadata = metadata,
             filename = sdist_filename or whl_path.basename,
         ),
