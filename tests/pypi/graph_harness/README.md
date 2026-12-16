@@ -34,6 +34,23 @@ The tests are fast and need no network, so they run with
   (`//_groups`) are in the graph when the hub has them.
 * `diff_test` compares the result with `cases/<case>/graph.txt`.
 
+## Metamorphic variants
+
+A case `<case>__<variant>` is a change of the `uv.lock` file of `<case>` that
+must not change the graph, so its test compares the graph with the golden file
+of `<case>` and `update` does not write a file for it:
+
+| Variant | Change |
+|---------|--------|
+| `extras_chain__reordered` | the packages, dependencies and extras in another order |
+| `extras_chain__unrelated_package` | a package that nothing depends on, its targets are dropped from the graph with `_ADDED_PACKAGES` in `graph_harness.bzl` |
+| `markers__spellings` | the same markers with other quotes, spaces and parentheses |
+| `markers__renamed_hub` | the `uv.lock` file of `markers` in a hub with another name |
+
+To add a variant, add `cases/<case>__<variant>/uv.lock` and
+`"<case>__<variant>": {}` to `_GRAPH_HARNESS_CASES`, or reuse the `uv.lock`
+file of another case with `uv_lock`.
+
 ## Analysis tests for each platform
 
 The golden files show the edges and their conditions, but not which packages
@@ -127,6 +144,9 @@ The cases are trimmed from the `uv.lock` files of these projects:
   graph. The `_whl[...]` filegroups, the `pkg`/`whl` aliases and which wheel
   each platform gets are not.
 * The whl repositories are empty, so the tests cannot build or run anything.
+* The hub does not yet treat the reversed operands of a comparison, e.g.
+  `'linux' == sys_platform`, or another order of the operands of `and` as the
+  same marker, so `markers__spellings` does not have them.
 * A target that uses a package without a wheel for the platform is
   incompatible, so its analysis test is skipped instead of checked. With
   `--@rules_python//python/config_settings:unavailable_package_mode=fail_at_execution`

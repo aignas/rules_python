@@ -5,11 +5,15 @@ does not depend on the Bazel version or on the name of the hub. Each target is
 followed by its sorted dependencies, a dependency that comes from a `select()`
 has the config setting of it after `if`.
 
+The targets of the packages given with `--drop-package` and the edges to them
+are dropped, e.g. of a package that a metamorphic variant adds to its case.
+
 Usage:
 
-    python3 normalize_graph.py IN OUT
+    python3 normalize_graph.py [--drop-package=NAME ...] IN OUT
 """
 
+import argparse
 import re
 import sys
 
@@ -28,7 +32,11 @@ def _label(label):
     return _REPO.sub("//", label, count=1)
 
 
-def normalize(lines):
+def _package(label):
+    return label.removeprefix("//").partition(":")[0]
+
+
+def normalize(lines, drop_packages=()):
     """Return the golden file contents of the graph."""
     deps = {}
     last = None
@@ -55,17 +63,25 @@ def normalize(lines):
 
     out = [HEADER]
     for target in sorted(deps):
+        if _package(target) in drop_packages:
+            continue
         out.append(target)
         for dep, condition in sorted(deps[target].items()):
+            if _package(dep) in drop_packages:
+                continue
             out.append(f"    {dep}{condition}")
     return "\n".join(out) + "\n"
 
 
 def main():
-    src, dst = sys.argv[1:]
-    with open(src) as f:
-        text = normalize(f)
-    with open(dst, "w") as f:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--drop-package", action="append", default=[])
+    parser.add_argument("src")
+    parser.add_argument("dst")
+    args = parser.parse_args()
+    with open(args.src) as f:
+        text = normalize(f, frozenset(args.drop_package))
+    with open(args.dst, "w") as f:
         f.write(text)
 
 

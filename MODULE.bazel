@@ -496,7 +496,9 @@ graph_harness = use_extension(
 
 # dict[str case, dict[str, Any]]: the cases in
 # tests/pypi/graph_harness/cases and their `experimental_requirement_cycles`
-# and `uv_lock`, which defaults to `cases/<case>/uv.lock`.
+# and `uv_lock`, which defaults to `cases/<case>/uv.lock`. The graph of a
+# metamorphic variant `<case>__<variant>` must match the golden file of
+# `<case>`.
 _GRAPH_HARNESS_CASES = {
     "cycle_group": {
         "experimental_requirement_cycles": {
@@ -507,10 +509,17 @@ _GRAPH_HARNESS_CASES = {
         },
     },
     "extras_chain": {},
+    "extras_chain__reordered": {},
+    "extras_chain__unrelated_package": {},
     "forked_versions": {},
     "lerobot": {},
     "litellm": {},
     "markers": {},
+    # The same uv.lock file in a hub with another name.
+    "markers__renamed_hub": {
+        "uv_lock": "//tests/pypi/graph_harness:cases/markers/uv.lock",
+    },
+    "markers__spellings": {},
     "mixed_platforms": {},
     "pydantic_ai": {},
     "self_extras": {},
