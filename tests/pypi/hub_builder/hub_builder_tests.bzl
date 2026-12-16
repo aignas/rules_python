@@ -2563,13 +2563,103 @@ def _test_uv_lock_graph_python_versions(env):
 
 _tests.append(_test_uv_lock_graph_python_versions)
 
-def _test_uv_lock_graph_mixed_hub(env):
-    # A hub with a requirements file keeps the graph in the whl repositories.
-    pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, False])
+def _lock_hub_failures(env, calls):
+    """Run the `pip.parse` calls of a hub and return the failures.
 
-    pypi.package_deps().contains_exactly({})
+    Args:
+        env: the test environment.
+        calls: {type}`list[tuple[str, dict]]` the Python versions and the
+            lock file args of each call.
 
-_tests.append(_test_uv_lock_graph_mixed_hub)
+    Returns:
+        {type}`list[str]` the failure messages.
+    """
+    failures = []
+    builder = hub_builder(
+        env,
+        available_interpreters = {
+            "python_3_14_host": "unit_test_interpreter_target",
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.14": "3.14.0", "3.15": "3.15.0"},
+        log_printer = lambda key, message: failures.append(message) if "FAIL" in key else None,
+    )
+    lock = json.encode({"package": [_lock_pkg("bar", digest = "ba44")]})
+    for python_version, args in calls:
+        builder.pip_parse(
+            _mock_mctx(
+                os_name = "osx",
+                arch_name = "aarch64",
+                mock_files = {
+                    "other.lock": lock,
+                    "requirements.txt": "bar==1.0 --hash=sha256:deadbeef",
+                    "uv.lock": lock,
+                },
+            ),
+            _parse(
+                hub_name = "pypi",
+                python_version = python_version,
+                requirements_lock = args.get("requirements_lock"),
+                requirements_by_platform = args.get("requirements_by_platform", {}),
+                uv_lock = args.get("uv_lock"),
+            ),
+        )
+    builder.build()
+    return failures
+
+def _test_uv_lock_hub_different_locks(env):
+    failures = _lock_hub_failures(env, [
+        ("3.14", {"uv_lock": "uv.lock"}),
+        ("3.15", {"uv_lock": "other.lock"}),
+    ])
+
+    env.expect.that_collection(failures).contains_exactly([
+        "The hub 'pypi' of the module 'unit_test' uses the lock file " +
+        "'other.lock' for Python 3.15 and the lock file 'uv.lock' for " +
+        "Python 3.14, but a hub can only use one uv.lock file; use a hub " +
+        "for each uv.lock file.",
+    ])
+
+_tests.append(_test_uv_lock_hub_different_locks)
+
+def _test_uv_lock_hub_with_requirements(env):
+    for calls in [
+        [
+            ("3.14", {"uv_lock": "uv.lock"}),
+            ("3.15", {"requirements_lock": "requirements.txt"}),
+        ],
+        [
+            ("3.14", {"requirements_lock": "requirements.txt"}),
+            ("3.15", {"uv_lock": "uv.lock"}),
+        ],
+        [
+            ("3.14", {
+                "requirements_by_platform": {"requirements.txt": "*"},
+                "uv_lock": "uv.lock",
+            }),
+        ],
+    ]:
+        failures = _lock_hub_failures(env, calls)
+
+        env.expect.that_str("\n".join(failures)).contains(
+            "The hub 'pypi' of the module 'unit_test' uses the uv.lock file " +
+            "'uv.lock' and the requirements files 'requirements.txt', but a " +
+            "hub with a uv.lock file cannot use requirements files; use a " +
+            "separate hub for them.",
+        )
+
+_tests.append(_test_uv_lock_hub_with_requirements)
+
+def _test_uv_lock_hub_same_lock(env):
+    # The same lock file for all of the Python versions is fine.
+    failures = _lock_hub_failures(env, [
+        ("3.14", {"uv_lock": "uv.lock"}),
+        ("3.15", {"uv_lock": "uv.lock"}),
+    ])
+
+    env.expect.that_collection(failures).contains_exactly([])
+
+_tests.append(_test_uv_lock_hub_same_lock)
 
 def _test_uv_lock_graph_conflict_marker(env):
     failures = []

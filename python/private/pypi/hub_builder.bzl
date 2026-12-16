@@ -99,10 +99,10 @@ def hub_builder(
         # dict[str python_version, dict[str platform, PlatformInfo]]
         # where `PlatformInfo` is from `_platforms()`
         _platforms = {},
-        # Whether the `pip.parse` call of each Python version uses a lock
-        # file with the dependency graph.
-        # dict[str python_version, bool]
-        _has_lock_graph = {},
+        # The lock files of the `pip.parse` call of each Python version, see
+        # `_add_lock_files`.
+        # dict[str python_version, struct]
+        _lock_files = {},
         # Supplemental index of `_group_map`
         # dict[str whl_name, str group_name]
         _group_name_by_whl = {},
@@ -223,14 +223,86 @@ def _build(self):
 def _uses_hub_graph(self):
     """Whether the dependency graph of the lock file is in the hub.
 
-    The hubs that use a requirements file for any of the Python versions get
-    the graph from the `METADATA` files of the whl repositories.
+    The hubs with a `uv.lock` file only use that file, see `_add_lock_files`,
+    and the hubs with requirements files get the graph from the `METADATA`
+    files of the whl repositories.
     """
-    if not self._has_lock_graph:
-        return False
-    for has_graph in self._has_lock_graph.values():
-        if not has_graph:
+    for files in self._lock_files.values():
+        if files.uv_lock:
+            return True
+    return False
+
+def _requirements_files(pip_attr):
+    """Return the requirements files of a `pip.parse` call."""
+    files = {}
+    for f in [
+        pip_attr.requirements_lock,
+        pip_attr.requirements_linux,
+        pip_attr.requirements_darwin,
+        pip_attr.requirements_windows,
+    ] + list(pip_attr.requirements_by_platform or {}):
+        if f:
+            files[str(f)] = None
+    return files.keys()
+
+def _add_lock_files(self, pip_attr, python_version):
+    """Record the lock files of a `pip.parse` call of the hub.
+
+    A hub with a `uv.lock` file uses the same file for all of the Python
+    versions and no requirements files, because the hub has the dependency
+    graph of the lock file.
+
+    Args:
+        self: the builder.
+        pip_attr: the `pip.parse` attributes.
+        python_version: {type}`str` the Python version of the call.
+
+    Returns:
+        {type}`bool` whether the files are valid.
+    """
+    files = struct(
+        # str: the uv.lock file or an empty string.
+        uv_lock = str(pip_attr.uv_lock) if pip_attr.uv_lock else "",
+        # list[str]: the requirements files.
+        requirements = _requirements_files(pip_attr),
+    )
+    calls = [files] + self._lock_files.values()
+    for call in calls:
+        if not call.uv_lock:
+            continue
+        for other in calls:
+            if other.requirements:
+                self._logger.fail(lambda call = call, other = other: (
+                    "The hub '{}' of the module '{}' uses the uv.lock file " +
+                    "'{}' and the requirements files '{}', but a hub with a " +
+                    "uv.lock file cannot use requirements files; use a " +
+                    "separate hub for them."
+                ).format(
+                    self.name,
+                    self.module_name,
+                    call.uv_lock,
+                    "', '".join(other.requirements),
+                ))
+                return False
+
+    for other_version, other in self._lock_files.items():
+        if files.uv_lock and other.uv_lock and files.uv_lock != other.uv_lock:
+            self._logger.fail(lambda o = other, v = other_version: (
+                "The hub '{}' of the module '{}' uses the lock file '{}' for " +
+                "Python {} and the lock file '{}' for Python {}, but a hub " +
+                "can only use one uv.lock file; use a hub for each uv.lock " +
+                "file."
+            ).format(
+                self.name,
+                self.module_name,
+                files.uv_lock,
+                python_version,
+                o.uv_lock,
+                v,
+            ))
             return False
+
+    self._lock_files[python_version] = files
     return True
 
 def _package_deps(self):
@@ -329,6 +401,9 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
             version = python_version,
         ))
 
+    if not _add_lock_files(self, pip_attr, python_version):
+        return
+
     full_python_version = full_version(
         version = python_version,
         minor_mapping = self._minor_mapping,
@@ -374,7 +449,6 @@ def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version
         return
 
     _set_get_index_urls(self, module_ctx, pip_attr, default_envsubst, python_version)
-    self._has_lock_graph[python_version] = bool(pip_attr.uv_lock)
     self._platforms[python_version] = _platforms(
         module_ctx,
         python_version = full_python_version,

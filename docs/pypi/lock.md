@@ -300,9 +300,9 @@ the same way as described in the `uv pip compile` section above.
 (uv-lock-deps)=
 ### Dependencies from `uv.lock`
 
-With `bzlmod`, if all of the {obj}`pip.parse` calls of a hub use
-{attr}`pip.parse.uv_lock`, then the hub builds the dependency graph of the
-packages from `uv.lock` instead of the `METADATA` files of the wheels. The
+With `bzlmod`, a hub with {attr}`pip.parse.uv_lock` builds the dependency
+graph of the packages from `uv.lock` instead of the `METADATA` files of the
+wheels. The
 wheel repositories only have the files of the packages, so the dependencies of
 a package are known without downloading or building its wheel. `bazel cquery`
 then fetches the wheels that are selected for the target platform together
@@ -335,11 +335,14 @@ The dependencies are the ones that `uv` locked, which can differ from the
   to the wheel repositories have to use the targets of the hub instead, which
   are only visible outside of the hub for the exposed packages.
 
-The hubs that mix `uv.lock` and requirements files, and `pip_parse` in
-`WORKSPACE`, keep using the `METADATA` files of the wheels.
+All of the {obj}`pip.parse` calls of such a hub, one for each Python version,
+have to use the same `uv.lock` file and no requirements files, otherwise the
+extension fails; use a separate hub for each lock file. {obj}`pip_parse` in
+`WORKSPACE` keeps using the `METADATA` files of the wheels.
 
 :::{versionchanged} VERSION_NEXT_FEATURE
-The `uv.lock` hubs build the dependency graph from the lock file.
+The `uv.lock` hubs build the dependency graph from the lock file and a hub
+can only use one `uv.lock` file and no requirements files.
 :::
 
 For more documentation see {obj}`lock`.
