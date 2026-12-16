@@ -109,6 +109,23 @@ def _test_unique_by_url_and_integrity(env):
 
 _tests.append(_test_unique_by_url_and_integrity)
 
+def _test_relative_urls_are_keyed_with_the_index_url(env):
+    relative = ["../../packages/foo-0.0.1-py3-none-any.whl"]
+    got = _shared({
+        "a_312_foo": _whl(index_url = "${INDEX}/foo", urls = relative),
+        "b_312_foo": _whl(index_url = "${INDEX}/foo", urls = relative),
+        "c_312_foo": _whl(index_url = "${MIRROR}/foo", urls = relative),
+    })
+
+    # The same relative URL on a different index may be a different file.
+    env.expect.that_dict(_metadata_files(got.deps)).contains_exactly({
+        "a_312_foo": "@whl_foo_0_0_1_py3_none_any//:metadata.json",
+        "b_312_foo": "@whl_foo_0_0_1_py3_none_any//:metadata.json",
+        "c_312_foo": "@whl_foo_0_0_1_py3_none_any_2//:metadata.json",
+    })
+
+_tests.append(_test_relative_urls_are_keyed_with_the_index_url)
+
 def _test_unique_by_auth(env):
     # The wheel is downloaded with the auth args of the repo that extracts
     # it, so the wheels with different auth args are not shared.
