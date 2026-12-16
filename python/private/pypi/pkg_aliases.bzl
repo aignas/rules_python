@@ -434,7 +434,14 @@ def _pkg_targets(*, actual, extras_by_setting, group_name, group_extras, group_m
         )
     else:
         for extra in [""] + _all_extras(extras_by_setting):
-            native.alias(name = kind.label(extra), actual = _select({s: _target(s, repo, extra) for s, repo in actual.items()}), **kind.attrs)
+            native.alias(
+                name = kind.label(extra),
+                actual = _select({
+                    s: _target(s, repo, extra)
+                    for s, repo in actual.items()
+                }),
+                **kind.attrs
+            )
 
     pkg_target = _group_target if group_extras else _repo_target
     _requested_targets(
@@ -527,10 +534,12 @@ def _group_targets(*, actual, all_extras, target, group_name, group_extras, grou
 
     kind.library("_" + kind.public, member_deps, ["//_groups:__subpackages__"])
 
-    targets = {
-        kind.label(extra): {s: [group, target(s, repo, extra)] for s, repo in actual.items()}
-        for extra in [""] + all_extras
-    }
+    targets = {}
+    for extra in [""] + all_extras:
+        targets[kind.label(extra)] = {
+            s: [group, target(s, repo, extra)]
+            for s, repo in actual.items()
+        }
     for name, deps in targets.items():
         kind.combine(name, select_or_default(deps))
 

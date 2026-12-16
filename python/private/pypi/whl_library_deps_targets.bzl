@@ -437,7 +437,15 @@ def _extras_targets(
 
     def _library(target, extras, member = ""):
         is_member = member in members
-        impl = "_" if is_legacy and is_member and target != py_library_label else ""
+        is_impl = is_legacy and is_member and target != py_library_label
+        impl = "_" if is_impl else ""
+        if target == py_library_label:
+            public = (PY_LIBRARY_PUBLIC_LABEL, WHEEL_FILE_PUBLIC_LABEL)
+            whl_name = whl_file_label
+        else:
+            public = (target, WHEEL_FILE_IMPL_LABEL + target) if impl else None
+            whl_name = impl + WHEEL_FILE_IMPL_LABEL + target
+        is_excluded = is_member or (members and not is_legacy)
 
         # The libraries of the extras add the dependencies of the extra to
         # the base library. In the legacy mode the implementation targets of
@@ -449,10 +457,10 @@ def _extras_targets(
             name = impl + target,
             # {type}`tuple[str, str] | None` The public targets of a member in
             # the legacy mode.
-            public = (PY_LIBRARY_PUBLIC_LABEL, WHEEL_FILE_PUBLIC_LABEL) if target == py_library_label else ((target, WHEEL_FILE_IMPL_LABEL + target) if impl else None),
+            public = public,
             # {type}`str` The name of the target with the wheels of the
             # library and of its dependencies.
-            whl_name = whl_file_label if target == py_library_label else impl + WHEEL_FILE_IMPL_LABEL + target,
+            whl_name = whl_name,
             # {type}`str | None` The label of the wheels of the base library.
             base_whl = lib_base and base_whl,
             # {type}`list[str]` The extras whose deps the target includes.
@@ -462,7 +470,7 @@ def _extras_targets(
             # all of its dependencies.
             base = lib_base,
             # {type}`list[str]` The deps to exclude.
-            excludes = nodes.keys() if is_member or (members and not is_legacy) else [],
+            excludes = nodes.keys() if is_excluded else [],
             # {type}`list[str]` The tags of the target.
             tags = tags + [
                 "pypi_extra={}".format(e)
