@@ -1,0 +1,18 @@
+load("//python:py_binary.bzl", "py_binary")
+load(":graph_harness.bzl", "graph_harness_tests")
+
+exports_files(glob(["cases/*/uv.lock"]))
+
+py_binary(
+    name = "normalize_graph",
+    srcs = ["normalize_graph.py"],
+)
+
+# A tool to trim the real uv.lock files to the closure of a few packages, see
+# README.md.
+py_binary(
+    name = "trim_uv_lock",
+    srcs = ["trim_uv_lock.py"],
+)
+
+graph_harness_tests(name = "graph_harness")

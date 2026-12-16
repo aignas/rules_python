@@ -486,6 +486,41 @@ dev_pip.parse(
 )
 use_repo(dev_pip, "dev_pip", "pypi_alpha", "pypi_beta", "pypi_extras_e2e", "pypiserver")
 
+# The hubs of the uv.lock graph golden tests, see
+# tests/pypi/graph_harness/README.md.
+graph_harness = use_extension(
+    "//tests/pypi/graph_harness:extension.bzl",
+    "graph_harness",
+    dev_dependency = True,
+)
+
+# dict[str case, str python_version]: the cases in
+# tests/pypi/graph_harness/cases.
+_GRAPH_HARNESS_CASES = {
+    "lerobot": "3.12",
+    "litellm": "3.12",
+    "pydantic_ai": "3.12",
+}
+
+[
+    graph_harness.parse(
+        hub_name = "graph_harness_" + case,
+        python_version = python_version,
+        # The goldens must not depend on the host platform.
+        target_platforms = [
+            "linux_aarch64",
+            "linux_x86_64",
+            "osx_aarch64",
+            "windows_x86_64",
+        ],
+        uv_lock = "//tests/pypi/graph_harness:cases/{}/uv.lock".format(case),
+    )
+    for case, python_version in _GRAPH_HARNESS_CASES.items()
+]
+
+# The hubs are used by the genquery targets in this repo.
+use_repo(graph_harness, "graph_harness_cases")
+
 # Bazel integration test setup below
 
 bazel_binaries = use_extension(

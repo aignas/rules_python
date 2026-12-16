@@ -1,0 +1,164 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //_markers:python_full_version_3_15_and_sys_platfor_aa5fe15c
+//_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //_markers:python_full_version_3_16_and_sys_platfor_ab0c8cfb
+//_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:sys_platform_linux_56c5cd2b
+//_markers:python_full_version_3_15_and_sys_platfor_aa5fe15c
+//_markers:python_full_version_3_16_and_sys_platfor_ab0c8cfb
+//_markers:sys_platform_linux_56c5cd2b
+//av:[]
+//cuda_bindings:[]
+    //cuda_bindings:_no_wheel_for_current_config
+    //cuda_pathfinder:[]
+//cuda_bindings:_no_wheel_for_current_config
+//cuda_pathfinder:[]
+    //cuda_pathfinder:_no_wheel_for_current_config
+//cuda_pathfinder:_no_wheel_for_current_config
+//cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+//cuda_toolkit:[cublas]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cublas:[]
+    //nvidia_cuda_nvrtc:[]
+//cuda_toolkit:[cudart]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_runtime:[]
+//cuda_toolkit:[cufft]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cufft:[]
+    //nvidia_nvjitlink:[]
+//cuda_toolkit:[cufile]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cufile:[]
+//cuda_toolkit:[cupti]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_cupti:[]
+//cuda_toolkit:[cusolver]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cublas:[]
+    //nvidia_cusolver:[]
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//cuda_toolkit:[cusparse]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//cuda_toolkit:[nvjitlink]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//cuda_toolkit:[nvrtc]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_nvrtc:[]
+//cuda_toolkit:[nvtx]
+    //cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_nvtx:[]
+//cuda_toolkit:_no_wheel_for_current_config
+//filelock:[]
+//fsspec:[]
+//jinja2:[]
+    //markupsafe:[]
+//markupsafe:[]
+//mpmath:[]
+//networkx:[]
+//numpy:[]
+//nvidia_cublas:[]
+    //nvidia_cublas:_no_wheel_for_current_config
+    //nvidia_cuda_nvrtc:[]
+//nvidia_cublas:_no_wheel_for_current_config
+//nvidia_cuda_cccl:[]
+    //nvidia_cuda_cccl:_no_wheel_for_current_config
+//nvidia_cuda_cccl:_no_wheel_for_current_config
+//nvidia_cuda_cupti:[]
+    //nvidia_cuda_cupti:_no_wheel_for_current_config
+//nvidia_cuda_cupti:_no_wheel_for_current_config
+//nvidia_cuda_nvrtc:[]
+    //nvidia_cuda_nvrtc:_no_wheel_for_current_config
+//nvidia_cuda_nvrtc:_no_wheel_for_current_config
+//nvidia_cuda_runtime:[]
+    //nvidia_cuda_runtime:_no_wheel_for_current_config
+//nvidia_cuda_runtime:_no_wheel_for_current_config
+//nvidia_cudnn_cu13:[]
+    //nvidia_cublas:[]
+    //nvidia_cudnn_cu13:_no_wheel_for_current_config
+//nvidia_cudnn_cu13:_no_wheel_for_current_config
+//nvidia_cufft:[]
+    //nvidia_cufft:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//nvidia_cufft:_no_wheel_for_current_config
+//nvidia_cufile:[]
+    //nvidia_cufile:_no_wheel_for_current_config
+//nvidia_cufile:_no_wheel_for_current_config
+//nvidia_cusolver:[]
+    //nvidia_cublas:[]
+    //nvidia_cusolver:_no_wheel_for_current_config
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//nvidia_cusolver:_no_wheel_for_current_config
+//nvidia_cusparse:[]
+    //nvidia_cusparse:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//nvidia_cusparse:_no_wheel_for_current_config
+//nvidia_cusparselt_cu13:[]
+    //nvidia_cusparselt_cu13:_no_wheel_for_current_config
+//nvidia_cusparselt_cu13:_no_wheel_for_current_config
+//nvidia_nccl_cu13:[]
+    //nvidia_nccl_cu13:_no_wheel_for_current_config
+//nvidia_nccl_cu13:_no_wheel_for_current_config
+//nvidia_nvjitlink:[]
+    //nvidia_nvjitlink:_no_wheel_for_current_config
+//nvidia_nvjitlink:_no_wheel_for_current_config
+//nvidia_nvshmem_cu13:[]
+    //nvidia_cuda_cccl:[]
+    //nvidia_nvshmem_cu13:_no_wheel_for_current_config
+//nvidia_nvshmem_cu13:_no_wheel_for_current_config
+//nvidia_nvtx:[]
+    //nvidia_nvtx:_no_wheel_for_current_config
+//nvidia_nvtx:_no_wheel_for_current_config
+//setuptools:[]
+//sympy:[]
+    //mpmath:[]
+//torch:[]
+    //_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_bindings:[] if //_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //cuda_toolkit:[cublas] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cudart] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cufft] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cufile] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cupti] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cusolver] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cusparse] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvjitlink] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvrtc] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvtx] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //filelock:[]
+    //fsspec:[]
+    //jinja2:[]
+    //networkx:[]
+    //nvidia_cudnn_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_cusparselt_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_nccl_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_nvshmem_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //setuptools:[]
+    //sympy:[]
+    //triton:[] if //_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //typing_extensions:[]
+//triton:[]
+    //triton:_no_wheel_for_current_config
+//triton:_no_wheel_for_current_config
+//typing_extensions:[]
