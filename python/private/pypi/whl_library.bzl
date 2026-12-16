@@ -33,7 +33,7 @@ def _filter(kwargs, subset, debug = False):
 
     return filtered
 
-def whl_library(name, repo = None, **kwargs):
+def whl_library(name, repo = None, files_only = False, **kwargs):
     """Create a whl_library.
 
     This proxies to one of the underlying implementations:
@@ -49,6 +49,9 @@ def whl_library(name, repo = None, **kwargs):
     Args:
         name: {type}`str` The name of the repo.
         repo: Unused, will be dropped in the next major release.
+        files_only: {type}`bool` Only create the targets with the files of
+            the package, because the hub repository has the dependency graph
+            of the packages. Internal, used by the `uv.lock` hubs.
         **kwargs: The args passed to the underlying implementation.
 
     Returns:
@@ -60,8 +63,14 @@ def whl_library(name, repo = None, **kwargs):
     urls = kwargs.get("urls", [])
     filename = kwargs.get("filename")
 
-    # compatibility shim for cases for repo_prefix is still used by the called
-    kwargs.setdefault("dep_template", "@{}{{name}}//:{{target}}".format(kwargs.pop("repo_prefix", "")))
+    if files_only:
+        # Without the `dep_template` the BUILD file has no dependencies and
+        # does not depend on the hub repository.
+        for key in ["config_load", "dep_template", "group_deps", "group_name", "repo_prefix"]:
+            kwargs.pop(key, None)
+    else:
+        # compatibility shim for cases for repo_prefix is still used by the called
+        kwargs.setdefault("dep_template", "@{}{{name}}//:{{target}}".format(kwargs.pop("repo_prefix", "")))
 
     if whl_file or (urls and filename and filename.endswith(".whl")):
         wheel_filename = filename or str(whl_file).split(":")[-1].split("/")[-1]

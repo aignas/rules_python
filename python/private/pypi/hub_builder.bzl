@@ -149,6 +149,16 @@ def _build(self):
     # would depend on the packages of their group and result in dependency
     # cycles.
     for repo_name, whl_name in self._whl_library_packages.items():
+        if package_deps:
+            # The hub has the dependency graph, so the whl repositories only
+            # have the files and do not depend on the hub or its groups.
+            args = dict(self._whl_libraries[repo_name])
+            args.pop("config_load", None)
+            args.pop("dep_template", None)
+            args["files_only"] = True
+            self._whl_libraries[repo_name] = args
+            continue
+
         group_name = self._group_name_by_whl.get(whl_name)
         if not group_name:
             continue

@@ -254,11 +254,13 @@ def _test_uv_lock_extras(env):
             ],
         },
     })
-    pypi.whl_libraries().contains_at_least({
+
+    # The hub has the dependency graph, so the whl repositories only have
+    # the files.
+    pypi.whl_libraries().contains_exactly({
         "pypi_315_simple_py3_none_any_deadbeef": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
+            "files_only": True,
             "index_url": "https://pypi.org/simple/simple",
             "integrity": "sha256-3q2+7w==",
             "urls": ["https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl"],

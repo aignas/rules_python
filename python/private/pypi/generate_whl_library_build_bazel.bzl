@@ -81,6 +81,14 @@ def generate_whl_library_build_bazel(
 
     loads = []
 
+    if not kwargs.get("dep_template") and not kwargs.get("repo"):
+        # The hub has the dependency graph, so only the files are needed,
+        # see `whl_library` `files_only`.
+        requires_dist = []
+        extras = []
+        for key in ["dep_template", "group_deps", "group_name", "provides_extra"]:
+            kwargs.pop(key, None)
+
     if kwargs.get("repo"):
         fn = "whl_library_deps_targets"
     else:
