@@ -634,6 +634,7 @@ def _create_whl_repos(
             logger = logger,
         ),
         uv_lock = pip_attr.uv_lock,
+        local_wheels = pip_attr.local_wheels,
         platforms = platforms,
         extra_pip_args = pip_attr.extra_pip_args,
         get_index_urls = self._get_index_urls.get(python_version),
@@ -772,6 +773,22 @@ def _whl_repo(
             args["python_interpreter"] = interpreter.path
         if interpreter.target:
             args["python_interpreter_target"] = interpreter.target
+
+    # Only the local wheels of the lock files have the label of the file.
+    if hasattr(src, "whl_file"):
+        # A local wheel, it is extracted without pip.
+        args.pop("download_only", None)
+        args["whl_file"] = src.whl_file
+        args["filename"] = src.filename
+        target_platforms = src.target_platforms if is_multiple_versions else []
+        return struct(
+            repo_name = whl_repo_name(src.filename, "", *target_platforms),
+            args = args,
+            config_setting = whl_config_setting(
+                version = python_version,
+                target_platforms = src.target_platforms,
+            ),
+        )
 
     if not src.url or (not is_whl and download_only):
         if download_only and use_downloader:
