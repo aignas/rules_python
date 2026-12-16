@@ -9,14 +9,9 @@ load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
 load(":hash.bzl", "hash")
+load(":cycles.bzl", "requirement_cycles")
 load(":hub_graph.bzl", "hub_graph")
-load(
-    ":labels.bzl",
-    "group_member_error",
-    "group_members",
-    "group_name_by_package",
-    "group_nodes",
-)
+load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
 load(":pep508_env.bzl", "env")
 load(":pep508_evaluate.bzl", "evaluate")
@@ -323,9 +318,18 @@ def _package_deps(self):
         ).format(self.name, ", ".join(sorted(missing))))
         return {}
 
+    envs = _marker_envs(self)
+    simplified = {}
+
+    def _simplify(marker):
+        if marker and marker not in simplified:
+            simplified[marker] = _simplify_marker(marker, envs)
+        return simplified.get(marker, marker)
+
     graph = hub_graph(
         lock_deps = self._lock_deps,
         extras = {name: sorted(e) for name, e in extras.items()},
+        simplify = _simplify,
     )
     if graph.conflicts:
         self._logger.fail(lambda: (
@@ -336,41 +340,37 @@ def _package_deps(self):
             "    {}"
         ).format(self.name, "\n    ".join(graph.conflicts)))
         return {}
-    _simplify_markers(self, graph.packages)
     if graph.dropped:
         self._logger.info(lambda: (
             "The dependencies on the packages that are not in the hub '{}' " +
             "are ignored, e.g. of the local packages without a URL: {}"
         ).format(self.name, ", ".join(graph.dropped)))
 
-    unlisted = _unlisted_group_extras(self, graph.packages)
-    for group_name, deps in unlisted.items():
-        self._logger.warn(lambda group_name = group_name, deps = deps: (
-            "The packages of the group '{}' of " +
-            "'experimental_requirement_cycles' of the hub '{}' depend on " +
-            "the extras of each other, but only the members of the group " +
-            "are used for them, so the dependencies of these extras are " +
-            "missing; add them to the group: {}"
-        ).format(group_name, self.name, ", ".join(deps)))
+    # The dependency cycles of the lock file are put in groups, like the
+    # groups of `experimental_requirement_cycles`, which they are merged
+    # with. The dependencies without extras use the `[]` targets.
+    cycles = requirement_cycles(
+        graph.graph,
+        self._group_map,
+        deps_without_extras = True,
+    )
+    for msg in cycles.warnings:
+        self._logger.warn(lambda msg = msg: "{} (the hub '{}')".format(msg, self.name))
+    self._group_map.clear()
+    self._group_map.update(cycles.groups)
+    self._group_name_by_whl.clear()
+    self._group_name_by_whl.update(group_name_by_package(cycles.groups))
     return graph.packages
 
-def _simplify_markers(self, packages):
-    """Write the markers of the graph in one way and drop the true ones.
+def _marker_envs(self):
+    """Return the environments of the platforms of the hub.
 
-    The markers are written as `pypackaging` writes them, so that the hub has
-    one marker setting for the same marker written in different ways, and the
-    markers that are true on all of the platforms of the hub are dropped, so
-    that their dependencies need no setting at all.
-
-    Args:
-        self: the builder.
-        packages: {type}`dict[str, dict]` the graph, see `hub_graph`, it is
-            modified.
+    The patch version of the interpreter can be any, so each platform has an
+    environment with the lowest and the highest patch version.
     """
     envs = []
     for platforms in self._platforms.values():
         for platform in platforms.values():
-            # The patch version of the interpreter can be any.
             major_minor = platform.env["python_version"]
             for patch in ["0", "999"]:
                 full_version = "{}.{}".format(major_minor, patch)
@@ -378,20 +378,16 @@ def _simplify_markers(self, packages):
                     "implementation_version": full_version,
                     "python_full_version": full_version,
                 })
-
-    simplified = {}
-    for graph in packages.values():
-        for variant in graph["variants"]:
-            for deps in variant["deps"].values():
-                for node, marker in deps.items():
-                    if not marker:
-                        continue
-                    if marker not in simplified:
-                        simplified[marker] = _simplify_marker(marker, envs)
-                    deps[node] = simplified[marker]
+    return envs
 
 def _simplify_marker(marker, envs):
-    """Return `""` if the marker is true in all envs, else its canonical form."""
+    """Return `""` if the marker is true in all envs, else its canonical form.
+
+    The markers are written as `pypackaging` writes them, so that the hub has
+    one marker setting for the same marker written in different ways, and the
+    markers that are true on all of the platforms of the hub are dropped, so
+    that their dependencies need no setting at all.
+    """
     always = bool(envs)
     for env_ in envs:
         if not evaluate(marker, env = env_):
@@ -400,41 +396,6 @@ def _simplify_marker(marker, envs):
     if always:
         return ""
     return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
-
-def _unlisted_group_extras(self, packages):
-    """Return the extras of the group packages that the group lacks.
-
-    The dependencies of the packages of a group on each other are dropped,
-    because the group library has the members of the group.
-
-    Args:
-        self: the builder.
-        packages: {type}`dict[str, dict]` the graph, see `hub_graph`.
-
-    Returns:
-        {type}`dict[str, list[str]]` the group names to the sorted
-        dependencies, e.g. `foo[bar]`, that are not members of the group.
-    """
-    members = {}
-    for group_name, group in self._group_map.items():
-        for name, extras in group_nodes(group).items():
-            members[name] = struct(group = group_name, extras = extras)
-
-    ret = {}
-    for name, graph in packages.items():
-        member = members.get(name)
-        if not member:
-            continue
-        for variant in graph["variants"]:
-            for deps in variant["deps"].values():
-                for node in deps:
-                    dep, _, extra = node.partition("[")
-                    other = members.get(dep)
-                    if not other or other.group != member.group:
-                        continue
-                    if extra and extra[:-1] not in other.extras:
-                        ret.setdefault(member.group, {})[node] = None
-    return {group: sorted(deps) for group, deps in ret.items()}
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
     python_version = python_version or pip_attr.python_version

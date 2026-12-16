@@ -174,7 +174,10 @@ def _uv_lock_entry_deps(pkg):
     """Get the dependency edges of a uv.lock package.
 
     The `dev-dependencies` are not included, because only the workspace
-    members, which are not in the hub, have them.
+    members, which are not in the hub, have them. A package that is locked
+    for some of the platforms, i.e. it has `resolution-markers`, has its
+    edges only on those platforms, so that the edges of all of the versions
+    of a package can be used together.
 
     Args:
         pkg: {type}`dict` the package from uv.lock.
@@ -190,15 +193,27 @@ def _uv_lock_entry_deps(pkg):
     for extra, deps in pkg.get("optional-dependencies", {}).items():
         tables[normalize_name(extra)] = deps
 
+    locked = sorted({m: None for m in pkg.get("resolution-markers", [])})
+    locked_marker = ""
+    if len(locked) == 1:
+        locked_marker = locked[0]
+    elif locked:
+        locked_marker = " or ".join(["({})".format(m) for m in locked])
+
     ret = {}
     for extra, deps in tables.items():
         edges = []
         for dep in deps:
             extras = {normalize_name(e): None for e in dep.get("extra", [])}
+            marker = dep.get("marker", "")
+            if locked_marker and marker:
+                marker = "({}) and ({})".format(locked_marker, marker)
+            elif locked_marker:
+                marker = locked_marker
             edges.append(lock_dep(
                 name = normalize_name(dep["name"]),
                 extras = sorted(extras),
-                marker = dep.get("marker", ""),
+                marker = marker,
             ))
         ret[extra] = edges
     return ret

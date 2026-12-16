@@ -15,12 +15,10 @@
 """render_pkg_aliases tests"""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:hub_graph.bzl", "marker_setting_names")  # buildifier: disable=bzl-visibility
 load(
     "//python/private/pypi:render_pkg_aliases.bzl",
     "available_extras",
     "get_whl_flag_versions",
-    "render_marker_settings",
     "render_multiplatform_pkg_aliases",
     "render_pkg_aliases",
 )  # buildifier: disable=bzl-visibility
@@ -61,66 +59,7 @@ pkg_aliases(
 
 _tests.append(_test_legacy_aliases)
 
-def _test_marker_setting_names(env):
-    got = marker_setting_names([
-        "sys_platform == 'linux'",
-        "python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'",
-        "sys_platform == 'linux'",
-    ])
-
-    env.expect.that_dict(got).contains_exactly({
-        "python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'": "python_version_3_11_and_platform_machine_{}".format(
-            "%x" % (hash("python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'") & 0xffffffff),
-        ),
-        "sys_platform == 'linux'": "sys_platform_linux_{}".format(
-            "%x" % (hash("sys_platform == 'linux'") & 0xffffffff),
-        ),
-    })
-
-_tests.append(_test_marker_setting_names)
-
-def _test_marker_setting_names_collision(env):
-    got = marker_setting_names(
-        ["sys_platform == 'linux'", "sys_platform != 'linux'", "os_name == 'nt'"],
-        hash_fn = lambda _: 255,
-    )
-
-    # The names are unique even if the hashes are the same.
-    env.expect.that_dict(got).contains_exactly({
-        "os_name == 'nt'": "os_name_nt_ff",
-        "sys_platform != 'linux'": "sys_platform_linux_ff",
-        "sys_platform == 'linux'": "sys_platform_linux_ff_2",
-    })
-
-_tests.append(_test_marker_setting_names_collision)
-
-def _test_render_marker_settings(env):
-    got = render_marker_settings({
-        "sys_platform == 'darwin'": "sys_platform_darwin_1",
-        "sys_platform == 'linux'": "sys_platform_linux_2",
-    })
-
-    env.expect.that_str(got).equals("""\
-load("@rules_python//python/private/pypi:env_marker_setting.bzl", "env_marker_setting")
-
-package(default_visibility = ["//:__subpackages__"])
-
-env_marker_setting(
-    name = "sys_platform_darwin_1",
-    expression = "sys_platform == 'darwin'",
-)
-
-env_marker_setting(
-    name = "sys_platform_linux_2",
-    expression = "sys_platform == 'linux'",
-)
-""")
-
-_tests.append(_test_render_marker_settings)
-
-def _test_graph(env):
-    linux = "sys_platform == 'linux'"
-    marker = marker_setting_names([linux])[linux]
+def _test_package_deps(env):
     actual = render_pkg_aliases(
         aliases = {
             name: {whl_config_setting(version = "3.12"): "pypi_312_" + name}
@@ -129,40 +68,33 @@ def _test_graph(env):
         requirement_cycles = {"group": ["foo", "baz"]},
         exposed_packages = ["foo"],
         package_deps = {
-            "bar": {
-                "extras": [],
-                "variants": [{"deps": {}, "repos": ["pypi_312_bar"]}],
-            },
-            "baz": {
-                "extras": [],
-                "variants": [{"deps": {"": {"foo": ""}}, "repos": ["pypi_312_baz"]}],
-            },
+            "bar": {"provides_extra": ["x"], "requires_dist": [], "tags": []},
+            "baz": {"provides_extra": [], "requires_dist": ["foo"], "tags": []},
             "foo": {
-                "extras": ["fast"],
-                "variants": [{
-                    "deps": {
-                        "": {"bar": "", "baz": linux},
-                        "fast": {"bar[x]": linux},
-                    },
-                    "repos": ["pypi_312_foo"],
-                }],
+                "provides_extra": ["fast"],
+                "requires_dist": [
+                    "bar",
+                    "bar[x]; sys_platform == 'linux' and extra == 'fast'",
+                    "baz; sys_platform == 'linux'",
+                ],
+                "tags": ["pypi_version=1.0"],
             },
         },
     )
 
-    env.expect.that_str(actual["_markers/BUILD.bazel"]).equals(
-        render_marker_settings({linux: marker}),
-    )
-
-    # The dependencies on the packages of the group are dropped, the group
-    # library has them.
-    foo_graph = {
-        "extras": ["fast"],
-        "variants": [{
-            "deps": {"": {"bar": ""}, "fast": {"bar[x]": marker}},
-            "repos": ["pypi_312_foo"],
-        }],
-    }
+    # The libraries of each package are in the `_libs` package, which loads
+    # the dependencies of all of the packages like the marker settings.
+    env.expect.that_collection(actual.keys()).contains_exactly([
+        "_config/package_deps.bzl",
+        "_groups/BUILD.bazel",
+        "_libs/bar/BUILD.bazel",
+        "_libs/baz/BUILD.bazel",
+        "_libs/foo/BUILD.bazel",
+        "_markers/BUILD.bazel",
+        "bar/BUILD.bazel",
+        "baz/BUILD.bazel",
+        "foo/BUILD.bazel",
+    ])
     env.expect.that_str(actual["foo/BUILD.bazel"]).equals("""\
 load("@rules_python//python/private/pypi:pkg_aliases.bzl", "pkg_aliases")
 
@@ -174,35 +106,37 @@ pkg_aliases(
         "//_config:is_cp312": "pypi_312_foo",
     },
     group_name = "group",
-    graph = %GRAPH%,
-)""".replace("%GRAPH%", json.encode_indent(foo_graph, indent = "    ").replace("\n", "\n    ")))
+    deps_package = "//_libs/foo",
+    deps_extras = ["fast"],
+)""")
+    env.expect.that_str(actual["_libs/foo/BUILD.bazel"]).equals("""\
+load("@rules_python//python/private/pypi:pkg_aliases.bzl", "hub_deps_targets")
+load("//_config:package_deps.bzl", "PACKAGE_DEPS")
+
+hub_deps_targets(
+    name = "foo",
+    packages = PACKAGE_DEPS,
+)
+""")
+    env.expect.that_str(actual["_markers/BUILD.bazel"]).contains(
+        "hub_marker_settings(packages = PACKAGE_DEPS)",
+    )
+
+    # The members of the group get the group.
+    env.expect.that_str(actual["_config/package_deps.bzl"]).contains("""\
+    "baz": {
+        "group_deps": [
+            "foo",
+            "baz"
+        ],
+        "group_name": "group",""")
 
     # Only the hub uses the packages that are not exposed.
     env.expect.that_str(actual["bar/BUILD.bazel"]).contains(
         """package(default_visibility = ["//:__subpackages__"])""",
     )
-    env.expect.that_str(actual["baz/BUILD.bazel"]).contains(
-        """"variants": [
-            {
-                "deps": {},""",
-    )
 
-_tests.append(_test_graph)
-
-def _test_graph_without_markers(env):
-    actual = render_pkg_aliases(
-        aliases = {"foo": {whl_config_setting(version = "3.12"): "pypi_312_foo"}},
-        package_deps = {"foo": {
-            "extras": [],
-            "variants": [{"deps": {}, "repos": ["pypi_312_foo"], "version": "1.0"}],
-        }},
-    )
-
-    # There are no marker settings if all of the dependencies are on all of
-    # the platforms.
-    env.expect.that_collection(actual.keys()).contains_exactly(["foo/BUILD.bazel"])
-
-_tests.append(_test_graph_without_markers)
+_tests.append(_test_package_deps)
 
 def _test_hidden_aliases(env):
     actual = render_pkg_aliases(

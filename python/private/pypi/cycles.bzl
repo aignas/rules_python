@@ -49,7 +49,16 @@ def _or(markers):
         return unique[0]
     return " or ".join(["({})".format(m) for m in unique])
 
-def _add_edge(graph, node, dep, marker):
+def add_edge(graph, node, dep, marker):
+    """Add an edge to the graph, see {obj}`uv_lock_graph`.
+
+    Args:
+        graph: the graph, it is modified.
+        node: {type}`str` the node, e.g. `foo` or `foo[bar]`.
+        dep: {type}`str` the node that it depends on.
+        marker: {type}`str` the marker of the edge, empty on all of the
+            platforms.
+    """
     graph.setdefault(node, {})
     if "[" in dep:
         # An extra always depends on its package.
@@ -101,7 +110,7 @@ def uv_lock_graph(uv_lock):
         for extra, deps in tables:
             node = _node(name, extra)
             if extra:
-                _add_edge(graph, node, name, "")
+                add_edge(graph, node, name, "")
             for dep in deps:
                 dep_name = normalize_name(dep["name"])
                 if dep_name in roots:
@@ -112,7 +121,7 @@ def uv_lock_graph(uv_lock):
                     for e in dep.get("extra", [])
                 ] or [dep_name]
                 for target in targets:
-                    _add_edge(graph, node, target, marker)
+                    add_edge(graph, node, target, marker)
     return graph
 
 def add_graph(graph, other):

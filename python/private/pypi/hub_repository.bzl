@@ -102,9 +102,9 @@ to the wheel repositories.
         "package_deps": attr.string_dict(
             mandatory = False,
             doc = """
-The JSON encoded dependency graph of each package if the hub has it instead of
+The JSON encoded dependencies of each package if the hub has them instead of
 the wheel repositories, see `hub_graph`. It is JSON like `whl_map`, because the
-graph is nested.
+values are nested.
 """,
         ),
         "packages": attr.string_list(

@@ -2,7 +2,7 @@
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
 load("//python/private/pypi:labels.bzl", "extra_label", "whl_extra_label")  # buildifier: disable=bzl-visibility
-load("//python/private/pypi:whl_library_deps_targets.bzl", "whl_library_deps_targets")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:whl_library_deps_targets.bzl", "marker_setting_name", "whl_library_deps_targets")  # buildifier: disable=bzl-visibility
 load("//tests/support/mocks:mocks.bzl", "mocks")
 
 _tests = []
@@ -252,6 +252,78 @@ def _test_extras(env):
     ])  # buildifier: @unsorted-dict-items
 
 _tests.append(_test_extras)
+
+def _test_shared_marker_settings_and_exact_extras(env):
+    filegroup_calls = []
+    py_library_calls = []
+    env_marker_setting_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "//{name}:{target}",
+        requires_dist = [
+            "bar",
+            "baz[socks]; extra == 'all'",
+            "qux; python_version < '3.12' and extra == 'all'",
+        ],
+        provides_extra = ["all"],
+        deps_with_extras = True,
+        exact_extras = True,
+        marker_settings = "//_markers",
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = _recorder(env_marker_setting_calls),
+        ),
+    )
+
+    # The dependencies without extras use the `[]` targets and the markers
+    # use the shared settings, so no settings are created.
+    setting = "//_markers:is_{}_true".format(
+        marker_setting_name("python_version < \"3.12\""),
+    )
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", ["srcs", "//bar:[]"]),
+        ("[all]", [":[]", "//baz:[socks]"] + select({
+            setting: ["//qux:[]"],
+            "//conditions:default": [],
+        })),
+        ("pkg", [":[]"]),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["data"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("_whl[]", ["//bar:_whl[]"]),
+        ("_whl[all]", [":_whl[]", "//baz:_whl[socks]"] + select({
+            setting: ["//qux:_whl[]"],
+            "//conditions:default": [],
+        })),
+        ("whl", [":_whl[]"]),
+    ])
+    env.expect.that_collection(env_marker_setting_calls).contains_exactly([])
+
+_tests.append(_test_shared_marker_settings_and_exact_extras)
+
+def _test_marker_setting_name(env):
+    name = marker_setting_name("python_version < \"3.12\"")
+
+    # The names are readable and only depend on the expression.
+    env.expect.that_str(name).equals(
+        "python_version_3_12_" + "%x" % (hash("python_version < \"3.12\"") & 0xffffffff),
+    )
+    env.expect.that_str(marker_setting_name("python_version < \"3.12\"")).equals(name)
+
+_tests.append(_test_marker_setting_name)
 
 def _test_unknown_extras_in_hub(env):
     alias_calls = []

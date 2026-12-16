@@ -38,6 +38,8 @@ def whl_library_deps_targets(
         include = [],
         hub_extras = None,
         deps_with_extras = False,
+        exact_extras = False,
+        marker_settings = None,
         whl_visibility = None,
         group_deps = [],
         group_name = None,
@@ -107,6 +109,14 @@ def whl_library_deps_targets(
             `[<extra>]` targets for all of the extras in `hub_extras`. Without
             it the `pkg` targets of the dependencies are used, which include
             the extras from their requirement lines.
+        exact_extras: {type}`bool` The dependencies without extras use the
+            `[]` targets of the packages instead of `pkg`, which has the
+            requested extras, so that the targets have exactly the extras
+            that are written in `requires_dist`.
+        marker_settings: {type}`str | None` The package with the shared
+            settings of the markers, which are named with
+            {obj}`marker_setting_name`, e.g. `//_markers`. The settings are
+            created for each target if `None`.
         group_name: {type}`str | None` name of the dependency group (if any).
         dep_template: {type}`str | None` The dep_template to use.
         tags: {type}`list[str]` The tags set on the targets.
@@ -242,9 +252,14 @@ def whl_library_deps_targets(
 
     settings = _config_settings(
         package_deps = package_deps.added.values(),
+        marker_settings = marker_settings,
         rules = rules,
         visibility = ["//visibility:private"],
     )
+    if exact_extras:
+        py_dep, whl_dep = extra_label(""), whl_extra_label("")
+    else:
+        py_dep, whl_dep = PY_LIBRARY_PUBLIC_LABEL, WHEEL_FILE_PUBLIC_LABEL
 
     # Default `rules` structs and existing test mocks omit `select` when they
     # do not inspect conditional dependencies.
@@ -268,7 +283,7 @@ def whl_library_deps_targets(
                 label = lambda dep: _pkg_label(
                     dep_template,
                     dep,
-                    WHEEL_FILE_PUBLIC_LABEL,
+                    whl_dep,
                     whl_extra_label,
                 ),
                 select = select_fn,
@@ -285,7 +300,7 @@ def whl_library_deps_targets(
             label = lambda dep: _pkg_label(
                 dep_template,
                 dep,
-                PY_LIBRARY_PUBLIC_LABEL,
+                py_dep,
                 extra_label,
             ),
             select = select_fn,
@@ -820,7 +835,7 @@ def _added_deps(lib_deps, base_deps):
         deps_select = added_select,
     )
 
-def _config_settings(package_deps, rules, **kwargs):
+def _config_settings(package_deps, marker_settings, rules, **kwargs):
     """Generate config settings for the targets.
 
     A dependency can have a different marker in each target, so the names of
@@ -829,29 +844,65 @@ def _config_settings(package_deps, rules, **kwargs):
 
     Args:
         package_deps: {type}`list[struct]` The deps of the targets.
+        marker_settings: {type}`str | None` The package with the shared
+            settings, see {obj}`whl_library_deps_targets`.
         rules: used for testing
         **kwargs: Extra kwargs to pass to the rule.
 
     Returns:
-        {type}`dict[tuple[str, str], str]` the names of the settings by the dep
-        and the marker expression.
+        {type}`dict[tuple[str, str], str]` the labels of the settings by the
+        dep and the marker expression.
     """
     settings = {}
     for lib_deps in package_deps:
         for dep, expression in lib_deps.deps_select.items():
             if (dep, expression) in settings:
                 continue
+            if marker_settings:
+                settings[(dep, expression)] = "{}:is_{}_true".format(
+                    marker_settings,
+                    marker_setting_name(expression),
+                )
+                continue
             n = len([d for d, _ in settings if d == dep])
             setting = "include_{}".format(dep)
             if n:
                 setting += ".{}".format(n + 1)
-            settings[(dep, expression)] = setting
+            settings[(dep, expression)] = ":is_{}_true".format(setting)
             rules.env_marker_setting(
-                name = settings[(dep, expression)],
+                name = setting,
                 expression = expression,
                 **kwargs
             )
     return settings
+
+_ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# The length of the readable part of the names of the marker settings.
+_SLUG_LENGTH = 40
+
+def marker_setting_name(expression):
+    """Return the name of the shared setting of a marker expression.
+
+    The name is `<slug>_<hash>`, where the slug is the start of the
+    expression with the characters that are not letters or digits replaced,
+    and the hash is the hash of the expression in hex, so that the name is
+    readable and only depends on the expression.
+
+    Args:
+        expression: {type}`str` the marker expression.
+
+    Returns:
+        {type}`str` the name of the {obj}`env_marker_setting` target.
+    """
+    chars = []
+    for c in expression.elems():
+        if c in _ALNUM:
+            chars.append(c)
+        elif chars and chars[-1] != "_":
+            chars.append("_")
+    slug = "".join(chars).strip("_")[:_SLUG_LENGTH].rstrip("_")
+    return "{}_{}".format(slug, "%x" % (hash(expression) & 0xffffffff))
 
 def _pkg_label(dep_template, dep, target, extra_target):
     # The dependencies on the extras are returned as `foo[bar]`.
@@ -866,7 +917,7 @@ def _deps(deps, package_deps, settings, label, select):
 
     for dep, expression in package_deps.deps_select.items():
         deps = deps + select({
-            ":is_{}_true".format(settings[(dep, expression)]): [label(dep)],
+            settings[(dep, expression)]: [label(dep)],
             "//conditions:default": [],
         })
 

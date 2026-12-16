@@ -486,12 +486,12 @@ def unified_hub_args(mods):
                 packages[norm_pkg].append(hub_name)
 
             # The `[<extra>]` targets only exist in the hubs that request
-            # the extra. The hubs with the dependency graph have the targets
+            # the extra. The hubs with the dependencies have the targets
             # of the extras in the graph.
             extras = {}
             graph = mods.hub_package_deps.get(hub_name, {}).get(norm_pkg)
             if graph:
-                extras.update({extra_label(e): None for e in graph["extras"]})
+                extras.update({extra_label(e): None for e in graph["provides_extra"]})
             for settings in mods.hub_whl_map[hub_name].get(pkg_name, {}).values():
                 for setting in settings:
                     for extra in setting.extras or []:

@@ -241,6 +241,7 @@ bzl_library(
     srcs = ["hub_builder.bzl"],
     deps = [
         ":attrs",
+        ":cycles",
         ":hash",
         ":hub_graph",
         ":labels",
@@ -460,7 +461,6 @@ bzl_library(
     srcs = ["render_pkg_aliases.bzl"],
     deps = [
         ":generate_group_library_build_bazel",
-        ":hub_graph",
         ":labels",
         "//python/private:normalize_name",
         "//python/private:text_util",
@@ -847,6 +847,7 @@ bzl_library(
 bzl_library(
     name = "hub_graph",
     srcs = ["hub_graph.bzl"],
+    deps = [":cycles"],
 )
 
 bzl_library(

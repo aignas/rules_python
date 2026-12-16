@@ -23,7 +23,6 @@ load(
     ":generate_group_library_build_bazel.bzl",
     "generate_group_library_build_bazel",
 )  # buildifier: disable=bzl-visibility
-load(":hub_graph.bzl", "marker_setting_names")
 load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
 
 NO_MATCH_ERROR_MESSAGE_TEMPLATE = """\
@@ -54,10 +53,6 @@ TARGET_PLATFORMS = {}
 def _repr_dict(*, value_repr = repr, **kwargs):
     return {k: value_repr(v) for k, v in kwargs.items() if v}
 
-def _repr_graph(graph):
-    # The JSON values are valid Starlark values.
-    return json.encode_indent(graph, indent = "    ")
-
 def _repr_config_setting(alias):
     if alias.target_platforms or alias.extras:
         return render.call(
@@ -86,10 +81,7 @@ def _render_common_aliases(
         visibility,
         has_target_platforms = False,
         **kwargs):
-    graph = kwargs.pop("graph", None)
     kwargs = _repr_dict(**kwargs)
-    if graph:
-        kwargs["graph"] = _repr_graph(graph)
     if has_target_platforms and not types.is_string(aliases):
         # All of the packages use the same value, so it is defined once.
         kwargs["target_platforms"] = "TARGET_PLATFORMS"
@@ -145,10 +137,11 @@ def render_pkg_aliases(
         exposed_packages: The packages that should be public. When set, the
             aliases of the other packages are only visible to the wheel
             repositories.
-        package_deps: {type}`dict[str, dict] | None` The dependency graph of
-            each package if the hub has it, see {obj}`hub_graph`. Then the
-            libraries of the packages are in the hub and the wheel
-            repositories only have the files.
+        package_deps: {type}`dict[str, dict] | None` The dependencies of
+            each package if the hub has them, see {obj}`hub_graph`. Then the
+            libraries of the packages are in the hub, see
+            {obj}`hub_deps_targets`, and the wheel repositories only have the
+            files.
         **kwargs: Extra kwargs to pass to the rules.
 
     Returns:
@@ -196,17 +189,13 @@ def render_pkg_aliases(
     if package_deps:
         # The whl repositories do not depend on the hub.
         internal_visibility = ["//:__subpackages__"]
-        graphs = render_graphs(package_deps, whl_group_mapping)
-        if graphs.markers:
-            contents["_markers/BUILD.bazel"] = render_marker_settings(
-                graphs.markers,
-            )
+        contents.update(_render_package_deps(package_deps, requirement_cycles))
     else:
         internal_visibility = _internal_visibility(
             aliases,
             has_groups = bool(requirement_cycles),
         )
-        graphs = None
+        package_deps = {}
 
     files = {}
     for name, pkg_aliases in aliases.items():
@@ -223,7 +212,8 @@ def render_pkg_aliases(
             group_extras = group_extras.get(name),
             group_markers = group_markers.get(name),
             visibility = visibility,
-            graph = graphs.packages[name] if graphs else None,
+            deps_package = "//_libs/" + name if name in package_deps else None,
+            deps_extras = package_deps.get(name, {}).get("provides_extra"),
             **kwargs
         ).strip()
 
@@ -231,70 +221,54 @@ def render_pkg_aliases(
         files["_groups/BUILD.bazel"] = generate_group_library_build_bazel("", requirement_cycles)
     return contents | files
 
-def render_graphs(package_deps, group_by_package):
-    """Prepare the graphs of the packages for rendering.
+_LIBS_TEMPLATE = """\
+load("@rules_python//python/private/pypi:pkg_aliases.bzl", "hub_deps_targets")
+load("//_config:package_deps.bzl", "PACKAGE_DEPS")
 
-    Exposed only for the tests of the dependency cycles.
+hub_deps_targets(
+    name = "{name}",
+    packages = PACKAGE_DEPS,
+)
+"""
+
+_MARKERS_TEMPLATE = """\
+load("@rules_python//python/private/pypi:pkg_aliases.bzl", "hub_marker_settings")
+load("//_config:package_deps.bzl", "PACKAGE_DEPS")
+
+hub_marker_settings(packages = PACKAGE_DEPS)
+"""
+
+def _render_package_deps(package_deps, requirement_cycles):
+    """Render the libraries of the packages and their marker settings.
 
     Args:
-        package_deps: {type}`dict[str, dict]` the graph of each package, see
-            {obj}`hub_graph`.
-        group_by_package: {type}`dict[str, str]` the group of each package
-            in a group.
+        package_deps: {type}`dict[str, dict]` the dependencies of the
+            packages, see {obj}`hub_graph`.
+        requirement_cycles: {type}`dict[str, list[str]] | None` the groups.
 
     Returns:
-        A struct with:
-        * `packages`: {type}`dict[str, dict]` the graphs with the names of
-          the marker settings instead of the markers and without the
-          dependencies on the packages of the same group, which the group
-          library has.
-        * `markers`: {type}`dict[str, str]` the markers to the names of their
-          settings.
+        {type}`dict[str, str]` the paths to the contents of the files.
     """
-
-    # The dependencies on the packages of the same group are dropped first, so
-    # that only the markers of the other dependencies have settings.
-    filtered = {}
-    markers = {}
-    for name, graph in package_deps.items():
-        group = group_by_package.get(name)
-        variants = []
-        for variant in graph["variants"]:
-            targets = {}
-            for extra, deps in variant["deps"].items():
-                kept = {}
-                for node, marker in deps.items():
-                    dep = node.partition("[")[0]
-                    if group and group_by_package.get(dep) == group:
-                        continue
-                    kept[node] = marker
-                    if marker:
-                        markers[marker] = None
-                if kept or extra:
-                    targets[extra] = kept
-            variants.append(variant | {"deps": targets})
-        filtered[name] = graph | {"variants": variants}
-    names = marker_setting_names(markers.keys())
-
     packages = {}
-    for name, graph in filtered.items():
-        variants = []
-        for variant in graph["variants"]:
-            targets = {}
-            for extra, deps in variant["deps"].items():
-                targets[extra] = {
-                    node: names[marker] if marker else ""
-                    for node, marker in deps.items()
-                }
-            variants.append(variant | {"deps": targets})
-        packages[name] = graph | {"variants": variants}
+    for name, deps in package_deps.items():
+        packages[name] = dict(deps)
+    for group_name, members in (requirement_cycles or {}).items():
+        for name in group_nodes(members):
+            if name in packages:
+                packages[name]["group_name"] = group_name
+                packages[name]["group_deps"] = members
 
-    return struct(
-        # dict[str, dict]: the graphs to render.
-        packages = packages,
-        # dict[str, str]: the markers to the names of their settings.
-        markers = names,
-    )
+    ret = {
+        "_config/package_deps.bzl": "PACKAGE_DEPS = {}\n".format(
+            json.encode_indent(packages, indent = "    "),
+        ),
+        "_markers/BUILD.bazel": _MARKERS_TEMPLATE,
+    }
+    for name in packages:
+        ret["_libs/{}/BUILD.bazel".format(name)] = _LIBS_TEMPLATE.format(
+            name = name,
+        )
+    return ret
 
 def _internal_visibility(aliases, has_groups = False):
     """Return the visibility list for packages that are not exposed.
@@ -326,31 +300,6 @@ def _internal_visibility(aliases, has_groups = False):
     if has_groups:
         visibility.append("//_groups:__pkg__")
     return visibility
-
-_MARKER_SETTINGS_TEMPLATE = """\
-load("@rules_python//python/private/pypi:env_marker_setting.bzl", "env_marker_setting")
-
-package(default_visibility = ["//:__subpackages__"])
-"""
-
-def render_marker_settings(names):
-    """Render `_markers/BUILD.bazel` with the shared marker settings.
-
-    Args:
-        names: {type}`dict[str, str]` the marker expressions to the names of
-            the settings, see {obj}`marker_setting_names`.
-
-    Returns:
-        {type}`str` the contents of the file.
-    """
-    settings = [_MARKER_SETTINGS_TEMPLATE.rstrip("\n")]
-    for expression, name in sorted(names.items(), key = lambda x: x[1]):
-        settings.append(render.call(
-            "env_marker_setting",
-            name = repr(name),
-            expression = repr(expression),
-        ))
-    return "\n\n".join(settings) + "\n"
 
 def _major_minor(python_version):
     major, _, tail = python_version.partition(".")
