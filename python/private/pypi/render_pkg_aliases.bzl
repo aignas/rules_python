@@ -265,7 +265,11 @@ def render_graphs(package_deps, group_by_package):
                 kept = {}
                 for node, marker in deps.items():
                     dep = node.partition("[")[0]
-                    if group and group_by_package.get(dep) == group:
+
+                    # The package itself is not a group mate.
+                    if dep == name:
+                        pass
+                    elif group and group_by_package.get(dep) == group:
                         continue
                     kept[node] = marker
                     if marker:

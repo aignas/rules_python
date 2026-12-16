@@ -555,6 +555,30 @@ def _test_extras_that_depend_on_other_extras(env):
 
 _tests.append(_test_extras_that_depend_on_other_extras)
 
+def _test_hub_graph_self_extras(env):
+    for b_requires, groups in [
+        ([], {}),
+        # `b` depends back on `a[all]`, so they are a group.
+        (["a[all]"], {"g": ["a", "a[all]", "a[x]", "b"]}),
+    ]:
+        packages = {
+            "a": pkg(
+                requires_dist = ["a[x]; extra == 'all'", "b; extra == 'x'"],
+                provides_extra = ["all", "x"],
+            ),
+            "b": pkg(requires_dist = b_requires),
+        }
+        graph = build_graph(
+            packages = packages,
+            lock = {"linux": {"a": "[all]", "b": ""}},
+            groups = groups,
+            hub_graph_mode = True,
+        )
+        expect_no_cycle(env, graph)
+        expect_closure(env, graph, "a", {"linux": ["a", "b"]})
+
+_tests.append(_test_hub_graph_self_extras)
+
 def _test_extras_that_are_not_provided(env):
     packages = {
         "a": pkg(requires_dist = ["b"]),

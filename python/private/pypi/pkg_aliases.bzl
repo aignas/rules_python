@@ -499,11 +499,20 @@ def _graph_label(node, label):
     dep, _, extra = node.partition("[")
     return "//{}:{}".format(dep, label(extra.rstrip("]")))
 
-def _graph_deps(deps, label, select):
-    """Return the deps with a `select` for each marker setting."""
+def _graph_deps(deps, label, select, name, self_label):
+    """Return the deps with a `select` for each marker setting.
+
+    The dependencies on the extras of the package itself use the targets of
+    the same variant or group member, `self_label`.
+    """
     by_marker = {}
     for node, marker in deps.items():
-        by_marker.setdefault(marker, []).append(_graph_label(node, label))
+        dep, _, extra = node.partition("[")
+        if dep == name:
+            target = ":" + self_label(extra.rstrip("]"))
+        else:
+            target = _graph_label(node, label)
+        by_marker.setdefault(marker, []).append(target)
 
     ret = by_marker.pop("", [])
     for marker, labels in sorted(by_marker.items()):
@@ -579,7 +588,13 @@ def _graph_targets(
                 # Like in the whl repositories, the sources are the default
                 # outputs, so that `$(locations)` works.
                 srcs = [":" + PY_SRCS_LABEL],
-                deps = py_deps + _graph_deps(deps, extra_label, select),
+                deps = py_deps + _graph_deps(
+                    deps,
+                    extra_label,
+                    select,
+                    name,
+                    lambda e, p = prefix: p + py_label(e),
+                ),
                 precompile = "disabled",
                 tags = tags,
                 **_graph_visibility(private or prefix, None)
@@ -591,7 +606,13 @@ def _graph_targets(
             native.filegroup(
                 name = prefix + whl_label(extra),
                 srcs = whl_srcs,
-                data = whl_data + _graph_deps(deps, dep_whl_label, select),
+                data = whl_data + _graph_deps(
+                    deps,
+                    dep_whl_label,
+                    select,
+                    name,
+                    lambda e, p = prefix: p + whl_label(e),
+                ),
                 # The targets of the variants are internal.
                 **(_graph_visibility(private or prefix, ["//:__subpackages__"]) |
                    ({"tags": ["manual"]} if prefix else {}))

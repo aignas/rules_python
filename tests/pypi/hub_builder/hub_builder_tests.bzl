@@ -2462,7 +2462,7 @@ def _test_uv_lock_graph(env):
                     },
                     "fast": {
                         "baz[socks]": "",
-                        "qux": "python_version < '3.20'",
+                        "foo[speed]": "",
                     },
                     "speed": {
                         "qux": "python_version < '3.20'",

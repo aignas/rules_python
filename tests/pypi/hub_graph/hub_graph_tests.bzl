@@ -52,9 +52,9 @@ def _test_self_extras_markers_are_widened(env):
         },
     })
 
-    # `y` is reached on all of the platforms through `z`.
+    # The extras depend on the targets of the other extras.
     env.expect.that_dict(_deps(graph, "foo")).contains_at_least({
-        "x": {"bar": ""},
+        "x": {"foo[y]": linux, "foo[z]": ""},
     })
 
 _tests.append(_test_self_extras_markers_are_widened)

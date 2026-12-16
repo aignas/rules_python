@@ -60,7 +60,44 @@ def _has_extra_marker(marker):
 # The number of the visits of each table of a package, see `_table_edges`.
 _MAX_VISITS = 4
 
-def _table_edges(name, deps, extra, edges):
+def _self_reach(name, deps):
+    """Return the extras of the package that each of its tables reaches.
+
+    Args:
+        name: {type}`str` the name of the package.
+        deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
+
+    Returns:
+        {type}`dict[str, dict[str, None]]` the tables to the extras that
+        their edges on the package itself reach, directly or not.
+    """
+    direct = {}
+    for table, edges in deps.items():
+        targets = {}
+        for dep in edges:
+            if dep.name != name:
+                continue
+            for e in dep.extras:
+                if e in deps:
+                    targets[e] = None
+        direct[table] = targets
+
+    reach = {}
+    for table in deps:
+        seen = {}
+        queue = list(direct[table])
+        for _ in range(len(deps) + 1):
+            if not queue:
+                break
+            e = queue.pop()
+            if e in seen:
+                continue
+            seen[e] = None
+            queue.extend(direct[e])
+        reach[table] = seen
+    return reach
+
+def _table_edges(name, deps, extra, edges, reach):
     """Collect the edges of a table of the package.
 
     The dependencies on the extras of the package itself are replaced with
@@ -73,6 +110,7 @@ def _table_edges(name, deps, extra, edges):
         extra: {type}`str` the table, `""` for the package without extras.
         edges: {type}`dict[str, list[str]]` the nodes to their markers, it is
             modified.
+        reach: {type}`dict[str, dict[str, None]]` see `_self_reach`.
     """
 
     # The markers of the paths that reach each table. A table is visited
@@ -99,6 +137,13 @@ def _table_edges(name, deps, extra, edges):
                 if e not in deps:
                     # An extra without a table adds no dependencies.
                     continue
+                if table == extra and extra and extra not in reach[e]:
+                    # The target of the extra depends on the target of the
+                    # other extra, unless that would be a cycle; the target
+                    # without extras is always expanded, because the targets
+                    # of the extras depend on it.
+                    edges.setdefault(_node(name, e), []).append(marker)
+                    continue
                 widened = marker
                 if e in contexts:
                     widened = _or([contexts[e], marker])
@@ -119,10 +164,11 @@ def _package_edges(name, deps):
         package without extras, to the nodes that they depend on and their
         markers.
     """
+    reach = _self_reach(name, deps)
     ret = {}
     for extra in deps:
         edges = {}
-        _table_edges(name, deps, extra, edges)
+        _table_edges(name, deps, extra, edges, reach)
         ret[extra] = edges
     return ret
 
