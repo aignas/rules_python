@@ -373,6 +373,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
     # Where hub, whl, and pip are the repo names
     hub_whl_map = {}
     hub_group_map = {}
+    hub_package_deps = {}
     hub_target_platforms = {}
     exposed_packages = {}
     extra_aliases = {}
@@ -390,6 +391,7 @@ You cannot use both the additive_build_content and additive_build_content_file a
         exposed_packages[hub.name] = out.exposed_packages
         extra_aliases[hub.name] = out.extra_aliases
         hub_group_map[hub.name] = out.group_map
+        hub_package_deps[hub.name] = out.package_deps
         hub_whl_map[hub.name] = out.whl_map
         hub_target_platforms[hub.name] = out.target_platforms
         hubs[hub.name] = struct(
@@ -431,6 +433,9 @@ You cannot use both the additive_build_content and additive_build_content_file a
         extra_aliases = extra_aliases,
         facts = simpleapi_cache.get_facts(),
         hub_group_map = hub_group_map,
+        # dict[str hub, dict[str package, dict]]: the dependency graph of the
+        # hubs that have it, see `hub_graph`.
+        hub_package_deps = hub_package_deps,
         hub_whl_map = hub_whl_map,
         # dict[str hub, dict[str python_version, list[str]]]: the platforms
         # that the hubs are configured for.
@@ -607,6 +612,10 @@ def _pip_impl(module_ctx):
             packages = mods.exposed_packages.get(hub_name, []),
             platform_config_settings = mods.platform_config_settings.get(hub_name, {}),
             groups = mods.hub_group_map.get(hub_name),
+            package_deps = {
+                pkg: json.encode(graph)
+                for pkg, graph in mods.hub_package_deps.get(hub_name, {}).items()
+            },
             target_platforms = mods.hub_target_platforms.get(hub_name, {}),
             # The hubs configured with `pip.configure` hide the other packages.
             hide_unexposed_packages = hub_name in mods.configured_hubs,

@@ -243,6 +243,7 @@ bzl_library(
         ":attrs",
         ":cycles",
         ":hash",
+        ":hub_graph",
         ":labels",
         ":parse_requirements",
         ":pep508_env",

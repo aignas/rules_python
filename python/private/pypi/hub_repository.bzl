@@ -95,6 +95,13 @@ Make the aliases of the packages that are not in `public_packages` visible only
 to the wheel repositories.
 """,
         ),
+        "package_deps": attr.string_dict(
+            mandatory = False,
+            doc = """
+The JSON encoded dependency graph of each package if the hub has it instead of
+the wheel repositories, see `hub_graph`.
+""",
+        ),
         "packages": attr.string_list(
             mandatory = False,
             doc = """
