@@ -12,6 +12,7 @@ load(
     ":graph.bzl",
     "PLATFORMS",
     "build_graph",
+    "closure",
     "expect_contains_installed",
     "expect_no_cycle",
     "pkg",
@@ -192,6 +193,60 @@ def _test_fuzz_hub_graph(env):
     _test_fuzz(env, legacy = False, hub_graph_mode = True)
 
 _tests.append(_test_fuzz_hub_graph)
+
+def _reversed_packages(packages):
+    """The same packages in the reverse order, with reversed deps."""
+    ret = {}
+    for name in reversed(packages.keys()):
+        version = packages[name].versions["1.0"]
+        ret[name] = pkg(
+            requires_dist = list(reversed(version.requires_dist)),
+            provides_extra = version.provides_extra,
+        )
+    return ret
+
+def _test_fuzz_hub_graph_invariants(env):
+    state = 42
+    for i in range(_GRAPHS):
+        state, packages, lock, groups = _package_graph(state)
+        graph = build_graph(
+            packages = packages,
+            lock = lock,
+            groups = groups,
+            hub_graph_mode = True,
+        )
+        reordered = build_graph(
+            packages = _reversed_packages(packages),
+            lock = lock,
+            groups = groups,
+            hub_graph_mode = True,
+        )
+        grouped = {}
+        for members in groups.values():
+            for member in members:
+                grouped[member.partition("[")[0]] = None
+
+        for name in packages:
+            # The order of the lock file does not matter.
+            for platform in PLATFORMS:
+                env.expect.where(
+                    graph = i,
+                    package = name,
+                    platform = platform,
+                ).that_collection(
+                    closure(reordered, "@pypi//{}:pkg".format(name), platform),
+                ).contains_exactly(
+                    closure(graph, "@pypi//{}:pkg".format(name), platform),
+                )
+
+            # The target of an extra builds on the package without extras.
+            extra = "@pypi//{}:[x]".format(name)
+            if extra in graph.edges and name not in grouped:
+                env.expect.where(graph = i, package = name).that_collection(
+                    [e.label for e in graph.edges[extra]],
+                ).contains("@pypi//{}:[]".format(name))
+
+_tests.append(_test_fuzz_hub_graph_invariants)
 
 def _test_fuzz_legacy(env):
     _test_fuzz(env, legacy = True)
