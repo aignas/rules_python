@@ -196,7 +196,7 @@ def render_pkg_aliases(
     if package_deps:
         # The whl repositories do not depend on the hub.
         internal_visibility = ["//:__subpackages__"]
-        graphs = _render_graphs(package_deps, whl_group_mapping)
+        graphs = render_graphs(package_deps, whl_group_mapping)
         if graphs.markers:
             contents["_markers/BUILD.bazel"] = render_marker_settings(
                 graphs.markers,
@@ -231,8 +231,10 @@ def render_pkg_aliases(
         files["_groups/BUILD.bazel"] = generate_group_library_build_bazel("", requirement_cycles)
     return contents | files
 
-def _render_graphs(package_deps, group_by_package):
+def render_graphs(package_deps, group_by_package):
     """Prepare the graphs of the packages for rendering.
+
+    Exposed only for the tests of the dependency cycles.
 
     Args:
         package_deps: {type}`dict[str, dict]` the graph of each package, see

@@ -167,7 +167,7 @@ def _groups(names, edges):
             groups["g_" + name] = members
     return groups
 
-def _test_fuzz(env, legacy):
+def _test_fuzz(env, legacy, hub_graph_mode = False):
     state = 42
     for _ in range(_GRAPHS):
         state, packages, lock, groups = _package_graph(state)
@@ -176,6 +176,7 @@ def _test_fuzz(env, legacy):
             lock = lock,
             groups = groups,
             legacy = legacy,
+            hub_graph_mode = hub_graph_mode,
         )
         expect_no_cycle(env, graph)
         for name in packages:
@@ -185,6 +186,12 @@ def _test_fuzz_hub(env):
     _test_fuzz(env, legacy = False)
 
 _tests.append(_test_fuzz_hub)
+
+def _test_fuzz_hub_graph(env):
+    # The hub has the dependency graph like the `uv.lock` hubs.
+    _test_fuzz(env, legacy = False, hub_graph_mode = True)
+
+_tests.append(_test_fuzz_hub_graph)
 
 def _test_fuzz_legacy(env):
     _test_fuzz(env, legacy = True)
