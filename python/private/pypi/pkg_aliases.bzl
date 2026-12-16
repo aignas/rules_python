@@ -499,7 +499,7 @@ def _graph_label(node, label):
     dep, _, extra = node.partition("[")
     return "//{}:{}".format(dep, label(extra.rstrip("]")))
 
-def _graph_deps(deps, label, select, name, self_label):
+def _graph_deps(*, deps, label, select, name, self_label):
     """Return the deps with a `select` for each marker setting.
 
     The dependencies on the extras of the package itself use the targets of
@@ -589,11 +589,11 @@ def _graph_targets(
                 # outputs, so that `$(locations)` works.
                 srcs = [":" + PY_SRCS_LABEL],
                 deps = py_deps + _graph_deps(
-                    deps,
-                    extra_label,
-                    select,
-                    name,
-                    lambda e, p = prefix: p + py_label(e),
+                    deps = deps,
+                    label = extra_label,
+                    select = select,
+                    name = name,
+                    self_label = lambda e, p = prefix: p + py_label(e),
                 ),
                 precompile = "disabled",
                 tags = tags,
@@ -607,11 +607,11 @@ def _graph_targets(
                 name = prefix + whl_label(extra),
                 srcs = whl_srcs,
                 data = whl_data + _graph_deps(
-                    deps,
-                    dep_whl_label,
-                    select,
-                    name,
-                    lambda e, p = prefix: p + whl_label(e),
+                    deps = deps,
+                    label = dep_whl_label,
+                    select = select,
+                    name = name,
+                    self_label = lambda e, p = prefix: p + whl_label(e),
                 ),
                 # The targets of the variants are internal.
                 **(_graph_visibility(private or prefix, ["//:__subpackages__"]) |

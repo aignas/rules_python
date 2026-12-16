@@ -93,6 +93,27 @@ def _test_versions_are_variants(env):
 
 _tests.append(_test_versions_are_variants)
 
+def _test_self_extras_dense_cycles(env):
+    # The extras reach each other through many paths.
+    edges = {
+        "": ["a", "b", "c", "d"],
+        "a": ["b", "c", "d", "e"],
+        "b": ["a", "c", "d"],
+        "c": ["b", "d", "e"],
+        "d": ["a", "c"],
+        "e": ["c"],
+    }
+    deps = {}
+    for table, extras in edges.items():
+        deps[table] = [lock_dep(name = "foo", extras = [e]) for e in extras]
+    graph = _graph({"foo": deps})
+
+    # All of the extras reach each other, so none depends on another.
+    for extra, targets in _deps(graph, "foo").items():
+        env.expect.where(extra = extra).that_collection(targets.keys()).contains_exactly([])
+
+_tests.append(_test_self_extras_dense_cycles)
+
 def hub_graph_test_suite(name):
     """Create the test suite.
 

@@ -267,9 +267,7 @@ def render_graphs(package_deps, group_by_package):
                     dep = node.partition("[")[0]
 
                     # The package itself is not a group mate.
-                    if dep == name:
-                        pass
-                    elif group and group_by_package.get(dep) == group:
+                    if dep != name and group and group_by_package.get(dep) == group:
                         continue
                     kept[node] = marker
                     if marker:

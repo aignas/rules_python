@@ -309,6 +309,9 @@ def _unlisted_group_extras(self, packages):
             for deps in variant["deps"].values():
                 for node in deps:
                     dep, _, extra = node.partition("[")
+                    if dep == name:
+                        # The extras of the package itself are not group mates.
+                        continue
                     other = members.get(dep)
                     if not other or other.group != member.group:
                         continue

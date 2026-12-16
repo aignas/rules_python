@@ -84,25 +84,28 @@ def _self_reach(name, deps):
 
     reach = {}
     for table in deps:
-        seen = {}
-        queue = list(direct[table])
+        # The extras are marked when they are queued, so that each is queued
+        # once and the loop visits each of them once.
+        seen = {e: None for e in direct[table]}
+        queue = list(seen)
         for _ in range(len(deps) + 1):
             if not queue:
                 break
             e = queue.pop()
-            if e in seen:
-                continue
-            seen[e] = None
-            queue.extend(direct[e])
+            for other in direct[e]:
+                if other not in seen:
+                    seen[other] = None
+                    queue.append(other)
         reach[table] = seen
     return reach
 
 def _table_edges(name, deps, extra, edges, reach):
     """Collect the edges of a table of the package.
 
-    The dependencies on the extras of the package itself are replaced with
-    the edges of those extras, so that the targets of a package do not depend
-    on each other, which could be a cycle.
+    The target of an extra depends on the targets of the other extras of the
+    package that it needs, unless they reach it back, which would be a cycle.
+    Those and the extras that the package without extras needs are replaced
+    with their edges, because the targets of the extras depend on it.
 
     Args:
         name: {type}`str` the name of the package.
