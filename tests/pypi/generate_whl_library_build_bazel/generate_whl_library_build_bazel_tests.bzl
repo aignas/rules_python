@@ -316,6 +316,20 @@ whl_library_targets(
 
 _tests.append(_test_files_only)
 
+def _test_no_dep_template_is_not_files_only(env):
+    # Only the explicit `files_only` drops the dependencies.
+    actual = generate_whl_library_build_bazel(
+        metadata_version = "0",
+        metadata_name = "foo",
+        dep_template = "",
+        name = "foo.whl",
+        requires_dist = ["bar"],
+        config_load = "",
+    )
+    env.expect.that_str(actual).contains("requires_dist = [")
+
+_tests.append(_test_no_dep_template_is_not_files_only)
+
 def _test_deps_targets(env):
     want = """\
 load("@rules_python//python/private/pypi:whl_library_deps_targets.bzl", "whl_library_deps_targets")

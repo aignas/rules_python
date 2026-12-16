@@ -61,8 +61,8 @@ def whl_library(name, repo = None, **kwargs):
     filename = kwargs.get("filename")
 
     if kwargs.get("files_only"):
-        # Without the `dep_template` the BUILD file has no dependencies and
-        # does not depend on the hub repository.
+        # The BUILD file generator ignores these with `files_only`, they are
+        # dropped to keep the attributes of the repository minimal.
         for key in [
             "config_load",
             "dep_template",

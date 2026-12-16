@@ -44,8 +44,10 @@ whl_archive_attrs = whl_deps_attrs | {
     "files_only": attr.bool(
         doc = """
 Only create the targets with the files of the package, because the hub
-repository has the dependency graph of the packages. Internal, used by the
-`uv.lock` hubs.
+repository has the dependency graph of the packages.
+
+This is private and not a stable API: only the `uv.lock` hubs of the `pip`
+extension set it, and it may change or be removed without notice.
 """,
     ),
     "index_url": attr.string(
