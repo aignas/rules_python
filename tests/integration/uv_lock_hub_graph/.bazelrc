@@ -1,0 +1,3 @@
+import %workspace%/../downloader_cfg.bazelrc
+
+try-import %workspace%/user.bazelrc
