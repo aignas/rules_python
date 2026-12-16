@@ -149,8 +149,9 @@ def pkg_aliases(
         graph: {type}`dict | None` The dependency graph of the package from
             the lock file, then the libraries are created here and the whl
             repositories only have the files. It has the `extras` of the
-            package and its `variants`, each with the `repos` that use it and
-            the `deps` of each target, `""` for the package without extras,
+            package and its `variants`, each with the `repos` that use it, the
+            `version`, empty if it is unknown or differs between the repos,
+            and the `deps` of each target, `""` for the package without extras,
             as the dependency, e.g. `bar` or `bar[baz]`, to the name of the
             marker setting in the `//_markers` package, `""` if the
             dependency is on all of the platforms.
@@ -526,8 +527,8 @@ def _graph_targets(
 
     The `[]` library has the sources of the package and the `[<extra>]` ones
     the `[]` library and the dependencies that the extra adds. If the lock
-    file has variants of the package with different dependencies, e.g. a
-    version for each platform, then each variant has its own targets with a
+    file has variants of the package with different dependencies, e.g. on
+    each platform, then each variant has its own targets with a
     `_v<n>` prefix and the targets select them with the same config settings
     as the files of the package.
 

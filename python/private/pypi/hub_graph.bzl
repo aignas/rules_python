@@ -197,8 +197,8 @@ def hub_graph(*, lock_deps, extras):
                 sorted_targets[extra] = {n: edges[n] for n in sorted(edges)}
 
             # The entries with the same dependencies are one variant, also if
-            # their versions differ, e.g. for each Python version, so that
-            # there are fewer targets.
+            # their versions differ, e.g. a forked resolution with a version
+            # for each platform, so that there are fewer targets.
             key = json.encode(sorted_targets)
             variant = variants.setdefault(key, struct(
                 deps = sorted_targets,

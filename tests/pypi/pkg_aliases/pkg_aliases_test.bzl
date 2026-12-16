@@ -1274,6 +1274,22 @@ def _test_graph_targets_variants(env):
 
 _tests.append(_test_graph_targets_variants)
 
+def _test_graph_targets_without_version(env):
+    got = _graph_pkg_aliases(
+        actual = _extras_actual({"linux_x86_64": ("repo", [])}),
+        graph = {
+            "extras": [],
+            "variants": [{"deps": {}, "repos": ["repo"], "version": ""}],
+        },
+    )
+
+    # A variant of several versions has no version tag.
+    env.expect.that_dict(got.libraries["[]"]).contains_at_least({
+        "tags": ["pypi_name=foo"],
+    })
+
+_tests.append(_test_graph_targets_without_version)
+
 def _test_graph_targets_group(env):
     got = _graph_pkg_aliases(
         actual = _extras_actual({"linux_x86_64": ("repo", [])}),

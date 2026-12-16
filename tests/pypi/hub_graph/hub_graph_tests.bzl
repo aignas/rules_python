@@ -92,6 +92,21 @@ def _test_versions_are_one_variant(env):
 
 _tests.append(_test_versions_are_one_variant)
 
+def _test_same_versions_keep_the_version(env):
+    graph = hub_graph(
+        lock_deps = {"foo": {
+            "repo_1": struct(version = "1.0", deps = {}),
+            "repo_2": struct(version = "1.0", deps = {}),
+        }},
+        extras = {},
+    )
+
+    env.expect.that_collection(graph.packages["foo"]["variants"]).contains_exactly([
+        {"deps": {}, "repos": ["repo_1", "repo_2"], "version": "1.0"},
+    ])
+
+_tests.append(_test_same_versions_keep_the_version)
+
 def hub_graph_test_suite(name):
     """Create the test suite.
 
