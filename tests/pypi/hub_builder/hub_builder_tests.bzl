@@ -22,6 +22,7 @@ load("//python/private/pypi:default_platforms.bzl", "default_platforms")  # buil
 load("//python/private/pypi:hub_builder.bzl", _hub_builder = "hub_builder")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:parse_simpleapi_html.bzl", "parse_simpleapi_html")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:platform.bzl", _plat = "platform")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:pypi_cache.bzl", "pypi_cache")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:simpleapi_download.bzl", "simpleapi_download")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:whl_config_setting.bzl", "whl_config_setting")  # buildifier: disable=bzl-visibility
 load("//tests/pypi/extension:pip_parse.bzl", _parse = "pip_parse")
@@ -53,6 +54,15 @@ simple==0.0.1 \
 def _default_whl_abi_tags(os, cpu, freethreaded):
     platform = "{}_{}{}".format(os, cpu, freethreaded)
     return default_platforms()[platform]["whl_abi_tags"]
+
+def _simpleapi_download(read_simpleapi):
+    """Return the real `simpleapi_download` with a mocked `read_simpleapi`."""
+    return lambda ctx, cache, **kwargs: simpleapi_download(
+        ctx,
+        cache = pypi_cache(),
+        read_simpleapi = read_simpleapi,
+        **kwargs
+    )
 
 def hub_builder(
         env,
@@ -122,6 +132,7 @@ def hub_builder(
                 whl_map = subjects.dict,
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
+                target_platforms = subjects.dict,
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -164,7 +175,35 @@ def _test_simple(env):
     })
     pypi.extra_aliases().contains_exactly({})
 
+    # The hub is only configured for the host platform by default.
+    pypi.target_platforms().contains_exactly({
+        "3.15": ["osx_aarch64"],
+    })
+
 _tests.append(_test_simple)
+
+def _test_no_target_platforms(env):
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = "requirements.txt",
+            # No platform of the config matches.
+            target_platforms = ["linux_s390x"],
+        ),
+    )
+    pypi = builder.build()
+
+    # A Python version without platforms is omitted, because an empty list
+    # would match all of the platforms of the Python version.
+    pypi.target_platforms().contains_exactly({})
+
+_tests.append(_test_no_target_platforms)
 
 def _test_uv_lock_only(env):
     builder = hub_builder(env)
@@ -636,11 +675,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
 
     builder = hub_builder(
         env,
-        simpleapi_download_fn = lambda *args, **kwargs: simpleapi_download(
-            read_simpleapi = mockread_simpleapi,
-            *args,
-            **kwargs
-        ),
+        simpleapi_download_fn = _simpleapi_download(mockread_simpleapi),
     )
     builder.pip_parse(
         mocks.mctx(
@@ -728,11 +763,7 @@ def _test_simple_sha512_simpleapi(env):
 
     builder = hub_builder(
         env,
-        simpleapi_download_fn = lambda *args, **kwargs: simpleapi_download(
-            read_simpleapi = mockread_simpleapi,
-            *args,
-            **kwargs
-        ),
+        simpleapi_download_fn = _simpleapi_download(mockread_simpleapi),
     )
     builder.pip_parse(
         mocks.mctx(
@@ -949,7 +980,8 @@ _tests.append(_test_skip_python_version_without_host_interpreter)
 def _test_python_version_with_patch_version_host_interpreters(env):
     # The toolchains can be pinned to patch versions that are not the default
     # ones for the minor version. Then the minor version uses the interpreter
-    # of the latest of them instead of being skipped.
+    # of the latest of them instead of being skipped, and the markers are
+    # evaluated for its version, not for the default one.
     builder = hub_builder(
         env,
         available_interpreters = {
@@ -965,7 +997,7 @@ def _test_python_version_with_patch_version_host_interpreters(env):
         mocks.mctx(
             mock_files = {
                 "requirements_3_15.txt": """
-simple==0.0.1 --hash=sha256:deadbeef
+simple==0.0.1 ; python_full_version < "3.15.11" --hash=sha256:deadbeef
 """,
             },
             os_name = "linux",
@@ -996,54 +1028,6 @@ simple==0.0.1 --hash=sha256:deadbeef
     })
 
 _tests.append(_test_python_version_with_patch_version_host_interpreters)
-
-def _test_python_version_with_patch_version_host_interpreter_markers(env):
-    # The markers are evaluated for the version of the pinned toolchain that
-    # is used, not for the default one of the minor version.
-    builder = hub_builder(
-        env,
-        available_interpreters = {
-            "python_3_12_3_host": "unit_test_interpreter_target_3_12_3",
-        },
-        minor_mapping = {
-            "3.12": "3.12.11",
-        },
-    )
-    builder.pip_parse(
-        mocks.mctx(
-            mock_files = {
-                "requirements_3_12.txt": """
-simple==0.0.1 ; python_full_version < "3.12.4" --hash=sha256:deadbeef
-""",
-            },
-            os_name = "linux",
-            arch_name = "amd64",
-        ),
-        _parse(
-            hub_name = "pypi",
-            python_version = "3.12",
-            requirements_lock = "requirements_3_12.txt",
-        ),
-    )
-    pypi = builder.build()
-
-    pypi.whl_map().contains_exactly({
-        "simple": {
-            "pypi_312_simple": [
-                whl_config_setting(version = "3.12"),
-            ],
-        },
-    })
-    pypi.whl_libraries().contains_exactly({
-        "pypi_312_simple": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
-            "python_interpreter_target": "unit_test_interpreter_target_3_12_3",
-            "requirement": "simple==0.0.1 --hash=sha256:deadbeef",
-        },
-    })
-
-_tests.append(_test_python_version_with_patch_version_host_interpreter_markers)
 
 def _test_simple_with_markers(env):
     sub_tests = {
@@ -1158,8 +1142,12 @@ def _test_torch_experimental_index_url(env):
                     # for intel Macs
                     ("osx", "x86_64"): ["macosx_*_x86_64"],
                     ("osx", "aarch64"): ["macosx_*_arm64"],
+                    # The Windows platforms should be ignored: the
+                    # `platform_machine` is `AMD64` or `ARM64` there, so the
+                    # requirement is `torch==2.4.1`, the same as with `pip` on
+                    # Windows, and it has no wheels for Windows.
                     ("windows", "x86_64"): ["win_amd64"],
-                    ("windows", "aarch64"): ["win_arm64"],  # this should be ignored
+                    ("windows", "aarch64"): ["win_arm64"],
                 }.items()
             },
         ),
@@ -1167,11 +1155,7 @@ def _test_torch_experimental_index_url(env):
             "python_3_12_host": "unit_test_interpreter_target",
         },
         minor_mapping = {"3.12": "3.12.19"},
-        simpleapi_download_fn = lambda *args, **kwargs: simpleapi_download(
-            read_simpleapi = mockread_simpleapi,
-            *args,
-            **kwargs
-        ),
+        simpleapi_download_fn = _simpleapi_download(mockread_simpleapi),
     )
     builder.pip_parse(
         mocks.mctx(
@@ -1239,12 +1223,6 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
                     version = "3.12",
                 ),
             ],
-            "pypi_312_torch_cp312_cp312_win_amd64_3a570e5c_windows_x86_64": [
-                whl_config_setting(
-                    target_platforms = ["cp312_windows_x86_64"],
-                    version = "3.12",
-                ),
-            ],
             "pypi_312_torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": [
                 whl_config_setting(
                     target_platforms = ["cp312_osx_aarch64"],
@@ -1271,15 +1249,6 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
             "integrity": "sha256-NhCUMrEL1xY8mzDOiW88LMobhrl2X5VqFZTw/0MJHio=",
             "requirement": "torch==2.4.1",
             "urls": ["/whl/cpu/torch-2.4.1-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"],
-        },
-        "pypi_312_torch_cp312_cp312_win_amd64_3a570e5c_windows_x86_64": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
-            "filename": "torch-2.4.1+cpu-cp312-cp312-win_amd64.whl",
-            "index_url": "https://torch.index/torch/",
-            "integrity": "sha256-OlcOXFU0Fc293+Z5IHMns6OAayHGreoU+6d2hNFhnpc=",
-            "requirement": "torch==2.4.1+cpu",
-            "urls": ["/whl/cpu/torch-2.4.1%2Bcpu-cp312-cp312-win_amd64.whl"],
         },
         "pypi_312_torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": {
             "config_load": "@pypi//:config.bzl",
@@ -1449,7 +1418,7 @@ simple==0.0.1 --hash=sha256:deadb00f
                 index_url_overrides = {},
                 netrc = None,
                 sources = {
-                    "simple": ["0.0.1"],
+                    "simple": {"0.0.1": ["sha256:deadb00f"]},
                 },
             ),
             "cache": {},
@@ -1848,10 +1817,12 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
                 index_url_overrides = {},
                 netrc = None,
                 sources = {
-                    "pip_fallback": ["0.0.1"],
-                    "plat_pkg": ["0.0.4"],
-                    "simple": ["0.0.1"],
-                    "some_other_pkg": ["0.0.1"],
+                    "pip_fallback": {"0.0.1": []},
+                    "plat_pkg": {"0.0.4": []},
+                    "simple": {
+                        "0.0.1": ["sha256:deadb00f", "sha256:deadbeef"],
+                    },
+                    "some_other_pkg": {"0.0.1": []},
                 },
             ),
             "cache": {},
