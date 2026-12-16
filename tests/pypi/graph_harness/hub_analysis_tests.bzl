@@ -39,6 +39,16 @@ def _case(*, target, platform, expected):
 # repositories of each test. The whl repositories are named
 # `graph_harness_<case>_312_<package>_<wheel tags>_<sha256 prefix>`.
 _CASES = {
+    # The cycle `c -> d[x] -> d -> c` is in a group that the hub finds.
+    "cycle_group_found": _case(
+        target = "@graph_harness_cycle_group//c:[]",
+        platform = platform_targets.LINUX_X86_64,
+        expected = [
+            "graph_harness_cycle_group_312_c_py3_none_any_33333333",
+            "graph_harness_cycle_group_312_d_py3_none_any_44444444",
+            "graph_harness_cycle_group_312_e_py3_none_any_55555555",
+        ],
+    ),
     "cycle_group_group": _case(
         target = "@graph_harness_cycle_group//a:[]",
         platform = platform_targets.LINUX_X86_64,

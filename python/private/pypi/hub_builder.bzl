@@ -8,6 +8,7 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
+load(":cycles.bzl", "hub_graph_cycles")
 load(":hash.bzl", "hash")
 load(":hub_graph.bzl", "hub_graph")
 load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
@@ -144,6 +145,10 @@ def _build(self):
     if self._logger.failed():
         return ret
 
+    group_map = self._group_map
+    if package_deps:
+        group_map = _hub_graph_groups(self, package_deps)
+
     # The groups of all of the `pip.parse` calls of the hub are used for all
     # of the whl repositories, because the hub has a single set of the group
     # libraries. Otherwise the whl repositories of a call without the groups
@@ -188,7 +193,7 @@ def _build(self):
         whl_map = whl_map,
         # Maps a wheel to a list of groups
         # dict[str group_name, list[str]]
-        group_map = self._group_map,
+        group_map = group_map,
         # The per-package aliases for the hub to create.
         # dict[str package, list[str]]
         extra_aliases = {
@@ -332,6 +337,68 @@ def _package_deps(self):
 
     return graph.packages
 
+def _hub_graph_groups(self, packages):
+    """Add the groups of the dependency cycles of the graph of the hub.
+
+    The hub finds the cycles of the lock file, so that the users do not need
+    to set `experimental_requirement_cycles`, see {obj}`hub_graph_cycles`.
+
+    Args:
+        self: the builder.
+        packages: {type}`dict[str, dict]` the graph, see `hub_graph`.
+
+    Returns:
+        {type}`dict[str, list[str]]` the groups of the user and of the cycles.
+    """
+    envs = _marker_envs(self)
+    simplified = {}
+
+    def _variant_marker(name, variant):
+        markers = {}
+        for repo in variant["repos"]:
+            markers[self._lock_deps[name][repo].marker] = None
+        if "" in markers:
+            return ""
+        marker = " or ".join(["({})".format(m) for m in sorted(markers)])
+        if marker not in simplified:
+            # The marker of a variant with repos is not false on all of the
+            # platforms (`None`), but if it were, the edges are kept.
+            simplified[marker] = _simplify_marker(marker, envs) or ""
+        return simplified[marker]
+
+    found = hub_graph_cycles(
+        packages,
+        self._group_map,
+        variant_marker = _variant_marker,
+    )
+    for warning in found.warnings:
+        self._logger.warn(lambda w = warning: "{} (the hub '{}')".format(
+            w,
+            self.name,
+        ))
+    detected = [n for n in sorted(found.groups) if n not in self._group_map]
+    if detected:
+        self._logger.info(lambda: (
+            "The hub '{}' has the groups of the dependency cycles of its " +
+            "lock file: {}"
+        ).format(self.name, ", ".join(detected)))
+    return found.groups
+
+def _marker_envs(self):
+    """Return the marker environments of the platforms of the hub."""
+    envs = []
+    for platforms in self._platforms.values():
+        for platform in platforms.values():
+            # The patch version of the interpreter can be any.
+            major_minor = platform.env["python_version"]
+            for patch in ["0", "999"]:
+                full_version = "{}.{}".format(major_minor, patch)
+                envs.append(platform.env | {
+                    "implementation_version": full_version,
+                    "python_full_version": full_version,
+                })
+    return envs
+
 def _simplify_markers(self, packages):
     """Write the markers of the graph in one way and drop the true ones.
 
@@ -346,18 +413,7 @@ def _simplify_markers(self, packages):
         packages: {type}`dict[str, dict]` the graph, see `hub_graph`, it is
             modified.
     """
-    envs = []
-    for platforms in self._platforms.values():
-        for platform in platforms.values():
-            # The patch version of the interpreter can be any.
-            major_minor = platform.env["python_version"]
-            for patch in ["0", "999"]:
-                full_version = "{}.{}".format(major_minor, patch)
-                envs.append(platform.env | {
-                    "implementation_version": full_version,
-                    "python_full_version": full_version,
-                })
-
+    envs = _marker_envs(self)
     simplified = {}
     for graph in packages.values():
         for variant in graph["variants"]:
@@ -990,6 +1046,9 @@ def _add_lock_deps(self, whl_name, repo_name, src):
         version = _pinned_version(src.requirement_line),
         # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
+        # str: the marker of the platforms of the lock entry, see
+        # `lock_entry`.
+        marker = src.marker,
     )
     self._lock_deps.setdefault(whl_name, {})[repo_name] = entry
 
@@ -1044,6 +1103,7 @@ def _merge_extras(srcs):
             # The sources from a requirements file have no dependency edges,
             # the ones from a lock file do.
             deps = entry.src.deps if hasattr(entry.src, "deps") else None,
+            marker = entry.src.marker if hasattr(entry.src, "marker") else "",
             filename = entry.src.filename,
             digest = entry.src.digest,
             url = entry.src.url,

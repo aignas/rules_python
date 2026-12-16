@@ -1,7 +1,7 @@
 """Tests for finding the dependency cycles in a `uv.lock` file."""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
-load("//python/private/pypi:cycles.bzl", "add_graph", "requirement_cycles", "strongly_connected_components", "uv_lock_graph")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:cycles.bzl", "add_graph", "hub_graph_cycles", "requirement_cycles", "strongly_connected_components", "uv_lock_graph")  # buildifier: disable=bzl-visibility
 
 _tests = []
 
@@ -174,6 +174,54 @@ def _test_cycle_spanning_user_groups(env):
     ])
 
 _tests.append(_test_cycle_spanning_user_groups)
+
+def _test_cycle_extending_a_user_group(env):
+    got = requirement_cycles(
+        _graph(["a -> b", "b -> a"]),
+        {"one": ["a"]},
+        deps_without_extras = True,
+    )
+    env.expect.that_dict(got.groups).contains_exactly({"one": ["a", "b"]})
+    env.expect.that_collection(got.warnings).contains_exactly([
+        "The group 'one' of 'experimental_requirement_cycles' gets the packages b, because the uv.lock file has a dependency cycle between them and the packages of the group: a, b",
+    ])
+
+_tests.append(_test_cycle_extending_a_user_group)
+
+def _hub_package(variants, extras = []):
+    return {
+        "extras": extras,
+        "variants": [
+            {"deps": deps, "repos": [repo], "version": "1.0"}
+            for repo, deps in variants.items()
+        ],
+    }
+
+def _test_hub_graph_cycles(env):
+    packages = {
+        # The extra of `c` depends on the package without extras.
+        "c": _hub_package({"c_linux": {"": {"d[x]": ""}}, "c_osx": {}}),
+        "d": _hub_package({"d": {"": {"c": ""}, "x": {"e": ""}}}, ["x"]),
+        "e": _hub_package({"e": {}}),
+        # A dependency on `f` is not a dependency on the extras of `f`.
+        "f": _hub_package({"f": {"x": {"g": ""}}}, ["x"]),
+        "g": _hub_package({"g": {"": {"f": "os_name == \"nt\""}}}),
+    }
+    got = hub_graph_cycles(
+        packages,
+        {},
+        variant_marker = lambda name, variant: {
+            "c_linux": "sys_platform == \"linux\"",
+        }.get(variant["repos"][0], ""),
+    )
+    env.expect.that_dict(got.groups).contains_exactly({
+        # `d[x]` is only a member where the variant of `c` that depends on it
+        # is used.
+        "c": ["c", "d[x]; sys_platform == \"linux\""],
+    })
+    env.expect.that_collection(got.warnings).contains_exactly([])
+
+_tests.append(_test_hub_graph_cycles)
 
 def cycles_test_suite(name):
     """Create the test suite.

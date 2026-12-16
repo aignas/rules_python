@@ -1,6 +1,6 @@
 # Two dependency cycles: a <-> b is in the 'ab' group of
-# 'experimental_requirement_cycles', c <-> d[x] has no group, so the targets of
-# c and d have a cycle that the query of the graph does not detect.
+# 'experimental_requirement_cycles', c <-> d[x] has no group of the user, so
+# the hub puts it in the group 'c'.
 version = 1
 revision = 3
 requires-python = ">=3.12"

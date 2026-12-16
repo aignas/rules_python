@@ -4,6 +4,9 @@
 //_groups:ab_pkg
     //a:_pkg
     //b:_pkg
+//_groups:c_pkg
+    //c:_pkg
+    //d:_pkg
 //a:[]
     //_groups:ab_pkg
     //a:_[]
@@ -17,10 +20,21 @@
 //b:_pkg
     //b:_[]
 //c:[]
-    //d:[x]
+    //_groups:c_pkg
+    //c:_[]
+//c:_[]
+//c:_pkg
+    //c:_[]
 //d:[]
-    //c:[]
+    //_groups:c_pkg
+    //d:_[]
 //d:[x]
-    //d:[]
+    //_groups:c_pkg
+    //d:_[x]
+//d:_[]
+//d:_[x]
+    //d:_[]
     //e:[]
+//d:_pkg
+    //d:_[x]
 //e:[]

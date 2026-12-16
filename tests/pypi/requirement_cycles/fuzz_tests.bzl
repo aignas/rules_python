@@ -2,9 +2,9 @@
 
 Small random graphs of packages with extras and markers are created with a
 seeded generator. The packages of each strongly connected component of the
-union of the dependencies are put in a group, and the targets are expected to
-have no cycles, no dangling labels and to bring at least what an installer
-installs.
+union of the dependencies are put in a group, or the hub finds the groups like
+the `uv.lock` hubs do, and the targets are expected to have no cycles, no
+dangling labels and to bring at least what an installer installs.
 """
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
@@ -168,16 +168,17 @@ def _groups(names, edges):
             groups["g_" + name] = members
     return groups
 
-def _test_fuzz(env, legacy, hub_graph_mode = False):
+def _test_fuzz(env, legacy, hub_graph_mode = False, auto_groups = False):
     state = 42
     for _ in range(_GRAPHS):
         state, packages, lock, groups = _package_graph(state)
         graph = build_graph(
             packages = packages,
             lock = lock,
-            groups = groups,
+            groups = {} if auto_groups else groups,
             legacy = legacy,
             hub_graph_mode = hub_graph_mode,
+            auto_groups = auto_groups,
         )
         expect_no_cycle(env, graph)
         for name in packages:
@@ -193,6 +194,12 @@ def _test_fuzz_hub_graph(env):
     _test_fuzz(env, legacy = False, hub_graph_mode = True)
 
 _tests.append(_test_fuzz_hub_graph)
+
+def _test_fuzz_hub_graph_auto_groups(env):
+    # The hub finds the groups of the cycles like the `uv.lock` hubs.
+    _test_fuzz(env, legacy = False, hub_graph_mode = True, auto_groups = True)
+
+_tests.append(_test_fuzz_hub_graph_auto_groups)
 
 def _reversed_packages(packages):
     """The same packages in the reverse order, with reversed deps."""

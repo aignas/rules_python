@@ -348,15 +348,48 @@ def _members(graph, packages, extras):
         ret.append("{}; {}".format(node, marker) if marker else node)
     return ret
 
+def hub_graph_cycles(packages, groups, *, variant_marker = None):
+    """Add the groups of the dependency cycles of the graph of a hub.
+
+    The targets of the hub depend on `bar[]` for a dependency on `bar` and on
+    `bar[x]` for a dependency on `bar[x]`, so the dependencies without extras
+    do not use the extras, see {obj}`requirement_cycles`.
+
+    Args:
+        packages: {type}`dict[str, dict]` the graph of each package, see
+            {obj}`hub_graph`.
+        groups: {type}`dict[str, list[str]]` the groups of the user, see
+            {obj}`requirement_cycles`.
+        variant_marker: {type}`callable | None` returns the marker of the
+            platforms that a variant of a package is used on, empty if it is
+            used on all of them, from the name of the package and the variant.
+            The edges of the variant are only on those platforms.
+
+    Returns:
+        The struct of {obj}`requirement_cycles`.
+    """
+    graph = {}
+    for name, package in packages.items():
+        graph.setdefault(name, {})
+        for variant in package["variants"]:
+            locked = variant_marker(name, variant) if variant_marker else ""
+            for extra, deps in variant["deps"].items():
+                node = _node(name, extra)
+                if extra:
+                    _add_edge(graph, node, name, "")
+                for dep, marker in deps.items():
+                    _add_edge(graph, node, dep, _and(locked, marker))
+    return requirement_cycles(graph, groups, deps_without_extras = True)
+
 def requirement_cycles(graph, groups, *, deps_without_extras):
     """Add the groups of the dependency cycles of the graph to the groups.
 
     A cycle that shares a package with a group of the user is merged into that
     group, and the groups of the user that a cycle spans are merged into the
-    one with the alphabetically first name. The other cycles are new groups
-    named after their alphabetically first package, with a numeric suffix if
-    that name is taken, e.g. `sphinx_2`. The groups of the user without
-    cycles are not changed.
+    one with the alphabetically first name, both with a warning. The other
+    cycles are new groups named after their alphabetically first package,
+    with a numeric suffix if that name is taken, e.g. `sphinx_2`. The groups
+    of the user without cycles are not changed.
 
     Args:
         graph: the graph, see {obj}`uv_lock_graph`.
@@ -388,7 +421,15 @@ def requirement_cycles(graph, groups, *, deps_without_extras):
         if not group.changed:
             ret[name] = groups[name]
             continue
-        if len(group.names) > 1:
+        user_packages = group_nodes(groups[name])
+        added = [p for p in sorted(group.packages) if p not in user_packages]
+        if len(group.names) == 1 and added:
+            warnings.append((
+                "The group '{}' of 'experimental_requirement_cycles' gets " +
+                "the packages {}, because the uv.lock file has a dependency " +
+                "cycle between them and the packages of the group: {}"
+            ).format(name, ", ".join(added), ", ".join(sorted(group.packages))))
+        elif len(group.names) > 1:
             warnings.append((
                 "The groups {} of 'experimental_requirement_cycles' are merged " +
                 "into '{}', because the uv.lock file has a dependency cycle " +
