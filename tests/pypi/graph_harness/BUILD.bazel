@@ -1,6 +1,8 @@
 load("//python:py_binary.bzl", "py_binary")
+load("//tests/support/platforms:platforms.bzl", "platform_targets")
 load(":graph_harness.bzl", "graph_harness_tests")
 load(":hub_analysis_tests.bzl", "hub_analysis_test_suite")
+load(":uv_export_diff.bzl", "uv_export_diff_test")
 
 exports_files(glob(["cases/*/uv.lock"]))
 
@@ -19,3 +21,18 @@ py_binary(
 graph_harness_tests(name = "graph_harness")
 
 hub_analysis_test_suite(name = "hub_analysis_tests")
+
+# The packages of the `markers` hub for each platform must be the same as the
+# packages of `uv export`, see README.md.
+uv_export_diff_test(
+    name = "markers_uv_export_diff_test",
+    platforms = {
+        "linux_aarch64": platform_targets.LINUX_AARCH64,
+        "linux_x86_64": platform_targets.LINUX_X86_64,
+        "osx_aarch64": platform_targets.MAC_AARCH64,
+        "windows_x86_64": platform_targets.WINDOWS_X86_64,
+    },
+    python_version = "3.12",
+    targets = ["@graph_harness_markers//a:[]"],
+    uv_lock = "cases/markers/uv.lock",
+)

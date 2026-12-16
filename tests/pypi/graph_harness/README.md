@@ -69,6 +69,29 @@ check the `select()` of the hub on platforms other than the host.
 The hubs of the analysis tests are in the `use_repo` of `graph_harness` in the
 root `MODULE.bazel`.
 
+## Differential test with uv
+
+`markers_uv_export_diff_test` compares the hub with `uv export` of the same
+`uv.lock` file. `uv export --frozen --no-emit-workspace` of the `uv` toolchain
+writes the packages of the workspace root with their environment markers. It
+works offline, but it has no `--python-platform` option, so the test evaluates
+the markers with `packaging` for each platform. For the hub side,
+`uv_export_diff.bzl` builds the hub targets of the dependencies of the root for
+each platform with a transition and writes the whl repositories in their
+Python sources to a manifest. The source file of each whl repository has the
+filename of its wheel, so the test compares the names and versions of the
+packages on each platform.
+
+The test runs `uv`, so it is tagged `integration-test` and is not in
+`--config=fast-tests`:
+
+```shell
+bazel test //tests/pypi/graph_harness:markers_uv_export_diff_test
+```
+
+The workspace root of the `uv.lock` file must be named `root`, as in the
+synthetic cases.
+
 ## Run the tests
 
 ```shell

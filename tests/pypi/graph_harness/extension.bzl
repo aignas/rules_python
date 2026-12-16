@@ -50,7 +50,9 @@ py_library(
 """
 
 _DUMMY_WHL_PY = """\
-# The source of a dummy whl repository of the graph harness for {filename}.
+# The source of a dummy whl repository of the graph harness, see
+# tests/pypi/graph_harness/README.md.
+# wheel: {filename}
 """
 
 def _dummy_whl_library_impl(rctx):
