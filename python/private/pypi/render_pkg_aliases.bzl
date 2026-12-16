@@ -238,6 +238,31 @@ def _internal_visibility(aliases, has_groups = False):
         visibility.append("//_groups:__pkg__")
     return visibility
 
+_MARKER_SETTINGS_TEMPLATE = """\
+load("@rules_python//python/private/pypi:env_marker_setting.bzl", "env_marker_setting")
+
+package(default_visibility = ["//:__subpackages__"])
+"""
+
+def render_marker_settings(names):
+    """Render `_markers/BUILD.bazel` with the shared marker settings.
+
+    Args:
+        names: {type}`dict[str, str]` the marker expressions to the names of
+            the settings, see {obj}`marker_setting_names`.
+
+    Returns:
+        {type}`str` the contents of the file.
+    """
+    settings = [_MARKER_SETTINGS_TEMPLATE.rstrip("\n")]
+    for expression, name in sorted(names.items(), key = lambda x: x[1]):
+        settings.append(render.call(
+            "env_marker_setting",
+            name = repr(name),
+            expression = repr(expression),
+        ))
+    return "\n\n".join(settings) + "\n"
+
 def _major_minor(python_version):
     major, _, tail = python_version.partition(".")
     minor, _, _ = tail.partition(".")

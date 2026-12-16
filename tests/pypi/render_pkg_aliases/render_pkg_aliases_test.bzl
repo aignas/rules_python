@@ -15,10 +15,12 @@
 """render_pkg_aliases tests"""
 
 load("@rules_testing//lib:test_suite.bzl", "test_suite")
+load("//python/private/pypi:hub_graph.bzl", "marker_setting_names")  # buildifier: disable=bzl-visibility
 load(
     "//python/private/pypi:render_pkg_aliases.bzl",
     "available_extras",
     "get_whl_flag_versions",
+    "render_marker_settings",
     "render_multiplatform_pkg_aliases",
     "render_pkg_aliases",
 )  # buildifier: disable=bzl-visibility
@@ -58,6 +60,63 @@ pkg_aliases(
     env.expect.that_dict(actual).contains_exactly({want_key: want_content})
 
 _tests.append(_test_legacy_aliases)
+
+def _test_marker_setting_names(env):
+    got = marker_setting_names([
+        "sys_platform == 'linux'",
+        "python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'",
+        "sys_platform == 'linux'",
+    ])
+
+    env.expect.that_dict(got).contains_exactly({
+        "python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'": "python_version_3_11_and_platform_machine_{}".format(
+            "%x" % (hash("python_version < '3.11' and platform_machine == 'x86_64' and sys_platform == 'linux'") & 0xffffffff),
+        ),
+        "sys_platform == 'linux'": "sys_platform_linux_{}".format(
+            "%x" % (hash("sys_platform == 'linux'") & 0xffffffff),
+        ),
+    })
+
+_tests.append(_test_marker_setting_names)
+
+def _test_marker_setting_names_collision(env):
+    got = marker_setting_names(
+        ["sys_platform == 'linux'", "sys_platform != 'linux'", "os_name == 'nt'"],
+        hash_fn = lambda _: 255,
+    )
+
+    # The names are unique even if the hashes are the same.
+    env.expect.that_dict(got).contains_exactly({
+        "os_name == 'nt'": "os_name_nt_ff",
+        "sys_platform != 'linux'": "sys_platform_linux_ff",
+        "sys_platform == 'linux'": "sys_platform_linux_ff_2",
+    })
+
+_tests.append(_test_marker_setting_names_collision)
+
+def _test_render_marker_settings(env):
+    got = render_marker_settings({
+        "sys_platform == 'darwin'": "sys_platform_darwin_1",
+        "sys_platform == 'linux'": "sys_platform_linux_2",
+    })
+
+    env.expect.that_str(got).equals("""\
+load("@rules_python//python/private/pypi:env_marker_setting.bzl", "env_marker_setting")
+
+package(default_visibility = ["//:__subpackages__"])
+
+env_marker_setting(
+    name = "sys_platform_darwin_1",
+    expression = "sys_platform == 'darwin'",
+)
+
+env_marker_setting(
+    name = "sys_platform_linux_2",
+    expression = "sys_platform == 'linux'",
+)
+""")
+
+_tests.append(_test_render_marker_settings)
 
 def _test_hidden_aliases(env):
     actual = render_pkg_aliases(
