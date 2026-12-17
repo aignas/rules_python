@@ -165,11 +165,17 @@ def whl_library_deps_targets(
             visibility = visibility,
         )
 
+    if py_library_label == PY_LIBRARY_PUBLIC_LABEL:
+        alias_visibility = targets.libraries[0].visibility
+    else:
+        # In the legacy group mode the hub points to the `[]` alias of the
+        # public group library.
+        alias_visibility = visibility
     for alias, actual in targets.aliases.items():
         native.alias(
             name = alias,
             actual = actual,
-            visibility = targets.libraries[0].visibility,
+            visibility = alias_visibility,
         )
 
     if not requires_dist:
@@ -314,10 +320,10 @@ def _extras_targets(
         * pkg: {type}`struct | None` The `pkg` library, which depends on the
           targets of the requested extras. It is `None` if no extras are
           requested, because then the base library is `pkg`, and in the
-          legacy group mode, because `pkg` is the alias to the group library
-          and the `[]` target is not created.
+          legacy group mode, because `pkg` is the alias to the group library.
         * aliases: {type}`dict[str, str]` The aliases to create, i.e. `[]`
-          if the base library is `pkg`.
+          if the base library is `pkg` or, in the legacy group mode, the
+          group library.
     """
     requested_extras = sorted({normalize_name(e): None for e in extras})
     provided_extras = {normalize_name(e): None for e in provides_extra or []}
@@ -358,8 +364,10 @@ def _extras_targets(
     if is_legacy:
         # The member is only usable through the group library, which includes
         # the requested extras, so there is no target without the extras and
-        # the `[<extra>]` targets add the extra to the group library.
+        # the `[<extra>]` targets add the extra to the group library. The
+        # `[]` target, which the hub points to, is the group library.
         base = ":" + PY_LIBRARY_PUBLIC_LABEL
+        aliases[extra_label("")] = base
         libraries = [_library(py_library_label, requested_extras)]
         pkg = None
     elif not requested_extras:

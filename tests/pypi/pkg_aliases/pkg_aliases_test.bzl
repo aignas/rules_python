@@ -40,7 +40,8 @@ def _test_legacy_aliases(env):
     # buildifier: disable=unsorted-dict-items
     want = {
         "foo": ":pkg",
-        "pkg": "@repo//:pkg",
+        "pkg": "@repo//:[]",
+        "[]": "@repo//:[]",
         "srcs": "@repo//:srcs",
         "whl_file": "@repo//:whl_file",
         "whl": "@repo//:whl",
@@ -82,8 +83,14 @@ def _test_config_setting_aliases(env):
 
     # buildifier: disable=unsorted-dict-items
     want = {
+        # The `pkg` target points to the targets of the whl repositories, like
+        # `[]`, and not to the `[]` alias.
         "pkg": {
-            "//:my_config_setting": "@bar_baz_repo//:pkg",
+            "//:my_config_setting": "@bar_baz_repo//:[]",
+            "//conditions:default": "_no_wheel_for_current_config_error",
+        },
+        "[]": {
+            "//:my_config_setting": "@bar_baz_repo//:[]",
             "//conditions:default": "_no_wheel_for_current_config_error",
         },
         # Building this prints the current config values and fails with an
@@ -95,7 +102,7 @@ def _test_config_setting_aliases(env):
     # The hub is not configured for anything else, so all of the targets fail
     # the analysis if there is no match and nothing is incompatible.
     for name in [
-        "pkg",
+        "[]",
         "whl",
         "data",
         "dist_info",
@@ -164,7 +171,7 @@ def _test_unavailable_platforms(env):
     # for, so all of the targets are incompatible with them and the targets
     # depending on them are skipped. Anything else is an error.
     for name in [
-        "pkg",
+        "[]",
         "whl",
         "data",
         "dist_info",
@@ -263,8 +270,8 @@ def _test_no_platforms_for_python_version(env):
 
     # The wildcard config setting of the Python version is not incompatible,
     # so the analysis fails for it.
-    env.expect.that_dict(got["pkg"]).contains_exactly({
-        "//_config:is_cp311_linux_x86_64": "@repo_311//:pkg",
+    env.expect.that_dict(got["[]"]).contains_exactly({
+        "//_config:is_cp311_linux_x86_64": "@repo_311//:[]",
         "//conditions:default": "_no_wheel_for_current_config_error",
     })
     env.expect.that_dict(unavailable).contains_exactly({})
@@ -352,9 +359,15 @@ def _test_multiplatform_whl_aliases(env):
     # buildifier: disable=unsorted-dict-items
     want = {
         "pkg": {
-            "//:my_config_setting": "@bzlmod_repo//:pkg",
-            "//_config:is_cp39": "@version_repo//:pkg",
-            "//_config:is_cp39_linux_x86_64": "@version_platform_repo//:pkg",
+            "//:my_config_setting": "@bzlmod_repo//:[]",
+            "//_config:is_cp39": "@version_repo//:[]",
+            "//_config:is_cp39_linux_x86_64": "@version_platform_repo//:[]",
+            "//conditions:default": "_no_wheel_for_current_config_error",
+        },
+        "[]": {
+            "//:my_config_setting": "@bzlmod_repo//:[]",
+            "//_config:is_cp39": "@version_repo//:[]",
+            "//_config:is_cp39_linux_x86_64": "@version_platform_repo//:[]",
             "//conditions:default": "_no_wheel_for_current_config_error",
         },
     }
@@ -391,7 +404,7 @@ def _test_group_aliases(env):
         },
         {
             "name": "_pkg",
-            "actual": "@repo//:pkg",
+            "actual": "@repo//:[]",
             "visibility": ["//_groups:__subpackages__"],
         },
         {
@@ -410,6 +423,10 @@ def _test_group_aliases(env):
         {
             "name": "extracted_whl_files",
             "actual": "@repo//:extracted_whl_files",
+        },
+        {
+            "name": "[]",
+            "actual": "//_groups:my_group_pkg",
         },
         {
             "name": "pkg",
@@ -466,7 +483,7 @@ def _test_group_aliases_no_match(env):
         "pkg": "//_groups:my_group_pkg",
         "whl": "//_groups:my_group_whl",
         "_pkg": {
-            "//_config:is_cp311_linux_x86_64": "@repo//:pkg",
+            "//_config:is_cp311_linux_x86_64": "@repo//:[]",
             "//_config:is_cp311_windows_x86_64": "_no_wheel_for_current_config",
             "//conditions:default": "_no_wheel_for_current_config_error",
         },
@@ -572,6 +589,209 @@ def _test_config_settings_exist_legacy(env):
     env.expect.that_collection(available_config_settings).contains_at_least(got)
 
 _tests.append(_test_config_settings_exist_legacy)
+
+_LINUX = "//_config:is_cp312_linux_x86_64"
+_OSX = "//_config:is_cp312_osx_aarch64"
+_WINDOWS = "//_config:is_cp312_windows_x86_64"
+_NO_MATCH = "_no_wheel_for_current_config_error"
+_GROUP = "//_groups:group_pkg"
+
+def _extras_actual(extras_by_platform):
+    return {
+        whl_config_setting(
+            version = "3.12",
+            target_platforms = ["cp312_" + platform],
+            extras = extras,
+        ): repo
+        for platform, (repo, extras) in extras_by_platform.items()
+    }
+
+# The cases of the `pkg`, `[]` and `[<extra>]` targets of the hub. `aliases`
+# are the expected aliases and `libraries` the deps of all of the libraries.
+# buildifier: disable=unsorted-dict-items
+_EXTRAS_CASES = {
+    "one_extra_per_platform": struct(
+        kwargs = dict(actual = _extras_actual({
+            "linux_x86_64": ("repo", ["bar"]),
+            "osx_aarch64": ("repo", ["baz"]),
+            "windows_x86_64": ("other_repo", []),
+        })),
+        aliases = {
+            "pkg": {
+                _LINUX: "@repo//:[bar]",
+                _OSX: "@repo//:[baz]",
+                _WINDOWS: "@other_repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+            "[]": {
+                _LINUX: "@repo//:[]",
+                _OSX: "@repo//:[]",
+                _WINDOWS: "@other_repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+            # The platforms that do not request the extra get the package
+            # without extras.
+            "[bar]": {
+                _LINUX: "@repo//:[bar]",
+                _OSX: "@repo//:[]",
+                _WINDOWS: "@other_repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+            "[baz]": {
+                _LINUX: "@repo//:[]",
+                _OSX: "@repo//:[baz]",
+                _WINDOWS: "@other_repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+        },
+        libraries = {},
+    ),
+    "many_extras_on_a_platform": struct(
+        kwargs = dict(actual = _extras_actual({
+            "linux_x86_64": ("repo", ["a", "b"]),
+            "osx_aarch64": ("repo", ["c"]),
+            "windows_x86_64": ("repo", []),
+        })),
+        # `pkg` is a library that depends on the targets of the requested
+        # extras of the whl repositories, there is no `[a,b]` target.
+        aliases = {
+            "[a]": {
+                _LINUX: "@repo//:[a]",
+                _OSX: "@repo//:[]",
+                _WINDOWS: "@repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+        },
+        libraries = {"pkg": {
+            _LINUX: ["@repo//:[a]", "@repo//:[b]"],
+            _OSX: ["@repo//:[c]"],
+            _WINDOWS: ["@repo//:[]"],
+            "//conditions:default": [_NO_MATCH],
+        }},
+    ),
+    "single_repo": struct(
+        # This is how `WORKSPACE` uses a single repo for each package.
+        kwargs = dict(actual = "repo", extras = ["b", "a"]),
+        aliases = {
+            "[]": "@repo//:[]",
+            "[a]": "@repo//:[a]",
+            "[b]": "@repo//:[b]",
+        },
+        libraries = {"pkg": ["@repo//:[a]", "@repo//:[b]"]},
+    ),
+    "single_repo_one_extra": struct(
+        # `pkg` is the alias to the target of the whl repository.
+        kwargs = dict(actual = "repo", extras = ["a"]),
+        aliases = {
+            "pkg": "@repo//:[a]",
+            "[]": "@repo//:[]",
+            "[a]": "@repo//:[a]",
+        },
+        libraries = {},
+    ),
+    "single_repo_group": struct(
+        # The targets of the repo do not depend on the other members of the
+        # group, so the group library is added to the targets of the extras.
+        kwargs = dict(
+            actual = "repo",
+            extras = ["b", "a"],
+            group_name = "group",
+        ),
+        aliases = {"[]": _GROUP},
+        libraries = {
+            "_pkg": ["@repo//:[a]", "@repo//:[b]"],
+            "[a]": [_GROUP, "@repo//:[a]"],
+            "[b]": [_GROUP, "@repo//:[b]"],
+            "pkg": [":[a]", ":[b]"],
+        },
+    ),
+    "group": struct(
+        # The package without extras is the member of the group. The group
+        # library uses the targets of the repos with the extras from the lock
+        # file.
+        kwargs = dict(
+            actual = _extras_actual({
+                "linux_x86_64": ("repo", ["bar"]),
+                "osx_aarch64": ("repo", []),
+            }),
+            group_name = "group",
+        ),
+        aliases = {
+            "pkg": {
+                _LINUX: ":[bar]",
+                _OSX: _GROUP,
+                "//conditions:default": _GROUP,
+            },
+            "[]": _GROUP,
+            "_pkg": {
+                _LINUX: "@repo//:[bar]",
+                _OSX: "@repo//:[]",
+                "//conditions:default": _NO_MATCH,
+            },
+        },
+        libraries = {
+            "[bar]": {
+                _LINUX: [_GROUP, "@repo//:[bar]"],
+                _OSX: [_GROUP],
+                "//conditions:default": [_GROUP],
+            },
+        },
+    ),
+}
+
+def _test_extras_targets(env):
+    for name, case in _EXTRAS_CASES.items():
+        aliases = {}
+        libraries = {}
+        py_library_calls = []
+
+        def _py_library(**kwargs):
+            py_library_calls.append(kwargs)
+            libraries[kwargs["name"]] = kwargs["deps"]
+
+        pkg_aliases(
+            name = "foo",
+            native = struct(
+                alias = lambda *, name, actual, **_: (
+                    aliases.update({name: actual})
+                ),
+            ),
+            rules = struct(py_library = _py_library),
+            select = lambda value, no_match_error = None: value,
+            **case.kwargs
+        )
+        env.expect.where(case = name).that_dict(aliases).contains_at_least(
+            case.aliases,
+        )
+        env.expect.where(case = name).that_dict(libraries).contains_exactly(
+            case.libraries,
+        )
+        env.expect.where(case = name).that_collection(
+            aliases.keys(),
+        ).contains_none_of(case.libraries.keys())
+
+        # The aliases of the extras point to the targets of the whl
+        # repositories or to the libraries, so that there are no chains of
+        # aliases. The alias named after the package is the shorthand of
+        # `pkg`.
+        for alias, actual in aliases.items():
+            if alias == "foo":
+                continue
+            targets = actual.values() if type(actual) == type({}) else [actual]
+            for target in targets:
+                if target.startswith(":"):
+                    env.expect.where(
+                        case = name,
+                        alias = alias,
+                    ).that_collection(libraries.keys()).contains(target[1:])
+
+        # Like in the whl repositories, the sources are the default outputs.
+        for call in py_library_calls:
+            env.expect.where(case = name).that_dict(call).contains_at_least(
+                {"precompile": "disabled", "srcs": [":srcs"]},
+            )
+
+_tests.append(_test_extras_targets)
 
 def pkg_aliases_test_suite(name):
     """Create the test suite.

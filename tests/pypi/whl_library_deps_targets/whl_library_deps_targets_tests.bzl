@@ -479,13 +479,15 @@ def _test_requested_extras_in_group_legacy(env):
 
     # The implementation target of the member includes the requested extras
     # and so does the group library that is built from it. The member can only
-    # be used through the group library, so there is no `[]` target.
+    # be used through the group library, so `[]` is the same as `pkg` and also
+    # includes the requested extras.
     env.expect.that_collection([
         (c["name"], c["actual"], c["visibility"])
         for c in alias_calls
     ]).contains_exactly([
         ("pkg", "@pip__config//_groups:group_pkg", ["//visibility:public"]),
         ("whl", "@pip__config//_groups:group_whl", ["//visibility:public"]),
+        ("[]", ":pkg", ["//visibility:public"]),
     ])
     env.expect.that_collection([
         (c["name"], c["deps"], c["visibility"])
@@ -505,6 +507,43 @@ def _test_requested_extras_in_group_legacy(env):
     ])
 
 _tests.append(_test_requested_extras_in_group_legacy)
+
+def _test_requested_extras_in_group_legacy_many(env):
+    alias_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pip_{name}//:{target}",
+        requires_dist = ["bar; extra == 'x'", "baz; extra == 'y'"],
+        provides_extra = ["x", "y"],
+        extras = ["x", "y"],
+        group_name = "group",
+        group_deps = ["foo", "bar"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: None,
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The hub points to the `[]` target, which is the same as `pkg` for a
+    # member, and there is no target for the combination of the extras.
+    env.expect.that_collection([
+        (c["name"], c["actual"])
+        for c in alias_calls
+        if c["name"].startswith("[")
+    ]).contains_exactly([
+        ("[]", ":pkg"),
+    ])
+
+_tests.append(_test_requested_extras_in_group_legacy_many)
 
 def _test_requested_extras_in_group(env):
     alias_calls = []
