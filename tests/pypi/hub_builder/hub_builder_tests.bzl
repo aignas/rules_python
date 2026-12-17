@@ -2479,7 +2479,13 @@ def _lock_pkg(name, version = "1.0", digest = "deadbeef", **kwargs):
         }],
     }, **kwargs)
 
-def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True], log_printer = None):
+def _graph_hub(
+        env,
+        packages,
+        python_versions = ["3.15"],
+        uv_lock = [True],
+        groups = {},
+        log_printer = None):
     builder = hub_builder(
         env,
         debug = log_printer != None,
@@ -2508,6 +2514,7 @@ def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True], log_
                 requirements_lock = None if use_lock else "requirements.txt",
                 uv_lock = "uv.lock" if use_lock else None,
                 target_platforms = ["osx_aarch64", "linux_x86_64"],
+                experimental_requirement_cycles = groups,
             ),
         )
     return builder.build()
@@ -2730,6 +2737,67 @@ def _test_uv_lock_graph_python_versions(env):
 
 _tests.append(_test_uv_lock_graph_python_versions)
 
+# A cycle `c -> d[x] -> d -> c` and a cycle `foo -> bar -> foo` that is only
+# on the platforms of the fork of `foo` that depends on `bar`.
+_CYCLES_LOCK = [
+    _lock_pkg(
+        "c",
+        digest = "c333",
+        dependencies = [{"extra": ["x"], "name": "d"}],
+    ),
+    _lock_pkg(
+        "d",
+        digest = "d444",
+        dependencies = [{"name": "c"}],
+        **{"optional-dependencies": {"x": [{"name": "e"}]}}
+    ),
+    _lock_pkg("e", digest = "e555"),
+    _FORKED_LOCK[1],
+    _FORKED_LOCK[2],
+    _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}]),
+    _FORKED_LOCK[0] | {
+        "dependencies": [{"name": "c"}] + _FORKED_LOCK[0]["dependencies"],
+    },
+]
+
+def _test_uv_lock_graph_cycles(env):
+    pypi = _graph_hub(env, _CYCLES_LOCK)
+
+    # The groups are named after their first package. `bar` is only a member
+    # where the fork of `foo` that depends on it is used, because it has no
+    # wheel for the other platforms.
+    pypi.group_map().contains_exactly({
+        "bar": ["bar; sys_platform == \"linux\"", "foo"],
+        "c": ["c", "d[x]"],
+    })
+
+_tests.append(_test_uv_lock_graph_cycles)
+
+def _test_uv_lock_graph_cycles_user_group(env):
+    logs = {}
+    pypi = _graph_hub(
+        env,
+        _CYCLES_LOCK,
+        groups = {"mine": ["c", "e"]},
+        log_printer = lambda key, message: logs.setdefault(
+            key.strip(),
+            [],
+        ).append(message),
+    )
+
+    # The cycle is merged into the group of the user.
+    pypi.group_map().contains_exactly({
+        "bar": ["bar; sys_platform == \"linux\"", "foo"],
+        "mine": ["c", "e", "d[x]"],
+    })
+    env.expect.that_collection(
+        logs.get("rules_python:unit-test WARNING:", []),
+    ).contains_exactly([
+        "The group 'mine' of 'experimental_requirement_cycles' gets the packages d, because the uv.lock file has a dependency cycle between them and the packages of the group: c, d, e (the hub 'pypi')",
+    ])
+
+_tests.append(_test_uv_lock_graph_cycles_user_group)
+
 def _lock_hub(env, calls):
     """Run the `pip.parse` calls of a hub and return the messages.
 
@@ -2916,7 +2984,9 @@ def _test_uv_lock_conflicts_in_resolution_markers(env):
             ),
             _lock_pkg("b", digest = "b333", dependencies = [{"name": "a"}]),
         ],
-        log_printer = lambda key, message: failures.append(message) if "FAIL" in key else None,
+        log_printer = lambda key, message: (
+            failures.append(message) if "FAIL" in key else None
+        ),
     )
 
     env.expect.that_str("\n".join(failures)).contains(

@@ -65,6 +65,21 @@ be a part of the `airflow` cycle. For instance:
 )
 ```
 
+(uv-lock-cycles)=
+## Cycles in `uv.lock` hubs
+
+With `bzlmod`, a hub with {attr}`pip.parse.uv_lock` finds the dependency cycles
+in the dependency graph of the lock file and groups them, so it needs no
+`experimental_requirement_cycles`. Each found group is named after its
+alphabetically first package and its members have the markers of the
+dependencies that the packages of the group have on each other, see
+{ref}`uv-lock-deps`.
+
+The groups of `experimental_requirement_cycles` are still used. A cycle that
+shares a package with a group of the user is added to that group and the
+groups that a cycle spans are merged, with a warning, because all of the
+packages of a cycle have to be in one group.
+
 ## Extras
 
 The members of a group are written like requirements: the name of the
@@ -169,5 +184,5 @@ perhaps `apache-airflow-providers-common-sql`.
 
 :::{versionadded} VERSION_NEXT_FEATURE
 Support for the extras and the environment markers of the members of the
-groups.
+groups and the groups of the cycles of the `uv.lock` hubs.
 :::

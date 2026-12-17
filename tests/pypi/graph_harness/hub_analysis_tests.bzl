@@ -40,6 +40,16 @@ def _case(*, target, platform, expected):
 # `whl_<package>_<wheel tags>_<sha256 prefix>__shared` and the cases with the
 # same wheel share them.
 _CASES = {
+    # The cycle `c -> d[x] -> d -> c` is in a group that the hub finds.
+    "cycle_group_found": _case(
+        target = "@graph_harness_cycle_group//c:[]",
+        platform = platform_targets.LINUX_X86_64,
+        expected = [
+            "whl_c_py3_none_any_33333333__shared",
+            "whl_d_py3_none_any_44444444__shared",
+            "whl_e_py3_none_any_55555555__shared",
+        ],
+    ),
     "cycle_group_group": _case(
         target = "@graph_harness_cycle_group//a:[]",
         platform = platform_targets.LINUX_X86_64,

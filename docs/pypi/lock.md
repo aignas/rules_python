@@ -326,10 +326,11 @@ The dependencies are the ones that `uv` locked, which can differ from the
 * The dependencies and the forks of the packages with markers that use the
   `extra` variable, which `uv` writes for the `[tool.uv] conflicts` setting,
   are an error.
-* The packages of an `experimental_requirement_cycles` group get the
-  dependencies on each other from the group library, so a dependency on an
-  extra of another package of the group that is not a member of the group is
-  missing and a warning names it.
+* The dependency cycles of the lock file are grouped automatically, so the
+  hub needs no `experimental_requirement_cycles`, see {ref}`uv-lock-cycles`.
+  The packages of a group get the dependencies on each other from the group
+  library, so a dependency on an extra of another package of a group of the
+  user that is not a member of the group is missing and a warning names it.
 * The wheel repositories have no `pkg` or `[<extra>]` targets, so the
   `additive_build_content` of {obj}`pip.whl_mods` and other direct references
   to the wheel repositories have to use the targets of the hub instead, which
@@ -343,7 +344,8 @@ the graph. {obj}`pip_parse` in `WORKSPACE` keeps using the `METADATA` files of
 the wheels.
 
 :::{versionchanged} VERSION_NEXT_FEATURE
-The `uv.lock` hubs build the dependency graph from the lock file.
+The `uv.lock` hubs build the dependency graph from the lock file and group its
+dependency cycles.
 :::
 
 For more documentation see {obj}`lock`.

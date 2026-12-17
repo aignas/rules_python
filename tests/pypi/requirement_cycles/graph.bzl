@@ -12,6 +12,7 @@ can be compared with what an installer would install.
 
 load("@bazel_skylib//lib:types.bzl", "types")
 load("//python/private:normalize_name.bzl", "normalize_name")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:cycles.bzl", "hub_graph_cycles")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:generate_group_library_build_bazel.bzl", "group_library")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:hub_graph.bzl", "hub_graph")  # buildifier: disable=bzl-visibility
 load(
@@ -495,7 +496,8 @@ def build_graph(
         lock = None,
         groups = {},
         legacy = False,
-        hub_graph_mode = False):
+        hub_graph_mode = False,
+        auto_groups = False):
     """Create the targets of the packages and return their dependencies.
 
     Args:
@@ -516,6 +518,9 @@ def build_graph(
             hubs do, where the hub has the dependency graph, which is made
             from the `Requires-Dist` of the packages, and the whl
             repositories only have the files.
+        auto_groups: {type}`bool` add the groups of the dependency cycles of
+            the graph of the hub to `groups`, like the `uv.lock` hubs do.
+            Only with `hub_graph_mode`.
 
     Returns:
         A struct with the graph to be used with the functions in this file.
@@ -562,6 +567,14 @@ def build_graph(
     built = None
     if hub_graph_mode:
         built = _hub_graph(graph, all_locked)
+    if auto_groups:
+        found = hub_graph_cycles(
+            built.packages,
+            groups,
+            variant_marker = lambda _n, _v: "",
+        )
+        groups = found.groups
+        graph.warnings.extend(found.warnings)
     group_names = group_name_by_package(groups)
 
     if legacy:
