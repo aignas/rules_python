@@ -8,7 +8,19 @@ load(":pep508_requirement.bzl", "requirement")
 # Reusable common attributes for generating BUILD.bazel from Requires-Dist in the wheel METADATA.
 whl_deps_attrs = {
     "config_load": attr.string(
-        doc = "The load location for configuration for pipstar.",
+        doc = """
+The label of a `.bzl` file with the configuration of the hub repository, e.g.
+`@pypi//:config.bzl`. It is loaded by the `BUILD.bazel` file of the wheel
+repository and must define:
+* `packages`: {type}`dict[str, list[str]]` the normalized names of the
+  packages in the hub mapped to the extras that the lock file has for them.
+  The dependencies on the packages that are not in it are dropped. A `None`
+  value means that no extras are available.
+
+:::{versionchanged} VERSION_NEXT_FEATURE
+The values of `packages` are the extras of the packages.
+:::
+""",
     ),
     "dep_template": attr.string(
         doc = """
@@ -33,6 +45,10 @@ Python requirement string describing the package, e.g. `foo[bar]==1.0`. Only
 the extras are used and it is not needed if no extras are requested: the `pkg`
 target includes the dependencies of the requested extras and the `[<extra>]`
 targets are created for them even if the package does not provide them.
+
+The targets for all of the extras that the package provides are always created,
+so this is only needed if the extras are not selected by a hub repository, e.g.
+when using a vendored `requirements.bzl`.
 
 :::{versionchanged} VERSION_NEXT_FEATURE
 This attribute is now optional when no extras are requested.
@@ -84,6 +100,7 @@ def _whl_deps_repo_impl(rctx):
             str(rctx.attr.metadata_file) if rctx.attr.metadata_file else None
         ),
         provides_extra = provides_extra,
+        # The requirement is not set if the extras are selected by the hub.
         extras = extras,
     )
     rctx.file("BUILD.bazel", build_file_contents)

@@ -44,7 +44,8 @@ def _test_legacy_aliases(env):
         "[]": "@repo//:[]",
         "srcs": "@repo//:srcs",
         "whl_file": "@repo//:whl_file",
-        "whl": "@repo//:whl",
+        "whl": "@repo//:_whl[]",
+        "_whl[]": "@repo//:_whl[]",
         "data": "@repo//:data",
         "dist_info": "@repo//:dist_info",
         "extracted_whl_files": "@repo//:extracted_whl_files",
@@ -103,7 +104,7 @@ def _test_config_setting_aliases(env):
     # the analysis if there is no match and nothing is incompatible.
     for name in [
         "[]",
-        "whl",
+        "_whl[]",
         "data",
         "dist_info",
         "extracted_whl_files",
@@ -172,7 +173,7 @@ def _test_unavailable_platforms(env):
     # depending on them are skipped. Anything else is an error.
     for name in [
         "[]",
-        "whl",
+        "_whl[]",
         "data",
         "dist_info",
         "extracted_whl_files",
@@ -383,83 +384,119 @@ configuration settings:
 
 _tests.append(_test_multiplatform_whl_aliases)
 
-def _test_group_aliases(env):
-    # Use this function as it is used in pip_repository
-    actual = []
+def _member_whl_label(label):
+    """Return the label of the target with the wheels for a library label."""
+    if label.endswith("_pkg"):
+        return label.removesuffix("_pkg") + "_whl"
+    if label == "pkg":
+        return "whl"
+    if label.startswith(":_[") or label.startswith("_["):
+        return label.replace("_[", "_whl_member[", 1)
+    if "[" not in label:
+        return label
+    prefix, _, extras = label.rpartition("[")
+    return prefix + "_whl[" + extras
+
+def _expect_wheels(env, got, group_name):
+    """Expect the wheels of a package in a group to mirror its libraries."""
+    want = {}
+    for name, deps in got.libraries.items():
+        whl_deps = []
+        for dep in deps:
+            if type(dep) == type({}):
+                whl_deps.append({
+                    k: [_member_whl_label(x) for x in v]
+                    for k, v in dep.items()
+                })
+            else:
+                whl_deps.append(_member_whl_label(dep))
+        want[_member_whl_label(name)] = whl_deps
+    env.expect.that_dict(got.wheels).contains_exactly(want)
+    env.expect.that_str(
+        _member_whl_label("//_groups:{}_pkg".format(group_name)),
+    ).equals("//_groups:{}_whl".format(group_name))
+
+def _group_targets(**kwargs):
+    """Return the aliases, the libraries and the wheels of a package in a group."""
+    aliases = {}
+    libraries = {}
+    wheels = {}
+    visibilities = {}
+    unavailable = []
+
+    def _py_library(*, name, deps, visibility = None, **_):
+        libraries[name] = deps
+        if visibility:
+            visibilities[name] = visibility
+
+    def _filegroup(*, name, srcs, data, visibility = None):
+        # The targets are also `data` to forward their runfiles.
+        if data != srcs:
+            fail("Expected the srcs as the data, got: {}".format(data))
+        wheels[name] = srcs
+        if visibility:
+            visibilities[name] = visibility
 
     pkg_aliases(
         name = "foo",
-        actual = "repo",
-        group_name = "my_group",
         native = struct(
-            alias = lambda **kwargs: actual.append(kwargs),
+            alias = lambda *, name, actual, **_: aliases.update({name: actual}),
+            filegroup = _filegroup,
         ),
+        rules = struct(
+            py_library = _py_library,
+            unavailable_package = lambda *, name, **_: unavailable.append(name),
+        ),
+        # The values are lists, so that the dependencies can be added to them.
+        select = lambda value, no_match_error = None: [value],
+        **kwargs
+    )
+    return struct(
+        aliases = aliases,
+        libraries = libraries,
+        unavailable = unavailable,
+        visibility = visibilities,
+        wheels = wheels,
     )
 
-    # buildifier: disable=unsorted-dict-items
-    want = [
-        {
-            "name": "foo",
-            "actual": ":pkg",
-        },
-        {
-            "name": "_pkg",
-            "actual": "@repo//:[]",
-            "visibility": ["//_groups:__subpackages__"],
-        },
-        {
-            "name": "_whl",
-            "actual": "@repo//:whl",
-            "visibility": ["//_groups:__subpackages__"],
-        },
-        {
-            "name": "data",
-            "actual": "@repo//:data",
-        },
-        {
-            "name": "dist_info",
-            "actual": "@repo//:dist_info",
-        },
-        {
-            "name": "extracted_whl_files",
-            "actual": "@repo//:extracted_whl_files",
-        },
-        {
-            "name": "[]",
-            "actual": "//_groups:my_group_pkg",
-        },
-        {
-            "name": "pkg",
-            "actual": "//_groups:my_group_pkg",
-        },
-        {
-            "name": "whl",
-            "actual": "//_groups:my_group_whl",
-        },
-        {
-            "name": "srcs",
-            "actual": "@repo//:srcs",
-            "visibility": ["//visibility:private"],
-        },
-        {
-            "name": "whl_file",
-            "actual": "@repo//:whl_file",
-            "visibility": ["//visibility:private"],
-        },
-    ]
-    env.expect.that_collection(actual).contains_exactly(want)
+def _test_group_aliases(env):
+    # Use this function as it is used in pip_repository
+    got = _group_targets(actual = "repo", group_name = "my_group")
+
+    env.expect.that_dict(got.aliases).contains_exactly({
+        "data": "@repo//:data",
+        "dist_info": "@repo//:dist_info",
+        "extracted_whl_files": "@repo//:extracted_whl_files",
+        "foo": ":pkg",
+        "pkg": ":[]",
+        "srcs": "@repo//:srcs",
+        "whl": ":_whl[]",
+        "whl_file": "@repo//:whl_file",
+    })
+
+    # The group library uses the `_pkg` target, which has the members of the
+    # group in this package, and all of the public targets are the target of
+    # the whl repository together with the group library.
+    want = {
+        "[]": ["//_groups:my_group_pkg", "@repo//:[]"],
+        "_[]": ["@repo//:[]"],
+        "_pkg": [":_[]"],
+    }
+    env.expect.that_dict(got.libraries).contains_exactly(want)
+
+    _expect_wheels(env, got, "my_group")
+    env.expect.that_dict(got.visibility).contains_exactly({
+        "_[]": ["//visibility:private"],
+        "_pkg": ["//_groups:__subpackages__"],
+        "_whl": ["//_groups:__subpackages__"],
+        "_whl[]": ["//visibility:private"],
+        "_whl_member[]": ["//visibility:private"],
+    })
 
 _tests.append(_test_group_aliases)
 
 def _test_group_aliases_no_match(env):
-    got = {}
-
-    def mock_alias(*, name, actual, visibility = None, tags = None):
-        _ = visibility, tags  # @unused
-        got.update({name: actual})
-
-    pkg_aliases(
-        name = "foo",
+    got = _group_targets(
         actual = {
             "//_config:is_cp311_linux_x86_64": "repo",
         },
@@ -467,32 +504,24 @@ def _test_group_aliases_no_match(env):
         target_platforms = {
             "3.11": ["linux_x86_64", "windows_x86_64"],
         },
-        native = struct(
-            alias = mock_alias,
-        ),
-        rules = struct(
-            unavailable_package = lambda **_: None,
-        ),
-        select = lambda value, no_match_error = None: value,
     )
 
-    # The group library depends on the implementation targets of all of the
-    # members, so the whole group is incompatible if one of the members has
-    # no wheel for a platform of the hub.
-    env.expect.that_dict(got).contains_at_least({
-        "pkg": "//_groups:my_group_pkg",
-        "whl": "//_groups:my_group_whl",
-        "_pkg": {
-            "//_config:is_cp311_linux_x86_64": "@repo//:[]",
-            "//_config:is_cp311_windows_x86_64": "_no_wheel_for_current_config",
-            "//conditions:default": "_no_wheel_for_current_config_error",
-        },
-        "_whl": {
-            "//_config:is_cp311_linux_x86_64": "@repo//:whl",
-            "//_config:is_cp311_windows_x86_64": "_no_wheel_for_current_config",
-            "//conditions:default": "_no_wheel_for_current_config_error",
-        },
+    # The group library depends on the members of the group in each package,
+    # so the whole group is incompatible if one of the members has no wheel
+    # for a platform of the hub.
+    member = {
+        "//_config:is_cp311_linux_x86_64": ["@repo//:[]"],
+        "//_config:is_cp311_windows_x86_64": ["_no_wheel_for_current_config"],
+        "//conditions:default": ["_no_wheel_for_current_config_error"],
+    }
+    env.expect.that_dict(got.libraries).contains_at_least({
+        "_[]": [member],
+        "_pkg": [":_[]"],
     })
+    _expect_wheels(env, got, "my_group")
+    env.expect.that_collection(got.unavailable).contains_exactly([
+        "_no_wheel_for_current_config",
+    ])
 
 _tests.append(_test_group_aliases_no_match)
 
@@ -594,7 +623,6 @@ _LINUX = "//_config:is_cp312_linux_x86_64"
 _OSX = "//_config:is_cp312_osx_aarch64"
 _WINDOWS = "//_config:is_cp312_windows_x86_64"
 _NO_MATCH = "_no_wheel_for_current_config_error"
-_GROUP = "//_groups:group_pkg"
 
 def _extras_actual(extras_by_platform):
     return {
@@ -689,60 +717,36 @@ _EXTRAS_CASES = {
         },
         libraries = {},
     ),
-    "single_repo_group": struct(
-        # The targets of the repo do not depend on the other members of the
-        # group, so the group library is added to the targets of the extras.
-        kwargs = dict(
-            actual = "repo",
-            extras = ["b", "a"],
-            group_name = "group",
-        ),
-        aliases = {"[]": _GROUP},
-        libraries = {
-            "_pkg": ["@repo//:[a]", "@repo//:[b]"],
-            "[a]": [_GROUP, "@repo//:[a]"],
-            "[b]": [_GROUP, "@repo//:[b]"],
-            "pkg": [":[a]", ":[b]"],
-        },
-    ),
-    "group": struct(
-        # The package without extras is the member of the group. The group
-        # library uses the targets of the repos with the extras from the lock
-        # file.
-        kwargs = dict(
-            actual = _extras_actual({
-                "linux_x86_64": ("repo", ["bar"]),
-                "osx_aarch64": ("repo", []),
-            }),
-            group_name = "group",
-        ),
-        aliases = {
-            "pkg": {
-                _LINUX: ":[bar]",
-                _OSX: _GROUP,
-                "//conditions:default": _GROUP,
-            },
-            "[]": _GROUP,
-            "_pkg": {
-                _LINUX: "@repo//:[bar]",
-                _OSX: "@repo//:[]",
-                "//conditions:default": _NO_MATCH,
-            },
-        },
-        libraries = {
-            "[bar]": {
-                _LINUX: [_GROUP, "@repo//:[bar]"],
-                _OSX: [_GROUP],
-                "//conditions:default": [_GROUP],
-            },
-        },
-    ),
 }
+
+def _whl_label(label):
+    if label.endswith("_pkg"):
+        return label.removesuffix("_pkg") + "_whl"
+    if label == "pkg":
+        return "whl"
+    if "[" not in label:
+        return label
+    prefix, _, extras = label.rpartition("[")
+    return prefix + "_whl[" + extras
+
+def _whl(value):
+    """Return the targets with the wheels for the targets of the libraries."""
+    if type(value) == type([]):
+        return [_whl_label(v) for v in value]
+    if type(value) != type({}):
+        return _whl_label(value)
+    ret = {}
+    for k, v in value.items():
+        ret[k] = (
+            [_whl_label(x) for x in v] if type(v) == type([]) else _whl_label(v)
+        )
+    return ret
 
 def _test_extras_targets(env):
     for name, case in _EXTRAS_CASES.items():
         aliases = {}
         libraries = {}
+        wheels = {}
         py_library_calls = []
 
         def _py_library(**kwargs):
@@ -754,6 +758,9 @@ def _test_extras_targets(env):
             native = struct(
                 alias = lambda *, name, actual, **_: (
                     aliases.update({name: actual})
+                ),
+                filegroup = lambda *, name, srcs, **_: (
+                    wheels.update({name: srcs})
                 ),
             ),
             rules = struct(py_library = _py_library),
@@ -770,6 +777,16 @@ def _test_extras_targets(env):
             aliases.keys(),
         ).contains_none_of(case.libraries.keys())
 
+        # The wheels have the same targets as the libraries.
+        env.expect.where(case = name).that_dict(aliases).contains_at_least({
+            _whl(k): _whl(v)
+            for k, v in case.aliases.items()
+        })
+        env.expect.where(case = name).that_dict(wheels).contains_exactly({
+            _whl(k): _whl(v)
+            for k, v in case.libraries.items()
+        })
+
         # The aliases of the extras point to the targets of the whl
         # repositories or to the libraries, so that there are no chains of
         # aliases. The alias named after the package is the shorthand of
@@ -783,7 +800,9 @@ def _test_extras_targets(env):
                     env.expect.where(
                         case = name,
                         alias = alias,
-                    ).that_collection(libraries.keys()).contains(target[1:])
+                    ).that_collection(
+                        libraries.keys() + wheels.keys(),
+                    ).contains(target[1:])
 
         # Like in the whl repositories, the sources are the default outputs.
         for call in py_library_calls:
@@ -792,6 +811,205 @@ def _test_extras_targets(env):
             )
 
 _tests.append(_test_extras_targets)
+
+def _test_no_whl_pkg_references(env):
+    labels = []
+
+    def _collect(value):
+        for v in value if type(value) == type([]) else [value]:
+            for labels_of_setting in v.values() if type(v) == type({}) else [v]:
+                if type(labels_of_setting) == type([]):
+                    labels.extend(labels_of_setting)
+                else:
+                    labels.append(labels_of_setting)
+
+    for group_name in [None, "group"]:
+        pkg_aliases(
+            name = "foo",
+            actual = _extras_actual({
+                "linux_x86_64": ("repo", ["a", "b"]),
+                "osx_aarch64": ("repo", ["a"]),
+                "windows_x86_64": ("other_repo", []),
+            }),
+            group_name = group_name,
+            native = struct(
+                alias = lambda *, actual, **_: _collect(actual),
+                filegroup = lambda *, srcs, **_: _collect(srcs),
+            ),
+            rules = struct(
+                py_library = lambda *, deps, **_: _collect(deps),
+                unavailable_package = lambda **_: None,
+            ),
+            select = lambda value, no_match_error = None: [value],
+        )
+
+    # The `pkg` targets of the whl repositories of a hub are deprecated, so
+    # the hub uses the `[]` and `[<extra>]` targets instead.
+    env.expect.that_collection([
+        label
+        for label in labels
+        if label.startswith("@") and label.endswith("//:pkg")
+    ]).contains_exactly([])
+    env.expect.that_collection(labels).contains("@repo//:[a]")
+
+_tests.append(_test_no_whl_pkg_references)
+
+def _test_wheels_of_the_extras_are_private(env):
+    got = {}
+
+    def _record(*, name, visibility = None, **_):
+        if name.startswith("_whl"):
+            got[name] = visibility
+
+    for group_name in [None, "group"]:
+        pkg_aliases(
+            name = "foo",
+            actual = _extras_actual({
+                "linux_x86_64": ("repo", ["a", "b"]),
+                "osx_aarch64": ("repo", ["a"]),
+            }),
+            group_name = group_name,
+            native = struct(alias = _record, filegroup = _record),
+            rules = struct(py_library = lambda **_: None),
+            select = lambda value, no_match_error = None: value,
+        )
+
+    # Only `whl` is the public target with the wheels, the group library is
+    # the only other user of the implementation target.
+    private = ["//visibility:private"]
+    env.expect.that_dict(got).contains_exactly({
+        name: ["//_groups:__subpackages__"] if name == "_whl" else private
+        for name in got
+    })
+    env.expect.that_collection(got.keys()).contains_at_least(
+        ["_whl[a]", "_whl[b]", "_whl[]"],
+    )
+
+    # There are no targets for the combinations of the extras.
+    env.expect.that_collection(got.keys()).contains_none_of(["_whl[a,b]"])
+
+_tests.append(_test_wheels_of_the_extras_are_private)
+
+def _test_extras_aliases_group(env):
+    got = _group_targets(
+        actual = _extras_actual({
+            "linux_x86_64": ("repo", ["bar", "baz"]),
+            "osx_aarch64": ("repo", []),
+        }),
+        group_name = "group",
+    )
+
+    # The package without extras is the member of the group by default. The
+    # extras are added to the group library on the platforms that request
+    # them and the package is not in the group on the platforms that it has
+    # no wheel for.
+    group = "//_groups:group_pkg"
+    want = {
+        "[]": [{
+            _LINUX: [group, "@repo//:[]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        "[bar]": [{
+            _LINUX: [group, "@repo//:[bar]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        "[baz]": [{
+            _LINUX: [group, "@repo//:[baz]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        # There is no `[bar,baz]` target, `pkg` depends on the targets of the
+        # extras.
+        "pkg": [{
+            _LINUX: [":[bar]", ":[baz]"],
+            _OSX: [":[]"],
+            "//conditions:default": [":[]"],
+        }],
+        "_[]": [{
+            _LINUX: ["@repo//:[]"],
+            _OSX: ["@repo//:[]"],
+            "//conditions:default": ["_no_wheel_for_current_config_error"],
+        }],
+        "_pkg": [":_[]"],
+    }
+    env.expect.that_dict(got.libraries).contains_exactly(want)
+    env.expect.that_collection(got.aliases.keys()).not_contains("pkg")
+
+    _expect_wheels(env, got, "group")
+
+_tests.append(_test_extras_aliases_group)
+
+def _test_extras_aliases_group_with_extras(env):
+    got = _group_targets(
+        actual = _extras_actual({
+            "linux_x86_64": ("repo", ["bar"]),
+            "osx_aarch64": ("repo", []),
+        }),
+        group_name = "group",
+        # The `bar` and the `other` extras are the members of the group, the
+        # latter is not in the lock file.
+        group_extras = ["bar", "other"],
+    )
+
+    # The members use the package without extras on the platforms that do not
+    # request the extra.
+    group = "//_groups:group_pkg"
+    want = {
+        "[]": [{
+            _LINUX: [group, "@repo//:[]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        "[bar]": [{
+            _LINUX: [group, "@repo//:[bar]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        "[other]": [{
+            _LINUX: [group, "@repo//:[]"],
+            _OSX: [group, "@repo//:[]"],
+            "//conditions:default": [
+                group,
+                "_no_wheel_for_current_config_error",
+            ],
+        }],
+        "_[bar]": [{
+            _LINUX: ["@repo//:[bar]"],
+            _OSX: ["@repo//:[]"],
+            "//conditions:default": ["_no_wheel_for_current_config_error"],
+        }],
+        "_[other]": [{
+            _LINUX: ["@repo//:[]"],
+            _OSX: ["@repo//:[]"],
+            "//conditions:default": ["_no_wheel_for_current_config_error"],
+        }],
+        "_pkg": [":_[bar]", ":_[other]"],
+    }
+    env.expect.that_dict(got.libraries).contains_exactly(want)
+    env.expect.that_collection(got.aliases["pkg"]).contains_exactly([
+        {_LINUX: ":[bar]", _OSX: ":[]", "//conditions:default": ":[]"},
+    ])
+
+    _expect_wheels(env, got, "group")
+
+_tests.append(_test_extras_aliases_group_with_extras)
 
 def pkg_aliases_test_suite(name):
     """Create the test suite.

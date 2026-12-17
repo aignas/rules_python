@@ -145,6 +145,7 @@ def patch_and_extract_whl(rctx, *, whl_path, logger, sdist_filename = None, whl_
         group_name = rctx.attr.group_name,
         namespace_package_files = namespace_package_files,
         provides_extra = metadata.provides_extra,
+        # The requirement is not set if the extras are selected by the hub.
         extras = extras,
         entry_points = entry_points,
         purl = _to_purl(

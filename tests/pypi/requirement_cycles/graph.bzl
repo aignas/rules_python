@@ -22,7 +22,11 @@ load(
     "PY_LIBRARY_PUBLIC_LABEL",
     "PY_SRCS_LABEL",
     "WHEEL_FILE",
-    "WHEEL_FILE_PUBLIC_LABEL",
+    "extra_label",
+    "group_members",
+    "group_name_by_package",
+    "group_nodes",
+    "whl_extra_label",
 )  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_env.bzl", pep508_env = "env")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_evaluate.bzl", "evaluate")  # buildifier: disable=bzl-visibility
@@ -387,8 +391,11 @@ def _whl_library(
         metadata_name = name,
         requires_dist = pkg.requires_dist,
         provides_extra = pkg.provides_extra,
-        # The extras are passed to the whl repositories.
+        # The extras are only passed to the whl repositories without a hub,
+        # which selects the targets of the extras that are in its
+        # `config.bzl` otherwise.
         extras = list(extras),
+        hub_extras = graph.hub_extras,
         include = all_locked.keys(),
         dep_template = dep_template,
         group_name = group_name,
@@ -399,7 +406,7 @@ def _whl_library(
         rules = rules,
     )
 
-def _hub_package(graph, *, name, repos, group_name):
+def _hub_package(graph, *, name, repos, group_name, groups):
     """Instantiate mocked hub package alias targets for a package.
 
     Args:
@@ -407,8 +414,12 @@ def _hub_package(graph, *, name, repos, group_name):
         name: {type}`str` normalized package name.
         repos: {type}`dict[str, str]` platform name to wheel repo name map.
         group_name: {type}`str | None` cycle group name, if any.
+        groups: {type}`dict[str, list[str]]` the members of the groups.
     """
     native, rules = _mocks(graph, "@pypi//" + name)
+    members = sorted(
+        group_nodes(groups.get(group_name, [])).get(name, {}),
+    ) or None
     pkg_aliases(
         name = name,
         actual = {
@@ -421,6 +432,7 @@ def _hub_package(graph, *, name, repos, group_name):
             for platform, repo in repos.items()
         },
         group_name = group_name,
+        group_extras = members,
         native = native,
         rules = rules,
         select = _select,
@@ -437,18 +449,8 @@ def _group_libraries(graph, *, package, repo_prefix, groups):
     """
     for group_name, members in groups.items():
         lib = group_library(repo_prefix, group_name, members)
-        _add(
-            graph,
-            package,
-            "{}_{}".format(lib.name, PY_LIBRARY_PUBLIC_LABEL),
-            lib.lib_deps,
-        )
-        _add(
-            graph,
-            package,
-            "{}_{}".format(lib.name, WHEEL_FILE_PUBLIC_LABEL),
-            lib.whl_deps,
-        )
+        _add(graph, package, lib.name + "_pkg", lib.lib_deps)
+        _add(graph, package, lib.name + "_whl", lib.whl_deps)
 
 # The helper is called in the analysis tests and returns a struct instead of
 # creating targets: the real macros that it calls get mocked `native` and
@@ -498,17 +500,21 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         locked = locked,
         # bool: whether the graph models legacy vendored repos without a hub.
         legacy = legacy,
+        # The extras of each package that are locked on any platform.
+        hub_extras = {name: [] for name in versions},
     )
+    for packages in locked.values():
+        for name, locked_pkg in packages.items():
+            for extra in locked_pkg.extras:
+                if extra not in graph.hub_extras[name]:
+                    graph.hub_extras[name].append(extra)
 
     all_locked = {}
     for platform_locked in locked.values():
         for name in platform_locked:
             all_locked[name] = None
-    groups = _locked_groups(groups, all_locked, legacy)
-    group_names = {}
-    for group_name, members in groups.items():
-        for member in members:
-            group_names[_member_name(member)] = group_name
+    groups = _locked_groups(groups, all_locked)
+    group_names = group_name_by_package(groups)
 
     if legacy:
         _legacy_repos(graph, all_locked = all_locked, groups = groups, group_names = group_names)
@@ -516,41 +522,26 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         _hub_repos(graph, all_locked = all_locked, groups = groups, group_names = group_names)
     return graph
 
-def _member_name(member):
-    """Return the normalized package name of a member of a group.
+def _locked_groups(groups, all_locked):
+    """Return the normalized groups without the members that are not locked.
 
-    Args:
-        member: {type}`str` the member, e.g. `foo[bar]`.
-
-    Returns:
-        {type}`str` the normalized package name, e.g. `foo`.
-    """
-    return normalize_name(member.partition("[")[0])
-
-def _locked_groups(groups, all_locked, legacy):
-    """Return the groups without the members that are not locked.
+    Like the hub and `pip_parse`, the members of the packages that are not
+    in the lock file are dropped.
 
     Args:
         groups: {type}`dict[str, list[str]]` the
             `experimental_requirement_cycles` value.
         all_locked: {type}`dict[str, None]` the packages that are locked on
             any platform.
-        legacy: {type}`bool` whether the targets are created without a hub.
 
     Returns:
         {type}`dict[str, list[str]]` the groups.
     """
-    if not legacy:
-        # NOTE: the hub keeps the members that are not locked, see
-        # `_test_group_with_unrelated_packages`.
-        return groups
-
-    # `pip_parse` only keeps the members that are in the lock file.
     ret = {}
     for group_name, members in groups.items():
         ret[group_name] = []
-        for member in members:
-            if _member_name(member) in all_locked:
+        for member in group_members(members):
+            if group_nodes([member]).keys()[0] in all_locked:
                 ret[group_name].append(member)
     return ret
 
@@ -611,10 +602,10 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
                 continue
 
             locked_pkg = platform_locked[name]
-            ver_slug = locked_pkg.version.replace(".", "_")
-            repo = "repo_{}_{}".format(name, ver_slug)
-            if locked_pkg.extras:
-                repo += "_" + "_".join(locked_pkg.extras)
+            repo = "repo_{}_{}".format(
+                name,
+                locked_pkg.version.replace(".", "_"),
+            )
             repos[platform] = repo
             package = "@{}//".format(repo)
             if package in graph.repos:
@@ -627,7 +618,7 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
                 name = name,
                 version = locked_pkg.version,
                 pkg = graph.versions[name][locked_pkg.version],
-                extras = locked_pkg.extras,
+                extras = [],
                 dep_template = "@pypi//{name}:{target}",
                 group_name = group_names.get(name),
                 groups = groups,
@@ -639,6 +630,7 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
             name = name,
             repos = repos,
             group_name = group_names.get(name),
+            groups = groups,
         )
 
     _group_libraries(
@@ -878,6 +870,9 @@ def _any_extra(marker, env, extras):
 def expect_no_cycle(env, graph):
     """Expect that there are no cycles and that all of the targets exist.
 
+    The targets with the wheels are a part of the graph, and they are also
+    expected to bring the wheels of the same packages as the libraries.
+
     Args:
         env: the test env.
         graph: the value returned by `build_graph`.
@@ -887,6 +882,29 @@ def expect_no_cycle(env, graph):
         cycle = " -> ".join(cycle),
     ).that_bool(bool(cycle)).equals(False)
     env.expect.that_collection(dangling_labels(graph)).contains_exactly([])
+
+    for platform, packages in graph.locked.items():
+        for name in packages:
+            for pkg_target, whl_target in _whl_targets(graph, name).items():
+                env.expect.where(
+                    target = label(graph, name, whl_target),
+                    platform = platform,
+                ).that_collection(
+                    closure(graph, label(graph, name, whl_target), platform),
+                ).contains_exactly(
+                    closure(graph, label(graph, name, pkg_target), platform),
+                )
+
+def _whl_targets(graph, name):
+    """Return the names of the libraries and of the targets with their wheels."""
+    targets = {"pkg": "whl"}
+    if graph.legacy:
+        return targets
+
+    # The hub has the targets for the locked extras.
+    for extra in [""] + graph.hub_extras[name]:
+        targets[extra_label(extra)] = whl_extra_label(extra)
+    return targets
 
 def expect_cycle(env, graph):
     """Expect that there is a cycle, e.g. if the packages are not in a group.

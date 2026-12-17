@@ -74,22 +74,29 @@ extras:
 * `@pypi//foo:[]` is the package without any extras.
 * `@pypi//foo` is the package with the extras that the lock file requests for
   the target platform, like before.
+* `@pypi//foo:whl` has the wheels of what `@pypi//foo` brings.
 
 Extra names are normalized like package names, so `async-rest` becomes
 `async_rest`. To use more than one extra, depend on the target of each extra.
 The `requirement` helper accepts one extra, e.g.
 `requirement("google-api-core[grpc]")`.
 A package in an {attr}`pip.parse.experimental_requirement_cycles` group brings
-the whole group with each of its targets.
+the whole group with each of its targets. A group can list a package with or
+without its extras, see the [circular dependencies](./circular-dependencies)
+docs.
+
+With bzlmod the repositories of the wheels do not depend on the extras, so
+changing the extras in the lock file does not refetch the wheels.
 
 If the lock file requests an extra that the package does not provide, e.g.
-`foo[nope]`, then `@pypi//foo:[nope]` is the same as `@pypi//foo:[]`, because
-an unknown extra does not have any dependencies. A warning that names the hub,
-or the repository of the wheel if there is no hub, is printed when the package
-is loaded, e.g. `WARNING: @pypi: foo 1.0 does not provide the extra 'nope'`,
-which is how `pip` handles the unknown extras. The extras that a package
-provides are the `Provides-Extra` fields of the wheel `METADATA` and the extras
-that are used in the markers of its requirements, e.g. `extra == "socks"`.
+`foo[nope]`, then `@pypi//foo:[nope]` is the same as `@pypi//foo:[]`, because an
+unknown extra does not have any dependencies. A warning that names the hub, or
+the repository of the wheel if there is no hub, is printed when the package is
+loaded, e.g. `WARNING: @pypi: foo 1.0 does not provide the extra 'nope'`, which
+is how `pip` handles the unknown extras. With bzlmod the warning is for all of
+the versions of the package in the hub. The extras that a package provides are
+the `Provides-Extra` fields of the wheel `METADATA` and the extras that are used
+in the markers of its requirements, e.g. `extra == "socks"`.
 
 When the `requirements.bzl` file is vendored, there is no hub repo and the
 labels returned by the `requirement` helper point to the repositories of the

@@ -14,7 +14,10 @@ def _whl_config_repo_impl(rctx):
         "config.bzl",
         rctx.attr._config_template,
         substitutions = {
-            "%%PACKAGES%%": render.dict(rctx.attr.whl_map or {}, value_repr = lambda x: "None"),
+            "%%PACKAGES%%": render.dict(
+                rctx.attr.whl_map or {},
+                value_repr = lambda x: "[]",
+            ),
         },
     )
 
