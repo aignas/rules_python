@@ -666,6 +666,111 @@ def _test_cycle_through_an_extra_on_one_platform(env):
 
 _tests.append(_test_cycle_through_an_extra_on_one_platform)
 
+def _test_dependencies_on_extras(env):
+    packages = {
+        "a": pkg(
+            requires_dist = ["b; extra == 'x'", "c; extra == 'y'"],
+            provides_extra = ["x", "y"],
+        ),
+        "b": pkg(),
+        "c": pkg(),
+        "user": pkg(requires_dist = ["a[x]"]),
+        "user2": pkg(
+            requires_dist = ["a[x,nope]", "a[y]; sys_platform == 'linux'"],
+        ),
+    }
+    lock = {
+        platform: {"a": "[x,y]", "b": "", "c": "", "user": "", "user2": ""}
+        for platform in ["linux", "osx"]
+    }
+
+    graph = build_graph(packages = packages, lock = lock)
+    expect_no_cycle(env, graph)
+
+    # Only the extras that the package depends on are used and not all of
+    # the extras that are locked.
+    expect_closure(
+        env,
+        graph,
+        "user",
+        {"linux": ["a", "b", "user"], "osx": ["a", "b", "user"]},
+    )
+    expect_closure(env, graph, "user2", {
+        "linux": ["a", "b", "c", "user2"],
+        "osx": ["a", "b", "user2"],
+    })
+
+    # The extras that are not locked are not used.
+    env.expect.that_collection(graph.warnings).contains_exactly([
+        "WARNING: @pypi: user2 requires a[nope], but these extras are not in " +
+        "the lock file; add them to the requirements or the lock file",
+    ])
+
+_tests.append(_test_dependencies_on_extras)
+
+def _test_legacy_dependencies_on_extras(env):
+    packages = {
+        "a": pkg(
+            requires_dist = ["b; extra == 'x'", "c; extra == 'y'"],
+            provides_extra = ["x", "y"],
+        ),
+        "b": pkg(),
+        "c": pkg(),
+        "user": pkg(requires_dist = ["a[x]"]),
+        "user2": pkg(
+            requires_dist = ["a[x,nope]", "a[y]; sys_platform == 'linux'"],
+        ),
+    }
+    lock = {
+        platform: {"a": "[x,y]", "b": "", "c": "", "user": "", "user2": ""}
+        for platform in ["linux", "osx"]
+    }
+
+    # The whl repositories that depend on each other use the locked extras
+    # from the config repository like the hub does.
+    graph = build_graph(packages = packages, lock = lock, legacy = True)
+    expect_no_cycle(env, graph)
+    expect_closure(
+        env,
+        graph,
+        "user",
+        {"linux": ["a", "b", "user"], "osx": ["a", "b", "user"]},
+    )
+    expect_closure(env, graph, "user2", {
+        "linux": ["a", "b", "c", "user2"],
+        "osx": ["a", "b", "user2"],
+    })
+    env.expect.that_collection(graph.warnings).contains_exactly([
+        "WARNING: @pip_user2: user2 requires a[nope], but these extras are " +
+        "not in the lock file; add them to the requirements or the lock file",
+    ])
+
+_tests.append(_test_legacy_dependencies_on_extras)
+
+def _test_dependency_on_an_extra_of_a_member(env):
+    packages = {
+        "a": pkg(
+            requires_dist = ["b", "c; extra == 'x'"],
+            provides_extra = ["x"],
+        ),
+        "b": pkg(requires_dist = ["a"]),
+        "c": pkg(),
+        "user": pkg(requires_dist = ["a[x]"]),
+        "user2": pkg(requires_dist = ["b"]),
+    }
+    lock = {"linux": {"a": "[x]", "b": "", "c": "", "user": "", "user2": ""}}
+
+    graph = build_graph(
+        packages = packages,
+        lock = lock,
+        groups = {"g": ["a", "b"]},
+    )
+    expect_no_cycle(env, graph)
+    expect_closure(env, graph, "user", {"linux": ["a", "b", "c", "user"]})
+    expect_closure(env, graph, "user2", {"linux": ["a", "b", "user2"]})
+
+_tests.append(_test_dependency_on_an_extra_of_a_member)
+
 def _test_members_that_depend_on_extras(env):
     packages = {
         "a": pkg(
@@ -785,6 +890,26 @@ def _test_member_extra_on_one_platform(env):
     })
 
 _tests.append(_test_member_extra_on_one_platform)
+
+def _test_member_that_depends_on_an_extra_that_is_not_locked(env):
+    packages = {
+        "a": pkg(requires_dist = ["b[nope]"]),
+        "b": pkg(requires_dist = ["a"]),
+    }
+
+    expect_cycle(env, build_graph(packages = packages))
+
+    graph = build_graph(packages = packages, groups = {"g": ["a", "b"]})
+    expect_no_cycle(env, graph)
+    expect_closure(env, graph, "a", {"*": ["a", "b"]})
+
+    # The extra is not locked, so it is missing like outside of a group.
+    env.expect.that_collection(graph.warnings).contains_exactly([
+        "WARNING: @pypi: a requires b[nope], but these extras are not in the " +
+        "lock file; add them to the requirements or the lock file",
+    ])
+
+_tests.append(_test_member_that_depends_on_an_extra_that_is_not_locked)
 
 def _test_legacy_with_extras(env):
     packages = {
