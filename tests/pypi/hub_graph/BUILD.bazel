@@ -1,0 +1,3 @@
+load(":hub_graph_tests.bzl", "hub_graph_test_suite")
+
+hub_graph_test_suite(name = "hub_graph_tests")

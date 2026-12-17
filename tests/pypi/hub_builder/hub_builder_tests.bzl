@@ -133,6 +133,7 @@ def hub_builder(
                 whl_libraries = subjects.dict,
                 extra_aliases = subjects.dict,
                 target_platforms = subjects.dict,
+                package_deps = subjects.dict,
             ),
         ),
         pip_parse = builder.pip_parse,
@@ -266,11 +267,13 @@ def _test_uv_lock_extras(env):
             ],
         },
     })
-    pypi.whl_libraries().contains_at_least({
+
+    # The hub has the dependency graph, so the whl repositories only have
+    # the files.
+    pypi.whl_libraries().contains_exactly({
         "pypi__simple_py3_none_any_deadbeef": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
+            "files_only": True,
             "index_url": "https://pypi.org/simple/simple",
             "integrity": "sha256-3q2+7w==",
             "urls": ["https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl"],
@@ -2464,6 +2467,429 @@ other==0.0.1 --hash=sha256:deadbaaf
     ])
 
 _tests.append(_test_err_group_member_with_version)
+
+def _lock_pkg(name, version = "1.0", digest = "deadbeef", **kwargs):
+    return dict({
+        "name": name,
+        "source": {"registry": "https://pypi.org/simple"},
+        "version": version,
+        "wheels": [{
+            "hash": "sha256:" + digest,
+            "url": "https://example.org/{}-{}-py3-none-any.whl".format(name, version),
+        }],
+    }, **kwargs)
+
+def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
+    builder = hub_builder(
+        env,
+        available_interpreters = {
+            "python_{}_host".format(v.replace(".", "_")): "unit_test_interpreter_target"
+            for v in python_versions
+        },
+        minor_mapping = {v: v + ".0" for v in python_versions},
+    )
+    for python_version, use_lock in zip(python_versions, uv_lock):
+        builder.pip_parse(
+            _mock_mctx(
+                os_name = "osx",
+                arch_name = "aarch64",
+                mock_files = {
+                    "requirements.txt": "bar==1.0 --hash=sha256:deadbeef",
+                    "uv.lock": json.encode({"package": packages}),
+                },
+            ),
+            _parse(
+                hub_name = "pypi",
+                python_version = python_version,
+                requirements_lock = None if use_lock else "requirements.txt",
+                uv_lock = "uv.lock" if use_lock else None,
+                target_platforms = ["osx_aarch64", "linux_x86_64"],
+            ),
+        )
+    return builder.build()
+
+def _test_uv_lock_graph(env):
+    pypi = _graph_hub(env, [
+        {
+            "dependencies": [{"name": "foo"}, {"name": "local"}],
+            "name": "root",
+            "source": {"virtual": "."},
+            "version": "0.0.0",
+        },
+        _lock_pkg(
+            "foo",
+            digest = "f000",
+            dependencies = [
+                {"name": "bar"},
+                {"marker": "sys_platform == 'linux'", "name": "Baz"},
+                {"name": "local"},
+                # The base package of the dependency is already a dependency.
+                {"marker": "sys_platform == 'darwin'", "name": "bar"},
+            ],
+            **{"optional-dependencies": {
+                "Fast": [
+                    {"extra": ["socks"], "name": "baz"},
+                    # The base package already depends on it everywhere.
+                    {"name": "bar"},
+                    # The extra of the package itself is included.
+                    {"extra": ["speed"], "name": "foo"},
+                ],
+                "speed": [{"marker": "python_version < '3.20'", "name": "qux"}],
+            }}
+        ),
+        _lock_pkg("bar", digest = "ba44"),
+        _lock_pkg("baz", digest = "ba22", **{"optional-dependencies": {
+            "socks": [],
+        }}),
+        _lock_pkg("qux", digest = "c0c0"),
+        # A local package without a URL is not in the hub.
+        {"name": "local", "source": {"path": "../local"}, "version": "1.0"},
+    ])
+
+    pypi.package_deps().contains_exactly({
+        "bar": {
+            "extras": [],
+            "variants": [{
+                "deps": {},
+                "repos": ["pypi__bar_py3_none_any_ba44"],
+                "version": "1.0",
+            }],
+        },
+        "baz": {
+            "extras": ["socks"],
+            "variants": [{
+                "deps": {"socks": {}},
+                "repos": ["pypi__baz_py3_none_any_ba22"],
+                "version": "1.0",
+            }],
+        },
+        "foo": {
+            "extras": ["fast", "speed"],
+            "variants": [{
+                "deps": {
+                    "": {
+                        "bar": "",
+                        "baz": "sys_platform == \"linux\"",
+                    },
+                    "fast": {
+                        "baz[socks]": "",
+                        # True on all of the platforms of the hub.
+                        "qux": "",
+                    },
+                    "speed": {
+                        # True on all of the platforms of the hub.
+                        "qux": "",
+                    },
+                },
+                "repos": ["pypi__foo_py3_none_any_f000"],
+                "version": "1.0",
+            }],
+        },
+        "qux": {
+            "extras": [],
+            "variants": [{
+                "deps": {},
+                "repos": ["pypi__qux_py3_none_any_c0c0"],
+                "version": "1.0",
+            }],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph)
+
+def _test_uv_lock_graph_markers(env):
+    pypi = _graph_hub(env, [
+        _lock_pkg("foo", dependencies = [
+            # True on all of the platforms of the hub.
+            {"marker": "python_full_version < '3.11' or python_full_version >= '3.11'", "name": "bar"},
+            # False on all of the platforms of the hub.
+            {"marker": "python_full_version < '3.11'", "name": "quux"},
+            # The same marker written in two ways.
+            {"marker": "sys_platform=='linux'", "name": "baz"},
+            {"marker": "sys_platform == \"linux\"", "name": "qux"},
+        ]),
+        _lock_pkg("bar", digest = "ba44"),
+        _lock_pkg("baz", digest = "ba22"),
+        _lock_pkg("qux", digest = "c0c0"),
+        _lock_pkg("quux", digest = "c1c1"),
+    ])
+
+    # The dependency that is not on any platform is dropped.
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [{
+                "deps": {"": {
+                    "bar": "",
+                    "baz": "sys_platform == \"linux\"",
+                    "qux": "sys_platform == \"linux\"",
+                }},
+                "repos": ["pypi__foo_py3_none_any_deadbeef"],
+                "version": "1.0",
+            }],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_markers)
+
+_FORKED_LOCK = [
+    {
+        "dependencies": [
+            {"marker": "sys_platform == 'linux'", "name": "foo", "version": "1.0"},
+            {"marker": "sys_platform == 'darwin'", "name": "foo", "version": "2.0"},
+        ],
+        "name": "root",
+        "source": {"virtual": "."},
+        "version": "0.0.0",
+    },
+    _lock_pkg(
+        "foo",
+        version = "1.0",
+        digest = "f011",
+        dependencies = [{"name": "bar"}],
+        **{"resolution-markers": ["sys_platform == 'linux'"]}
+    ),
+    _lock_pkg(
+        "foo",
+        version = "2.0",
+        digest = "f022",
+        **{"resolution-markers": ["sys_platform == 'darwin'"]}
+    ),
+    _lock_pkg("bar", digest = "ba44"),
+]
+
+def _test_uv_lock_graph_fork(env):
+    pypi = _graph_hub(env, _FORKED_LOCK)
+
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [
+                {
+                    "deps": {"": {"bar": ""}},
+                    "repos": ["pypi__foo_py3_none_any_f011_linux_x86_64"],
+                    "version": "1.0",
+                },
+                {
+                    "deps": {},
+                    "repos": ["pypi__foo_py3_none_any_f022_osx_aarch64"],
+                    "version": "2.0",
+                },
+            ],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_fork)
+
+def _test_uv_lock_graph_python_versions(env):
+    pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, True])
+
+    # The same lock entries of the Python versions are one variant with one
+    # repo.
+    pypi.package_deps().contains_at_least({
+        "foo": {
+            "extras": [],
+            "variants": [
+                {
+                    "deps": {"": {"bar": ""}},
+                    "repos": [
+                        "pypi__foo_py3_none_any_f011_linux_x86_64",
+                    ],
+                    "version": "1.0",
+                },
+                {
+                    "deps": {},
+                    "repos": [
+                        "pypi__foo_py3_none_any_f022_osx_aarch64",
+                    ],
+                    "version": "2.0",
+                },
+            ],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_python_versions)
+
+def _lock_hub(env, calls):
+    """Run the `pip.parse` calls of a hub and return the messages.
+
+    Args:
+        env: the test environment.
+        calls: {type}`list[tuple[str, dict]]` the Python versions and the
+            lock file args of each call.
+
+    Returns:
+        {type}`struct` with the `failures` and the `warnings` messages and
+        the `pypi` hub subject.
+    """
+    failures = []
+    warnings = []
+
+    def _printer(key, message):
+        if "FAIL" in key:
+            failures.append(message)
+        elif "WARNING" in key:
+            warnings.append(message)
+
+    builder = hub_builder(
+        env,
+        available_interpreters = {
+            "python_3_14_host": "unit_test_interpreter_target",
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.14": "3.14.0", "3.15": "3.15.0"},
+        debug = True,
+        log_printer = _printer,
+    )
+    lock = json.encode({"package": [_lock_pkg("bar", digest = "ba44")]})
+    for python_version, args in calls:
+        builder.pip_parse(
+            _mock_mctx(
+                os_name = "osx",
+                arch_name = "aarch64",
+                mock_files = {
+                    "other.lock": lock,
+                    "requirements.txt": "bar==1.0 --hash=sha256:deadbeef",
+                    "uv.lock": lock,
+                },
+            ),
+            _parse(
+                hub_name = "pypi",
+                python_version = python_version,
+                requirements_lock = args.get("requirements_lock"),
+                requirements_by_platform = args.get("requirements_by_platform", {}),
+                uv_lock = args.get("uv_lock"),
+            ),
+        )
+    pypi = builder.build()
+    return struct(failures = failures, warnings = warnings, pypi = pypi)
+
+def _test_uv_lock_hub_different_locks(env):
+    # The graph of a uv.lock file is not used, if the hub has several of
+    # them, and the whl repositories get the graph from the METADATA.
+    hub = _lock_hub(env, [
+        ("3.14", {"uv_lock": "uv.lock"}),
+        ("3.15", {"uv_lock": "other.lock"}),
+    ])
+
+    env.expect.that_collection(hub.failures).contains_exactly([])
+    env.expect.that_collection(hub.warnings).contains_exactly([
+        "The hub 'pypi' of the module 'unit_test' does not use the " +
+        "dependency graph of its uv.lock files, because it uses several " +
+        "uv.lock files: 'other.lock', 'uv.lock'; the dependencies come from " +
+        "the METADATA of the wheels instead.",
+    ])
+    hub.pypi.package_deps().contains_exactly({})
+
+_tests.append(_test_uv_lock_hub_different_locks)
+
+def _test_uv_lock_hub_with_requirements(env):
+    for calls in [
+        [
+            ("3.14", {"uv_lock": "uv.lock"}),
+            ("3.15", {"requirements_lock": "requirements.txt"}),
+        ],
+        [
+            ("3.14", {"requirements_lock": "requirements.txt"}),
+            ("3.15", {"uv_lock": "uv.lock"}),
+        ],
+        [
+            ("3.14", {
+                "requirements_by_platform": {"requirements.txt": "*"},
+                "uv_lock": "uv.lock",
+            }),
+        ],
+    ]:
+        hub = _lock_hub(env, calls)
+
+        env.expect.that_collection(hub.failures).contains_exactly([])
+        env.expect.that_collection(hub.warnings).contains_exactly([
+            "The hub 'pypi' of the module 'unit_test' does not use the " +
+            "dependency graph of its uv.lock files, because it also uses " +
+            "the requirements files: 'requirements.txt'; the dependencies " +
+            "come from the METADATA of the wheels instead.",
+        ])
+        hub.pypi.package_deps().contains_exactly({})
+
+_tests.append(_test_uv_lock_hub_with_requirements)
+
+def _test_uv_lock_hub_same_lock(env):
+    # The same lock file for all of the Python versions is fine.
+    hub = _lock_hub(env, [
+        ("3.14", {"uv_lock": "uv.lock"}),
+        ("3.15", {"uv_lock": "uv.lock"}),
+    ])
+
+    env.expect.that_collection(hub.failures).contains_exactly([])
+    env.expect.that_collection(hub.warnings).contains_exactly([])
+    hub.pypi.package_deps().keys().contains_exactly(["bar"])
+
+_tests.append(_test_uv_lock_hub_same_lock)
+
+def _test_uv_lock_graph_conflict_marker(env):
+    failures = []
+    builder = hub_builder(
+        env,
+        log_printer = lambda _key, message: failures.append(message),
+    )
+    builder.pip_parse(
+        _mock_mctx(os_name = "osx", arch_name = "aarch64", mock_files = {"uv.lock": json.encode({"package": [
+            _lock_pkg("foo", dependencies = [
+                {"marker": "extra == 'extra-7-project-cpu'", "name": "bar"},
+            ]),
+            _lock_pkg("bar", digest = "ba44"),
+        ]})}),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+        ),
+    )
+    builder.build()
+
+    env.expect.that_str("\n".join(failures)).contains(
+        "foo -> bar; extra == 'extra-7-project-cpu'",
+    )
+
+_tests.append(_test_uv_lock_graph_conflict_marker)
+
+def _test_uv_lock_graph_group_files_only(env):
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {"uv.lock": json.encode({"package": [
+                _lock_pkg("foo", dependencies = [{"extra": ["y"], "name": "bar"}]),
+                _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}], **{
+                    "optional-dependencies": {"y": [{"name": "baz"}]},
+                }),
+                _lock_pkg("baz", digest = "ba22"),
+            ]})},
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+            experimental_requirement_cycles = {"group": ["foo", "bar"]},
+        ),
+    )
+    pypi = builder.build()
+
+    # The whl repositories do not depend on the hub or on its groups.
+    pypi.whl_libraries().contains_at_least({
+        "pypi__bar_py3_none_any_ba44": {
+            "filename": "bar-1.0-py3-none-any.whl",
+            "files_only": True,
+            "index_url": "https://pypi.org/simple/bar",
+            "integrity": "sha256-ukQ=",
+            "urls": ["https://example.org/bar-1.0-py3-none-any.whl"],
+        },
+    })
+
+_tests.append(_test_uv_lock_graph_group_files_only)
 
 def hub_builder_test_suite(name):
     """Create the test suite.

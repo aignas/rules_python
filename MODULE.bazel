@@ -486,6 +486,81 @@ dev_pip.parse(
 )
 use_repo(dev_pip, "dev_pip", "pypi_alpha", "pypi_beta", "pypi_extras_e2e", "pypiserver")
 
+# The hubs of the uv.lock graph golden tests, see
+# tests/pypi/graph_harness/README.md.
+graph_harness = use_extension(
+    "//tests/pypi/graph_harness:extension.bzl",
+    "graph_harness",
+    dev_dependency = True,
+)
+
+# dict[str case, dict[str, Any]]: the cases in
+# tests/pypi/graph_harness/cases and their `experimental_requirement_cycles`
+# and `uv_lock`, which defaults to `cases/<case>/uv.lock`. The graph of a
+# metamorphic variant `<case>__<variant>` must match the golden file of
+# `<case>`.
+_GRAPH_HARNESS_CASES = {
+    "cycle_group": {
+        "experimental_requirement_cycles": {
+            "ab": [
+                "a",
+                "b",
+            ],
+        },
+    },
+    "extras_chain": {},
+    "extras_chain__reordered": {},
+    "extras_chain__unrelated_package": {},
+    "forked_versions": {},
+    "lerobot": {},
+    "litellm": {},
+    "markers": {},
+    # The same uv.lock file in a hub with another name.
+    "markers__renamed_hub": {
+        "uv_lock": "//tests/pypi/graph_harness:cases/markers/uv.lock",
+    },
+    "markers__spellings": {},
+    "mixed_platforms": {},
+    "pydantic_ai": {},
+    "self_extras": {},
+}
+
+[
+    graph_harness.parse(
+        experimental_requirement_cycles = attrs.get(
+            "experimental_requirement_cycles",
+            {},
+        ),
+        hub_name = "graph_harness_" + case,
+        python_version = "3.12",
+        # The goldens must not depend on the host platform.
+        target_platforms = [
+            "linux_aarch64",
+            "linux_x86_64",
+            "osx_aarch64",
+            "windows_x86_64",
+        ],
+        uv_lock = attrs.get(
+            "uv_lock",
+            "//tests/pypi/graph_harness:cases/{}/uv.lock".format(case),
+        ),
+    )
+    for case, attrs in _GRAPH_HARNESS_CASES.items()
+]
+
+# The genquery targets of the hubs and the hubs of the analysis tests in
+# tests/pypi/graph_harness/hub_analysis_tests.bzl.
+use_repo(
+    graph_harness,
+    "graph_harness_cases",
+    "graph_harness_cycle_group",
+    "graph_harness_extras_chain",
+    "graph_harness_forked_versions",
+    "graph_harness_markers",
+    "graph_harness_mixed_platforms",
+    "graph_harness_self_extras",
+)
+
 # Bazel integration test setup below
 
 bazel_binaries = use_extension(

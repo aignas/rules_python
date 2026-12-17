@@ -1,0 +1,52 @@
+# Two dependency cycles: a <-> b is in the 'ab' group of
+# 'experimental_requirement_cycles', c <-> d[x] has no group, so the targets of
+# c and d have a cycle that the query of the graph does not detect.
+version = 1
+revision = 3
+requires-python = ">=3.12"
+
+[[package]]
+name = "a"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+dependencies = [{ name = "b" }]
+wheels = [{ url = "https://example.org/a-1.0-py3-none-any.whl", hash = "sha256:1111111111111111111111111111111111111111111111111111111111111111" }]
+
+[[package]]
+name = "b"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+dependencies = [{ name = "a" }]
+wheels = [{ url = "https://example.org/b-1.0-py3-none-any.whl", hash = "sha256:2222222222222222222222222222222222222222222222222222222222222222" }]
+
+[[package]]
+name = "c"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+dependencies = [{ name = "d", extra = ["x"] }]
+wheels = [{ url = "https://example.org/c-1.0-py3-none-any.whl", hash = "sha256:3333333333333333333333333333333333333333333333333333333333333333" }]
+
+[[package]]
+name = "d"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+dependencies = [{ name = "c" }]
+wheels = [{ url = "https://example.org/d-1.0-py3-none-any.whl", hash = "sha256:4444444444444444444444444444444444444444444444444444444444444444" }]
+
+[package.optional-dependencies]
+x = [{ name = "e" }]
+
+[[package]]
+name = "e"
+version = "1.0"
+source = { registry = "https://example.org/simple" }
+wheels = [{ url = "https://example.org/e-1.0-py3-none-any.whl", hash = "sha256:5555555555555555555555555555555555555555555555555555555555555555" }]
+
+[[package]]
+name = "root"
+version = "0.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "a" },
+    { name = "c" },
+]

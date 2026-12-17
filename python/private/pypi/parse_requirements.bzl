@@ -357,6 +357,8 @@ def _package_srcs(
                     digest = dist.digest,
                     url = dist.url,
                     yanked = dist.yanked,
+                    # The requirements files have no dependency edges.
+                    deps = None,
                 ),
             )
 
