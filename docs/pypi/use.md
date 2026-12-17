@@ -67,7 +67,8 @@ example above, you'd just put `requirement("useful_dep")` or
 The hub repo also has a target for each extra that the lock file requests and a
 target for the package without any extras, in both bzlmod and `WORKSPACE` and
 in the {ref}`unified @pypi hub <unified-pypi-hub>`, but not in the hubs of
-`multi_pip_parse`:
+`multi_pip_parse`, whose `requirement` helper fails for a requirement with
+extras:
 
 * `@pypi//foo:[x]` is the package with the `x` extra.
 * `@pypi//foo:[]` is the package without any extras.
@@ -76,6 +77,8 @@ in the {ref}`unified @pypi hub <unified-pypi-hub>`, but not in the hubs of
 
 Extra names are normalized like package names, so `async-rest` becomes
 `async_rest`. To use more than one extra, depend on the target of each extra.
+The `requirement` helper accepts one extra, e.g.
+`requirement("google-api-core[grpc]")`.
 A package in an {attr}`pip.parse.experimental_requirement_cycles` group brings
 the whole group with each of its targets.
 
@@ -113,7 +116,8 @@ bazel cquery --platforms=//my:linux_x86_64 'deps(//my:target)'
 ```
 
 :::{versionadded} VERSION_NEXT_FEATURE
-The `[]` and `[<extra>]` targets were added to the whl repositories.
+The `[]` and `[<extra>]` targets and the support for extras in the
+`requirement` helper were added.
 :::
 
 :::{versionchanged} VERSION_NEXT_FEATURE
