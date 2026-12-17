@@ -299,8 +299,9 @@ def _add_group_map(self, group_map):
     """
 
     # The groups are the same for all of the versions and the platforms of
-    # the hub. The groups of all of the `pip.parse` calls are merged and
-    # applied in `_build`.
+    # the hub, the members can have environment markers to only be in the
+    # group on some platforms. The groups of all of the `pip.parse` calls are
+    # merged and applied in `_build`.
     for name, whls in group_map.items():
         for spec in whls:
             error = group_member_error(spec)

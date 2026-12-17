@@ -112,13 +112,13 @@ def requirement_label(tmpl, requirement, *, _fail = fail):
 
 def _parse_member(spec):
     # The requirement parser fails on the members that are not valid
-    # requirements.
+    # requirements, e.g. because of an invalid marker.
     req = pypackaging.requirements.parse(spec)
-    if req.url != None or req.specifier.specs or req.marker_str:
+    if req.url != None or req.specifier.specs:
         return None, (
             "The members of 'experimental_requirement_cycles' are the " +
-            "package names with optional extras, without a version, a URL " +
-            "or an environment marker: {}"
+            "package names with optional extras and an environment marker, " +
+            "without a version or a URL: {}"
         ).format(spec)
     return req, None
 
@@ -127,12 +127,12 @@ def group_member_error(spec):
 
     Args:
         spec: {type}`str` the member, see {obj}`group_members`. A member that
-            is not a valid requirement fails.
+            is not a valid requirement, e.g. because of an invalid marker,
+            fails.
 
     Returns:
         {type}`str | None` the error message if the member has a version
-        specifier, a URL or an environment marker, which the members cannot
-        have.
+        specifier or a URL, which the members cannot have.
     """
     return _parse_member(spec)[1]
 
@@ -140,24 +140,34 @@ def _split_member(spec):
     req, error = _parse_member(spec)
     if error:
         fail(error)
-    return normalize_name(req.name), [normalize_name(e) for e in req.extras]
+    return (
+        normalize_name(req.name),
+        [normalize_name(e) for e in req.extras],
+        req.marker_str or "",
+    )
+
+def _format_member(name, extra, marker):
+    member = "{}[{}]".format(name, extra) if extra else name
+    return "{}; {}".format(member, marker) if marker else member
 
 def group_members(specs):
     """Normalize the members of a dependency group.
 
     Args:
         specs: {type}`list[str]` the members written like requirements, i.e.
-            the package name with optional extras, e.g. `Foo[Bar,Baz]`.
+            the package name with optional extras and an optional
+            environment marker, e.g. `Foo[Bar,Baz]; sys_platform == "linux"`.
 
     Returns:
         {type}`list[str]` the normalized members with a single extra each,
-        e.g. `foo[bar]` and `foo[baz]`.
+        e.g. `foo[bar]; sys_platform == "linux"` and
+        `foo[baz]; sys_platform == "linux"`.
     """
     members = {}
     for spec in specs:
-        name, extras = _split_member(spec)
+        name, extras, marker = _split_member(spec)
         for extra in extras or [""]:
-            members["{}[{}]".format(name, extra) if extra else name] = None
+            members[_format_member(name, extra, marker)] = None
     return members.keys()
 
 def group_nodes(members):
@@ -169,12 +179,20 @@ def group_nodes(members):
     Returns:
         {type}`dict[str, dict[str, str]]` the normalized package names to
         the extras that are members, where an empty string is the package
-        without extras. The values are empty strings.
+        without extras. The value is the environment marker of the platforms
+        that it is a member on, which is empty for all of the platforms.
     """
     nodes = {}
     for member in group_members(members):
-        name, extras = _split_member(member)
-        nodes.setdefault(name, {})[extras[0] if extras else ""] = ""
+        name, extras, marker = _split_member(member)
+        extra = extras[0] if extras else ""
+        markers = nodes.setdefault(name, {})
+        if extra not in markers:
+            markers[extra] = marker
+        elif not marker or not markers[extra]:
+            markers[extra] = ""
+        elif marker != markers[extra]:
+            markers[extra] = "({}) or ({})".format(markers[extra], marker)
     return nodes
 
 def group_name_by_package(groups, *, _fail = fail):

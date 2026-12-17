@@ -417,10 +417,11 @@ def _expect_wheels(env, got, group_name):
     ).equals("//_groups:{}_whl".format(group_name))
 
 def _group_targets(**kwargs):
-    """Return the aliases, the libraries and the wheels of a package in a group."""
+    """Return the aliases, the libraries, the wheels and the marker settings of a package in a group."""
     aliases = {}
     libraries = {}
     wheels = {}
+    settings = {}
     visibilities = {}
     unavailable = []
 
@@ -445,6 +446,9 @@ def _group_targets(**kwargs):
         ),
         rules = struct(
             py_library = _py_library,
+            env_marker_setting = lambda *, name, expression, **_: (
+                settings.update({name: expression})
+            ),
             unavailable_package = lambda *, name, **_: unavailable.append(name),
         ),
         # The values are lists, so that the dependencies can be added to them.
@@ -454,6 +458,7 @@ def _group_targets(**kwargs):
     return struct(
         aliases = aliases,
         libraries = libraries,
+        settings = settings,
         unavailable = unavailable,
         visibility = visibilities,
         wheels = wheels,
@@ -492,6 +497,7 @@ def _test_group_aliases(env):
         "_whl[]": ["//visibility:private"],
         "_whl_member[]": ["//visibility:private"],
     })
+    env.expect.that_dict(got.settings).contains_exactly({})
 
 _tests.append(_test_group_aliases)
 
@@ -950,7 +956,7 @@ def _test_extras_aliases_group(env):
 
 _tests.append(_test_extras_aliases_group)
 
-def _test_extras_aliases_group_with_extras(env):
+def _test_extras_aliases_group_with_extras_and_markers(env):
     got = _group_targets(
         actual = _extras_actual({
             "linux_x86_64": ("repo", ["bar"]),
@@ -960,10 +966,15 @@ def _test_extras_aliases_group_with_extras(env):
         # The `bar` and the `other` extras are the members of the group, the
         # latter is not in the lock file.
         group_extras = ["bar", "other"],
+        group_markers = {"bar": "sys_platform == 'linux'"},
     )
 
     # The members use the package without extras on the platforms that do not
-    # request the extra.
+    # request the extra and a member with a marker is only used where the
+    # marker matches.
+    env.expect.that_dict(got.settings).contains_exactly({
+        "_group_member_bar": "sys_platform == 'linux'",
+    })
     group = "//_groups:group_pkg"
     want = {
         "[]": [{
@@ -1000,7 +1011,13 @@ def _test_extras_aliases_group_with_extras(env):
             _OSX: ["@repo//:[]"],
             "//conditions:default": ["_no_wheel_for_current_config_error"],
         }],
-        "_pkg": [":_[bar]", ":_[other]"],
+        "_pkg": [
+            {
+                ":is__group_member_bar_true": [":_[bar]"],
+                "//conditions:default": [],
+            },
+            ":_[other]",
+        ],
     }
     env.expect.that_dict(got.libraries).contains_exactly(want)
     env.expect.that_collection(got.aliases["pkg"]).contains_exactly([
@@ -1009,7 +1026,7 @@ def _test_extras_aliases_group_with_extras(env):
 
     _expect_wheels(env, got, "group")
 
-_tests.append(_test_extras_aliases_group_with_extras)
+_tests.append(_test_extras_aliases_group_with_extras_and_markers)
 
 def pkg_aliases_test_suite(name):
     """Create the test suite.

@@ -1099,7 +1099,7 @@ def test_deps_with_extras_excludes_and_includes(env):
         requires_dist = ["bar", "bar[socks]", "baz[a]", "baz[b]", "qux[b]"],
         # The excludes and the includes are packages, the packages are
         # excluded with all of their extras.
-        excludes = ["Bar", "baz[A]"],
+        excludes = ["Bar", "baz[A]; sys_platform == 'linux'"],
         include = ["bar", "baz"],
         keep_extras = True,
     )

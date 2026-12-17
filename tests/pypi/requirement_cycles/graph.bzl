@@ -421,9 +421,7 @@ def _hub_package(graph, *, name, repos, group_name, groups):
         groups: {type}`dict[str, list[str]]` the members of the groups.
     """
     native, rules = _mocks(graph, "@pypi//" + name)
-    members = sorted(
-        group_nodes(groups.get(group_name, [])).get(name, {}),
-    ) or None
+    markers = group_nodes(groups.get(group_name, [])).get(name, {})
     pkg_aliases(
         name = name,
         actual = {
@@ -436,7 +434,12 @@ def _hub_package(graph, *, name, repos, group_name, groups):
             for platform, repo in repos.items()
         },
         group_name = group_name,
-        group_extras = members,
+        group_extras = sorted(markers) or None,
+        group_markers = {
+            extra: marker
+            for extra, marker in markers.items()
+            if marker
+        },
         native = native,
         rules = rules,
         select = _select,
@@ -453,8 +456,21 @@ def _group_libraries(graph, *, package, repo_prefix, groups):
     """
     for group_name, members in groups.items():
         lib = group_library(repo_prefix, group_name, members)
-        _add(graph, package, lib.name + "_pkg", lib.lib_deps)
-        _add(graph, package, lib.name + "_whl", lib.whl_deps)
+        for setting, expression in lib.settings.items():
+            key = "{}:is_{}_true".format(package, setting)
+            graph.settings[key] = expression
+        lib_deps = list(lib.lib_deps)
+        whl_deps = list(lib.whl_deps)
+        for setting in lib.settings:
+            condition = ":is_{}_true".format(setting)
+            lib_deps.extend(
+                _select({condition: lib.lib_select[setting], _DEFAULT: []}),
+            )
+            whl_deps.extend(
+                _select({condition: lib.whl_select[setting], _DEFAULT: []}),
+            )
+        _add(graph, package, lib.name + "_pkg", lib_deps)
+        _add(graph, package, lib.name + "_whl", whl_deps)
 
 # The helper is called in the analysis tests and returns a struct instead of
 # creating targets: the real macros that it calls get mocked `native` and

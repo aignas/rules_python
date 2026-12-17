@@ -86,7 +86,9 @@ def _test_group_member(env):
     for spec, want in {
         "Foo": "foo",
         "Foo [ Bar ]": "foo[bar]",
+        "Foo [Bar] ;  sys_platform == 'linux'": "foo[bar]; sys_platform == 'linux'",
         "Foo.Bar[A-b]": "foo_bar[a_b]",
+        "Foo;python_version < \"3.12\"": "foo; python_version < \"3.12\"",
         "foo[]": "foo",
         "foo[bar]": "foo[bar]",
     }.items():
@@ -99,10 +101,10 @@ _tests.append(_test_group_member)
 def _test_group_member_error(env):
     for spec, want in {
         "foo": None,
-        "foo @ https://example.org/foo.whl": "environment marker: foo @ https://example.org/foo.whl",
-        "foo==1.0": "environment marker: foo==1.0",
-        "foo[bar]": None,
-        "foo[bar]; sys_platform == 'linux'": "environment marker: foo[bar]; sys_platform == 'linux'",
+        "foo @ https://example.org/foo.whl": "version or a URL: foo @ https://example.org/foo.whl",
+        "foo==1.0": "version or a URL: foo==1.0",
+        "foo[bar]; sys_platform == 'linux'": None,
+        "foo[bar]>=1; sys_platform == 'linux'": "version or a URL: foo[bar]>=1; sys_platform == 'linux'",
     }.items():
         got = group_member_error(spec)
         if want == None:
@@ -115,14 +117,14 @@ _tests.append(_test_group_member_error)
 def _test_group_members(env):
     specs = [
         "Foo",
-        "foo[B, a]",
+        "foo[B, a]; sys_platform == 'linux'",
         "Bar[x]",
         "foo",
     ]
     env.expect.that_collection(group_members(specs)).contains_exactly([
         "foo",
-        "foo[a]",
-        "foo[b]",
+        "foo[a]; sys_platform == 'linux'",
+        "foo[b]; sys_platform == 'linux'",
         "bar[x]",
     ]).in_order()
 
@@ -131,12 +133,20 @@ _tests.append(_test_group_members)
 def _test_group_nodes(env):
     env.expect.that_dict(group_nodes([
         "Foo",
-        "foo[b,a]",
+        "foo[a,b]; sys_platform == 'linux'",
+        "foo[a]; sys_platform == 'win32'",
         "foo[b]",
+        "foo; sys_platform == 'linux'",
         "Bar[x]",
     ])).contains_exactly({
         "bar": {"x": ""},
-        "foo": {"": "", "a": "", "b": ""},
+        "foo": {
+            # A member is in the group on the platforms that any of its
+            # markers match.
+            "": "",
+            "a": "(sys_platform == 'linux') or (sys_platform == 'win32')",
+            "b": "",
+        },
     })
 
 _tests.append(_test_group_nodes)

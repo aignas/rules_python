@@ -468,7 +468,7 @@ def _test_groups_with_extras(env):
             "group": [
                 "Bar",
                 "foo[Extra]",
-                "foo[Other,Extra]",
+                "foo[Other,Extra]; sys_platform == 'linux'",
                 "not-in-the-hub",
             ],
         },
@@ -477,6 +477,7 @@ def _test_groups_with_extras(env):
     env.expect.that_str(actual["foo/BUILD.bazel"]).contains("""\
     group_name = "group",
     group_extras = ["extra", "other"],
+    group_markers = {"other": "sys_platform == 'linux'"},
 """)
     env.expect.that_str(actual["_groups/BUILD.bazel"]).contains("""\
     deps = [
