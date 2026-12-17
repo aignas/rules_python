@@ -21,7 +21,7 @@ def _deps(graph, name):
     return graph.packages[name]["variants"][0]["deps"]
 
 def _test_self_extras_without_tables(env):
-    # The extras without a table do not use up the visits of the tables.
+    # The extras without a table are not visited.
     graph = _graph({
         "bar": {},
         "foo": {
@@ -62,6 +62,99 @@ def _test_self_extras_markers_are_widened(env):
 
 _tests.append(_test_self_extras_markers_are_widened)
 
+def _test_self_extras_markers_of_cycles(env):
+    linux = "sys_platform == 'linux'"
+    other = "sys_platform != 'linux'"
+    graph = _graph({
+        "bar": {},
+        "foo": {
+            "x": [
+                lock_dep(name = "foo", extras = ["y"], marker = linux),
+                lock_dep(name = "foo", extras = ["y"], marker = other),
+            ],
+            "y": [
+                lock_dep(name = "bar"),
+                lock_dep(name = "foo", extras = ["z"], marker = linux),
+                lock_dep(name = "foo", extras = ["z"], marker = other),
+            ],
+            "z": [
+                lock_dep(name = "foo", extras = ["y"], marker = linux),
+                lock_dep(name = "foo", extras = ["y"], marker = other),
+            ],
+        },
+    })
+
+    # The cycle between `y` and `z` does not widen the markers again.
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        "x": {"bar": "({}) or ({})".format(other, linux)},
+        "y": {"bar": ""},
+        "z": {"bar": "({}) or ({})".format(other, linux)},
+    })
+
+_tests.append(_test_self_extras_markers_of_cycles)
+
+def _test_self_extras_markers_of_forks(env):
+    # A forked package whose extras depend on the extras of both of its fork
+    # versions, like in a synthetic lock, has the markers of both forks on
+    # every edge between its extras. The markers stay small.
+    linux = "sys_platform == 'linux'"
+    other = "sys_platform != 'linux'"
+
+    def _self(extra):
+        return [
+            lock_dep(name = "foo", extras = [extra], marker = linux),
+            lock_dep(name = "foo", extras = [extra], marker = other),
+        ]
+
+    graph = _graph({
+        "bar": {},
+        "foo": {
+            "": _self("e0"),
+            "all": _self("e1") + _self("e2"),
+            "e0": [lock_dep(name = "bar")],
+            "e1": _self("e2") + _self("e3"),
+            "e2": _self("e1") + _self("e3"),
+            "e3": _self("e0") + _self("e1") + _self("e2"),
+        },
+    })
+
+    either = "({}) or ({})".format(other, linux)
+    env.expect.that_dict(_deps(graph, "foo")).contains_exactly({
+        "": {"bar": either},
+        "all": {"bar": either},
+        "e0": {"bar": ""},
+        "e1": {"bar": either},
+        "e2": {"bar": either},
+        "e3": {"bar": either},
+    })
+
+_tests.append(_test_self_extras_markers_of_forks)
+
+def _test_self_extras_markers_are_dep_order_independent(env):
+    a = "sys_platform == 'linux'"
+    b = "platform_machine == 'x86_64'"
+    graph = _graph({
+        "bar": {},
+        "foo": {
+            "p": [lock_dep(name = "foo", extras = ["y"], marker = b)],
+            "q": [lock_dep(name = "foo", extras = ["r"])],
+            "r": [lock_dep(name = "foo", extras = ["y"], marker = a)],
+            "x": [
+                lock_dep(name = "foo", extras = ["q"]),
+                lock_dep(name = "foo", extras = ["p"], marker = a),
+            ],
+            "y": [lock_dep(name = "bar")],
+        },
+    })
+
+    # `y` is reached with `a` through `q` and `r`, which includes the path
+    # through `p` with `a` and `b`.
+    env.expect.that_dict(_deps(graph, "foo")["x"]).contains_exactly({
+        "bar": a,
+    })
+
+_tests.append(_test_self_extras_markers_are_dep_order_independent)
+
 def _test_conflict_markers(env):
     graph = _graph({
         "bar": {},
@@ -89,7 +182,9 @@ def _test_versions_are_variants(env):
 
     # The same dependencies of different versions are separate variants, so
     # that the targets have the version in the tags.
-    env.expect.that_collection(graph.packages["foo"]["variants"]).contains_exactly([
+    env.expect.that_collection(
+        graph.packages["foo"]["variants"],
+    ).contains_exactly([
         {"deps": {}, "repos": ["repo_1"], "version": "1.0"},
         {"deps": {}, "repos": ["repo_2"], "version": "2.0"},
     ])

@@ -373,7 +373,9 @@ def _test_unified_hub_extras_uv_lock_graph(env):
 
     # The unified hub forwards the targets of the extras that the graph of
     # the hub has, e.g. the ones that are only on the dependency edges.
-    env.expect.that_dict(unified_hub_args(mods)["extra_aliases"]).contains_exactly({
+    env.expect.that_dict(
+        unified_hub_args(mods)["extra_aliases"],
+    ).contains_exactly({
         "bar:[socks]": ["pypi_a"],
     })
     env.expect.that_collection(

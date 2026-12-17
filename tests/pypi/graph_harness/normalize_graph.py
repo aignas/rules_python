@@ -56,7 +56,12 @@ def normalize(lines, drop_packages=()):
             conditions = [_label(c) for c in m.group(1).split("\\n")]
             deps[src][dst] = " if " + " or ".join(sorted(conditions))
             last = None
-        elif line.strip() in ("digraph mygraph {", "node [shape=box];", "}", ""):
+        elif line.strip() in (
+            "digraph mygraph {",
+            "node [shape=box];",
+            "}",
+            "",
+        ):
             continue
         else:
             sys.exit(f"unexpected line in the graph output: {line}")

@@ -909,7 +909,9 @@ def _graph_pkg_aliases(**kwargs):
     pkg_aliases(
         name = "foo",
         native = struct(
-            alias = lambda *, name, actual, **_: got.aliases.update({name: actual}),
+            alias = lambda *, name, actual, **_: (
+                got.aliases.update({name: actual})
+            ),
             filegroup = _filegroup,
         ),
         rules = struct(py_library = _py_library),
@@ -988,11 +990,27 @@ def _test_graph_targets(env):
         },
     })
     env.expect.that_dict(got.aliases).contains_at_least({
-        "pkg": [{_LINUX: ":[fast]", _OSX: ":[]", "//conditions:default": ":[]"}],
-        "srcs": [{_LINUX: "@repo//:srcs", _OSX: "@repo//:srcs", "//conditions:default": _NO_MATCH}],
-        "whl": [{_LINUX: ":_whl[fast]", _OSX: ":_whl[]", "//conditions:default": ":_whl[]"}],
+        "pkg": [
+            {_LINUX: ":[fast]", _OSX: ":[]", "//conditions:default": ":[]"},
+        ],
+        "srcs": [
+            {
+                _LINUX: "@repo//:srcs",
+                _OSX: "@repo//:srcs",
+                "//conditions:default": _NO_MATCH,
+            },
+        ],
+        "whl": [
+            {
+                _LINUX: ":_whl[fast]",
+                _OSX: ":_whl[]",
+                "//conditions:default": ":_whl[]",
+            },
+        ],
     })
-    env.expect.that_collection(got.aliases.keys()).contains_none_of(["[]", "[fast]", "_whl[]"])
+    env.expect.that_collection(got.aliases.keys()).contains_none_of(
+        ["[]", "[fast]", "_whl[]"],
+    )
 
 _tests.append(_test_graph_targets)
 
@@ -1006,7 +1024,11 @@ def _test_graph_targets_variants(env):
         graph = {
             "extras": [],
             "variants": [
-                {"deps": {"": {"bar": ""}}, "repos": ["repo1"], "version": "1.0"},
+                {
+                    "deps": {"": {"bar": ""}},
+                    "repos": ["repo1"],
+                    "version": "1.0",
+                },
                 {"deps": {}, "repos": ["repo2"], "version": "2.0"},
             ],
         },

@@ -413,7 +413,14 @@ def _whl_library(
         rules = rules,
     )
 
-def _hub_package(graph, *, name, repos, group_name, groups, package_graph = None):
+def _hub_package(
+        graph,
+        *,
+        name,
+        repos,
+        group_name,
+        groups,
+        package_graph = None):
     """Instantiate mocked hub package alias targets for a package.
 
     Args:
@@ -482,7 +489,13 @@ def _group_libraries(graph, *, package, repo_prefix, groups):
 # creating targets: the real macros that it calls get mocked `native` and
 # `rules` structs, which record the targets in the graph.
 # buildifier: disable=unnamed-macro
-def build_graph(*, packages, lock = None, groups = {}, legacy = False, hub_graph_mode = False):
+def build_graph(
+        *,
+        packages,
+        lock = None,
+        groups = {},
+        legacy = False,
+        hub_graph_mode = False):
     """Create the targets of the packages and return their dependencies.
 
     Args:
@@ -665,7 +678,8 @@ def _package_graphs(graph, built, group_names):
     """Return the graphs of the packages to render."""
     graphs = render_graphs(built.packages, group_names)
     for expression, setting in graphs.markers.items():
-        graph.settings["@pypi//_markers:is_{}_true".format(setting)] = expression
+        key = "@pypi//_markers:is_{}_true".format(setting)
+        graph.settings[key] = expression
     return graphs.packages
 
 def _hub_repos(graph, *, all_locked, groups, group_names, built = None):

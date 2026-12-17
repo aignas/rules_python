@@ -67,74 +67,177 @@ def _has_extra_marker(marker):
             chars.append(c)
     return "extra" in "".join(chars).split(" ")
 
-# The number of the visits of each table of a package, see `_table_edges`.
-_MAX_VISITS = 4
+# The number of the distinct markers of the dependencies on the extras of a
+# package itself, see `_package_targets`.
+_MAX_SELF_MARKERS = 10
 
-def _table_edges(name, deps, extra, edges):
-    """Collect the edges of a table of the package.
+def _conjunction_marker(conjunction):
+    """Return the marker of a conjunction of markers, see `_table_edges`."""
+    marker = ""
+    for m in conjunction:
+        marker = and_markers(marker, m)
+    return marker
+
+def _with_marker(conjunction, marker):
+    """Return the conjunction with the marker, see `_table_edges`."""
+    if not marker or marker in conjunction:
+        return conjunction
+    return tuple(sorted(list(conjunction) + [marker]))
+
+def _implies(conjunction, other):
+    """Whether the conjunction has all of the markers of the other one."""
+    for m in other:
+        if m not in conjunction:
+            return False
+    return True
+
+def _table_edges(name, deps, extra, self_markers):
+    """Return the edges of a table of the package.
 
     The dependencies on the extras of the package itself are replaced with
     the edges of those extras, so that the targets of a package do not depend
     on each other, which could be a cycle.
 
+    The paths that reach a table are the conjunctions of the markers of their
+    edges. A table is visited again when a path reaches it on a platform where
+    none of its known paths do, i.e. with a conjunction without all of the
+    markers of any known one. The conjunctions are sets of the markers of the
+    edges, so the cycles between the extras of the package end. The edges to
+    the other packages are added once the paths are known.
+
     Args:
         name: {type}`str` the name of the package.
         deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
         extra: {type}`str` the table, `""` for the package without extras.
-        edges: {type}`dict[str, list[str]]` the nodes to their markers, it is
-            modified.
+        self_markers: {type}`int` the number of the distinct markers of the
+            dependencies on the extras of the package itself.
+
+    Returns:
+        {type}`dict[str, list[str]]` the nodes to their markers.
     """
 
-    # The markers of the paths that reach each table. A table is visited
-    # again when another path widens its marker.
-    contexts = {extra: ""}
+    # The tables to the conjunctions of the paths that reach them, none of
+    # which has all of the markers of another one.
+    contexts = {extra: [()]}
     queue = [extra]
 
-    # NOTE: the markers of the cycles between the extras of the package that
-    # do not go through `extra` can widen many times, so the number of the
-    # visits is bounded and the deeper paths of such cycles are not followed.
-    for _ in range(_MAX_VISITS * (len(deps) + 1)):
+    # Each table is queued at most once for each conjunction.
+    for _ in range(len(deps) * (1 << self_markers) + 1):
         if not queue:
             break
         table = queue.pop()
-        context = contexts[table]
-        for dep in deps.get(table, []):
-            marker = and_markers(context, dep.marker)
+        for dep in deps[table]:
             if dep.name != name:
-                for e in dep.extras or [""]:
-                    edges.setdefault(graph_node(dep.name, e), []).append(marker)
                 continue
-
             for e in dep.extras:
                 if e not in deps:
                     # An extra without a table adds no dependencies.
                     continue
-                widened = marker
-                if e in contexts:
-                    widened = or_markers([contexts[e], marker])
-                    if widened == contexts[e]:
+                known = contexts.get(e, [])
+                widened = False
+                for conjunction in contexts[table]:
+                    conjunction = _with_marker(conjunction, dep.marker)
+                    implied = False
+                    for k in known:
+                        if _implies(conjunction, k):
+                            implied = True
+                            break
+                    if implied:
                         continue
-                contexts[e] = widened
-                queue.append(e)
+                    known = [
+                        k
+                        for k in known
+                        if not _implies(k, conjunction)
+                    ] + [conjunction]
+                    widened = True
+                if widened:
+                    contexts[e] = known
+                    queue.append(e)
 
-def _package_edges(name, deps):
-    """Return the edges of the targets of a package.
+    if queue:
+        fail("BUG: the extras of '{}' were not visited in time".format(name))
+
+    edges = {}
+    for table, conjunctions in contexts.items():
+        for dep in deps[table]:
+            if dep.name == name:
+                continue
+            for conjunction in conjunctions:
+                marker = _conjunction_marker(
+                    _with_marker(conjunction, dep.marker),
+                )
+                for e in dep.extras or [""]:
+                    node = graph_node(dep.name, e)
+                    edges.setdefault(node, []).append(marker)
+    return edges
+
+def _package_targets(name, deps, *, lock_deps, all_extras, dropped, conflicts):
+    """Return the targets of a lock entry of a package.
 
     Args:
         name: {type}`str` the name of the package.
         deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges.
+        lock_deps: {type}`dict[str, dict[str, struct]]` see `hub_graph`.
+        all_extras: {type}`dict[str, dict[str, None]]` the extras of each
+            package, it is modified.
+        dropped: {type}`dict[str, None]` the edges to the packages that are
+            not in the hub, it is modified.
+        conflicts: {type}`dict[str, None]` the edges with the markers of the
+            uv conflicts, it is modified.
 
     Returns:
-        {type}`dict[str, dict[str, list[str]]]` the targets, `""` for the
-        package without extras, to the nodes that they depend on and their
-        markers.
+        {type}`dict[str, dict[str, str]]` the targets, `""` for the package
+        without extras, to the nodes that they depend on and their markers,
+        both sorted.
     """
-    ret = {}
+    self_markers = {}
+    for table_deps in deps.values():
+        for dep in table_deps:
+            if dep.name == name and dep.marker:
+                self_markers[dep.marker] = None
+    if len(self_markers) > _MAX_SELF_MARKERS:
+        fail((
+            "The package '{}' has dependencies on its own extras with {} " +
+            "different markers, at most {} are supported: {}"
+        ).format(
+            name,
+            len(self_markers),
+            _MAX_SELF_MARKERS,
+            ", ".join(sorted(self_markers)),
+        ))
+
+    targets = {}
     for extra in deps:
-        edges = {}
-        _table_edges(name, deps, extra, edges)
-        ret[extra] = edges
-    return ret
+        if extra:
+            all_extras[name][extra] = None
+        kept = {}
+        edges = _table_edges(name, deps, extra, len(self_markers))
+        for node, markers in edges.items():
+            dep, _, dep_extra = node.partition("[")
+            for m in markers:
+                if _has_extra_marker(m):
+                    edge = "{} -> {}; {}".format(name, node, m)
+                    conflicts[edge] = None
+            if dep not in lock_deps:
+                dropped["{} -> {}".format(name, dep)] = None
+                continue
+            if dep_extra:
+                all_extras.setdefault(dep, {})[dep_extra[:-1]] = None
+            kept[node] = or_markers(markers)
+        if kept or extra:
+            targets[extra] = kept
+
+    # The targets of the extras depend on the package without extras, so
+    # they do not need its unconditional dependencies.
+    base = targets.get("", {})
+    sorted_targets = {}
+    for extra, edges in sorted(targets.items()):
+        sorted_targets[extra] = {
+            n: edges[n]
+            for n in sorted(edges)
+            if not extra or base.get(n) != ""
+        }
+    return sorted_targets
 
 def hub_graph(*, lock_deps, extras):
     """Build the graph of the hub.
@@ -168,42 +271,22 @@ def hub_graph(*, lock_deps, extras):
             for e in extras.get(name, [])
         })
         variants = {}
+
+        # The repositories of the same entry, e.g. for different platforms,
+        # have the same targets.
+        targets_by_deps = {}
         for repo, entry in repos.items():
-            targets = {}
-            for extra, edges in _package_edges(name, entry.deps).items():
-                if extra:
-                    all_extras[name][extra] = None
-                kept = {}
-                for node, markers in edges.items():
-                    dep, _, dep_extra = node.partition("[")
-                    for m in markers:
-                        if _has_extra_marker(m):
-                            edge = "{} -> {}; {}".format(name, node, m)
-                            conflicts[edge] = None
-                    if dep not in lock_deps:
-                        dropped["{} -> {}".format(name, dep)] = None
-                        continue
-                    if dep_extra:
-                        all_extras.setdefault(dep, {})[dep_extra[:-1]] = None
-                    kept[node] = or_markers(markers)
-                if kept or extra:
-                    targets[extra] = kept
-
-            # The targets of the extras depend on the package without extras,
-            # so they do not need its unconditional dependencies.
-            base = targets.get("", {})
-            for extra, edges in targets.items():
-                if not extra:
-                    continue
-                targets[extra] = {
-                    node: marker
-                    for node, marker in edges.items()
-                    if base.get(node) != ""
-                }
-
-            sorted_targets = {}
-            for extra, edges in sorted(targets.items()):
-                sorted_targets[extra] = {n: edges[n] for n in sorted(edges)}
+            deps_key = json.encode(entry.deps)
+            if deps_key not in targets_by_deps:
+                targets_by_deps[deps_key] = _package_targets(
+                    name,
+                    entry.deps,
+                    lock_deps = lock_deps,
+                    all_extras = all_extras,
+                    dropped = dropped,
+                    conflicts = conflicts,
+                )
+            sorted_targets = targets_by_deps[deps_key]
             key = json.encode([entry.version, sorted_targets])
             variants.setdefault(key, struct(
                 deps = sorted_targets,

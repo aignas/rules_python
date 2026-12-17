@@ -2483,7 +2483,9 @@ def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
     builder = hub_builder(
         env,
         available_interpreters = {
-            "python_{}_host".format(v.replace(".", "_")): "unit_test_interpreter_target"
+            "python_{}_host".format(v.replace(".", "_")): (
+                "unit_test_interpreter_target"
+            )
             for v in python_versions
         },
         minor_mapping = {v: v + ".0" for v in python_versions},
@@ -2601,7 +2603,10 @@ def _test_uv_lock_graph_markers(env):
     pypi = _graph_hub(env, [
         _lock_pkg("foo", dependencies = [
             # True on all of the platforms of the hub.
-            {"marker": "python_full_version < '3.11' or python_full_version >= '3.11'", "name": "bar"},
+            {
+                "marker": "python_full_version < '3.11' or python_full_version >= '3.11'",
+                "name": "bar",
+            },
             # False on all of the platforms of the hub.
             {"marker": "python_full_version < '3.11'", "name": "quux"},
             # The same marker written in two ways.
@@ -2635,8 +2640,16 @@ _tests.append(_test_uv_lock_graph_markers)
 _FORKED_LOCK = [
     {
         "dependencies": [
-            {"marker": "sys_platform == 'linux'", "name": "foo", "version": "1.0"},
-            {"marker": "sys_platform == 'darwin'", "name": "foo", "version": "2.0"},
+            {
+                "marker": "sys_platform == 'linux'",
+                "name": "foo",
+                "version": "1.0",
+            },
+            {
+                "marker": "sys_platform == 'darwin'",
+                "name": "foo",
+                "version": "2.0",
+            },
         ],
         "name": "root",
         "source": {"virtual": "."},
@@ -2682,7 +2695,12 @@ def _test_uv_lock_graph_fork(env):
 _tests.append(_test_uv_lock_graph_fork)
 
 def _test_uv_lock_graph_python_versions(env):
-    pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, True])
+    pypi = _graph_hub(
+        env,
+        _FORKED_LOCK,
+        python_versions = ["3.14", "3.15"],
+        uv_lock = [True, True],
+    )
 
     # The same lock entries of the Python versions are one variant with one
     # repo.
@@ -2757,7 +2775,10 @@ def _lock_hub(env, calls):
                 hub_name = "pypi",
                 python_version = python_version,
                 requirements_lock = args.get("requirements_lock"),
-                requirements_by_platform = args.get("requirements_by_platform", {}),
+                requirements_by_platform = args.get(
+                    "requirements_by_platform",
+                    {},
+                ),
                 uv_lock = args.get("uv_lock"),
             ),
         )
@@ -2833,12 +2854,17 @@ def _test_uv_lock_graph_conflict_marker(env):
         log_printer = lambda _key, message: failures.append(message),
     )
     builder.pip_parse(
-        _mock_mctx(os_name = "osx", arch_name = "aarch64", mock_files = {"uv.lock": json.encode({"package": [
-            _lock_pkg("foo", dependencies = [
-                {"marker": "extra == 'extra-7-project-cpu'", "name": "bar"},
-            ]),
-            _lock_pkg("bar", digest = "ba44"),
-        ]})}),
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {"uv.lock": json.encode({"package": [
+                _lock_pkg("foo", dependencies = [{
+                    "marker": "extra == 'extra-7-project-cpu'",
+                    "name": "bar",
+                }]),
+                _lock_pkg("bar", digest = "ba44"),
+            ]})},
+        ),
         _parse(
             hub_name = "pypi",
             python_version = "3.15",
@@ -2861,10 +2887,16 @@ def _test_uv_lock_graph_group_files_only(env):
             os_name = "osx",
             arch_name = "aarch64",
             mock_files = {"uv.lock": json.encode({"package": [
-                _lock_pkg("foo", dependencies = [{"extra": ["y"], "name": "bar"}]),
-                _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}], **{
-                    "optional-dependencies": {"y": [{"name": "baz"}]},
-                }),
+                _lock_pkg(
+                    "foo",
+                    dependencies = [{"extra": ["y"], "name": "bar"}],
+                ),
+                _lock_pkg(
+                    "bar",
+                    digest = "ba44",
+                    dependencies = [{"name": "foo"}],
+                    **{"optional-dependencies": {"y": [{"name": "baz"}]}}
+                ),
                 _lock_pkg("baz", digest = "ba22"),
             ]})},
         ),

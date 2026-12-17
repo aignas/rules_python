@@ -81,7 +81,11 @@ _tests.append(_test_marker_setting_names)
 
 def _test_marker_setting_names_collision(env):
     got = marker_setting_names(
-        ["sys_platform == 'linux'", "sys_platform != 'linux'", "os_name == 'nt'"],
+        [
+            "sys_platform == 'linux'",
+            "sys_platform != 'linux'",
+            "os_name == 'nt'",
+        ],
         hash_fn = lambda _: 255,
     )
 
@@ -135,7 +139,9 @@ def _test_graph(env):
             },
             "baz": {
                 "extras": [],
-                "variants": [{"deps": {"": {"foo": ""}}, "repos": ["pypi_312_baz"]}],
+                "variants": [
+                    {"deps": {"": {"foo": ""}}, "repos": ["pypi_312_baz"]},
+                ],
             },
             "foo": {
                 "extras": ["fast"],
@@ -175,7 +181,10 @@ pkg_aliases(
     },
     group_name = "group",
     graph = %GRAPH%,
-)""".replace("%GRAPH%", json.encode_indent(foo_graph, indent = "    ").replace("\n", "\n    ")))
+)""".replace(
+        "%GRAPH%",
+        json.encode_indent(foo_graph, indent = "    ").replace("\n", "\n    "),
+    ))
 
     # Only the hub uses the packages that are not exposed.
     env.expect.that_str(actual["bar/BUILD.bazel"]).contains(
@@ -191,16 +200,22 @@ _tests.append(_test_graph)
 
 def _test_graph_without_markers(env):
     actual = render_pkg_aliases(
-        aliases = {"foo": {whl_config_setting(version = "3.12"): "pypi_312_foo"}},
+        aliases = {
+            "foo": {whl_config_setting(version = "3.12"): "pypi_312_foo"},
+        },
         package_deps = {"foo": {
             "extras": [],
-            "variants": [{"deps": {}, "repos": ["pypi_312_foo"], "version": "1.0"}],
+            "variants": [
+                {"deps": {}, "repos": ["pypi_312_foo"], "version": "1.0"},
+            ],
         }},
     )
 
     # There are no marker settings if all of the dependencies are on all of
     # the platforms.
-    env.expect.that_collection(actual.keys()).contains_exactly(["foo/BUILD.bazel"])
+    env.expect.that_collection(actual.keys()).contains_exactly(
+        ["foo/BUILD.bazel"],
+    )
 
 _tests.append(_test_graph_without_markers)
 
