@@ -60,7 +60,8 @@ def lock_entry(
         wheels = [],
         sdist = None,
         direct_requirement = "",
-        deps = {}):
+        deps = {},
+        marker = ""):
     """A single locked package.
 
     Args:
@@ -78,6 +79,9 @@ def lock_entry(
             there are no files to download.
         deps: {type}`dict[str, list[struct]]` the {obj}`lock_dep` edges of
             the package (the `""` key) and of each of its normalized extras.
+        marker: {type}`str` the marker of the platforms that the entry is
+            locked for, empty if it is locked for all of them, e.g. the
+            `resolution-markers` of a uv.lock package.
 
     Returns:
         {type}`struct` the lock entry.
@@ -92,6 +96,7 @@ def lock_entry(
         sdist = sdist,
         direct_requirement = direct_requirement,
         deps = deps,
+        marker = marker,
     )
 
 def lock_requirements(
@@ -213,6 +218,8 @@ def lock_requirements(
                 # The edges of the lock entry, see `lock_entry`. Only the
                 # sources from a lock file have them.
                 deps = entry.deps,
+                # The marker of the lock entry, see `lock_entry`.
+                marker = entry.marker,
             ))
 
     ret = []

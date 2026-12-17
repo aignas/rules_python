@@ -2479,9 +2479,11 @@ def _lock_pkg(name, version = "1.0", digest = "deadbeef", **kwargs):
         }],
     }, **kwargs)
 
-def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
+def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True], log_printer = None):
     builder = hub_builder(
         env,
+        debug = log_printer != None,
+        log_printer = log_printer,
         available_interpreters = {
             "python_{}_host".format(v.replace(".", "_")): (
                 "unit_test_interpreter_target"
@@ -2879,6 +2881,49 @@ def _test_uv_lock_graph_conflict_marker(env):
     )
 
 _tests.append(_test_uv_lock_graph_conflict_marker)
+
+def _test_uv_lock_conflicts_in_resolution_markers(env):
+    # The forks of `a` are for the conflicting extras of the project, which
+    # uv writes in the `resolution-markers` together with the platform, so
+    # the edges of the forks have no `extra` markers.
+    failures = []
+    _graph_hub(
+        env,
+        [
+            _lock_pkg(
+                "proj",
+                source = {"virtual": "."},
+                **{"optional-dependencies": {
+                    "x": [{"name": "a", "version": "1.0"}],
+                    "y": [{"name": "a", "version": "2.0"}],
+                }}
+            ),
+            _lock_pkg(
+                "a",
+                digest = "a111",
+                dependencies = [{"name": "b"}],
+                **{"resolution-markers": [
+                    "sys_platform == 'linux' and extra == 'extra-4-proj-x'",
+                ]}
+            ),
+            _lock_pkg(
+                "a",
+                version = "2.0",
+                digest = "a222",
+                **{"resolution-markers": [
+                    "sys_platform == 'darwin' and extra == 'extra-4-proj-y'",
+                ]}
+            ),
+            _lock_pkg("b", digest = "b333", dependencies = [{"name": "a"}]),
+        ],
+        log_printer = lambda key, message: failures.append(message) if "FAIL" in key else None,
+    )
+
+    env.expect.that_str("\n".join(failures)).contains(
+        "has dependencies with markers that use 'extra'",
+    )
+
+_tests.append(_test_uv_lock_conflicts_in_resolution_markers)
 
 def _test_uv_lock_graph_group_files_only(env):
     builder = hub_builder(env)

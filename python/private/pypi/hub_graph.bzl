@@ -51,6 +51,9 @@ def _has_extra_marker(marker):
     with the `[tool.uv] conflicts` setting. The quoted values are not
     variables, e.g. `platform_release == 'extra'`.
     """
+    if "extra" not in marker:
+        # Most of the markers do not have it, so they are not scanned.
+        return False
     chars = []
     quote = ""
     for c in marker.elems():
@@ -245,7 +248,8 @@ def hub_graph(*, lock_deps, extras):
     Args:
         lock_deps: {type}`dict[str, dict[str, struct]]` the packages to their
             whl repositories to the lock entry of the repository, with its
-            `version` and its {obj}`lock_dep` edges in `deps`.
+            `version`, the `marker` of its platforms and its {obj}`lock_dep`
+            edges in `deps`.
         extras: {type}`dict[str, list[str]]` the extras of each package that
             are selected by the config settings of the hub.
 
@@ -258,8 +262,8 @@ def hub_graph(*, lock_deps, extras):
           dependency (e.g. `bar` or `bar[x]`) to the marker of the edge.
         * `dropped`: {type}`list[str]` the edges to the packages that are not
           in the hub.
-        * `conflicts`: {type}`list[str]` the edges with markers that use the
-          `extra` variable.
+        * `conflicts`: {type}`list[str]` the edges and the lock entries with
+          markers that use the `extra` variable.
     """
     dropped = {}
     conflicts = {}
@@ -276,6 +280,10 @@ def hub_graph(*, lock_deps, extras):
         # have the same targets.
         targets_by_deps = {}
         for repo, entry in repos.items():
+            if _has_extra_marker(entry.marker):
+                # uv forks the packages for the conflicting extras in the
+                # `resolution-markers`.
+                conflicts["{}; {}".format(name, entry.marker)] = None
             deps_key = json.encode(entry.deps)
             if deps_key not in targets_by_deps:
                 targets_by_deps[deps_key] = _package_targets(

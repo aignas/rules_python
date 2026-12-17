@@ -13,7 +13,7 @@ def _graph(packages, extras = {}):
     lock_deps = {}
     for name, deps in packages.items():
         lock_deps[name] = {
-            "repo_" + name: struct(version = "1.0", deps = deps),
+            "repo_" + name: struct(version = "1.0", deps = deps, marker = ""),
         }
     return hub_graph(lock_deps = lock_deps, extras = extras)
 
@@ -174,8 +174,8 @@ _tests.append(_test_conflict_markers)
 def _test_versions_are_variants(env):
     graph = hub_graph(
         lock_deps = {"foo": {
-            "repo_1": struct(version = "1.0", deps = {}),
-            "repo_2": struct(version = "2.0", deps = {}),
+            "repo_1": struct(version = "1.0", deps = {}, marker = ""),
+            "repo_2": struct(version = "2.0", deps = {}, marker = ""),
         }},
         extras = {},
     )
@@ -223,6 +223,7 @@ def _lock_graph(packages):
         repos["{}-{}".format(entry.name, entry.version)] = struct(
             version = entry.version,
             deps = entry.deps,
+            marker = entry.marker,
         )
     return hub_graph(lock_deps = lock_deps, extras = {}).packages
 

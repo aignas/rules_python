@@ -671,6 +671,7 @@ def _hub_graph(graph, all_locked):
             lock_deps.setdefault(name, {})[repo] = struct(
                 version = version,
                 deps = _lock_deps(graph.versions[name][version]),
+                marker = "",
             )
     return hub_graph(lock_deps = lock_deps, extras = graph.hub_extras)
 

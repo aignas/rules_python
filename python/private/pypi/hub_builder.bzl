@@ -978,6 +978,9 @@ def _add_lock_deps(self, whl_name, repo_name, src):
         version = _pinned_version(src.requirement_line),
         # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
+        # str: the marker of the platforms of the lock entry, see
+        # `lock_entry`.
+        marker = src.marker,
     )
     self._lock_deps.setdefault(whl_name, {})[repo_name] = entry
 
@@ -1032,6 +1035,7 @@ def _merge_extras(srcs):
             # The sources from a requirements file have no dependency edges,
             # the ones from a lock file do.
             deps = entry.src.deps,
+            marker = entry.src.marker,
             filename = entry.src.filename,
             digest = entry.src.digest,
             url = entry.src.url,

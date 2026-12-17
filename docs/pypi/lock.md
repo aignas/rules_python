@@ -323,8 +323,9 @@ The dependencies are the ones that `uv` locked, which can differ from the
   instead.
 * The dependencies on packages that are not in the hub, e.g. local `path`
   sources without a URL, are ignored with an info message.
-* The dependencies with markers that use the `extra` variable, which `uv`
-  writes for the `[tool.uv] conflicts` setting, are an error.
+* The dependencies and the forks of the packages with markers that use the
+  `extra` variable, which `uv` writes for the `[tool.uv] conflicts` setting,
+  are an error.
 * The packages of an `experimental_requirement_cycles` group get the
   dependencies on each other from the group library, so a dependency on an
   extra of another package of the group that is not a member of the group is
