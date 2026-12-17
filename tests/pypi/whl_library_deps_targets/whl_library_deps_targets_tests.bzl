@@ -6,7 +6,11 @@ load("//tests/support/mocks:mocks.bzl", "mocks")
 
 _tests = []
 
+def _recorder(calls):
+    return lambda **kwargs: calls.append(kwargs)
+
 def _test_whl_library_deps_targets(env):
+    alias_calls = []
     filegroup_calls = []
     py_library_calls = []
     env_marker_setting_calls = []
@@ -33,10 +37,9 @@ def _test_whl_library_deps_targets(env):
         # Overrides for testing
         repo = None,
         aliases = None,
-        extras = [],
         native = struct(
             filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
-            alias = lambda **kwargs: None,
+            alias = _recorder(alias_calls),
             config_setting = lambda **_: None,
             glob = m_glob.glob,
         ),
@@ -45,6 +48,7 @@ def _test_whl_library_deps_targets(env):
             env_marker_setting = lambda **kwargs: env_marker_setting_calls.append(kwargs),
             create_inits = lambda *args, **kwargs: ["_create_inits_target"],
             venv_rewrite_shebang = lambda **kwargs: None,
+            warn = lambda _: None,
         ),
     )
 
@@ -62,12 +66,13 @@ def _test_whl_library_deps_targets(env):
         },
     ])  # buildifier: @unsorted-dict-items
 
+    # Without the extras there is a single library, like before the extras
+    # were added, and `[]` is the alias to it.
     env.expect.that_collection(py_library_calls).has_size(1)
     if len(py_library_calls) != 1:
         return
-    py_library_call = py_library_calls[0]
 
-    env.expect.that_dict(py_library_call).contains_exactly({
+    env.expect.that_dict(py_library_calls[0]).contains_exactly({
         "name": "pkg",
         "srcs": ["srcs"],
         "deps": ["srcs", "@pypi//bar:pkg"] + select({
@@ -75,9 +80,15 @@ def _test_whl_library_deps_targets(env):
             "//conditions:default": [],
         }),
         "precompile": "disabled",
-        "tags": [],
+        "tags": ["pypi_name=foo"],
         "visibility": ["//visibility:public"],
     })  # buildifier: @unsorted-dict-items
+
+    env.expect.that_collection([
+        (c["name"], c["actual"])
+        for c in alias_calls
+        if c["name"] == "[]"
+    ]).contains_exactly([("[]", ":pkg")])
 
     env.expect.that_collection(m_glob.calls).contains_exactly([])
 
@@ -102,10 +113,10 @@ def _test_whl_library_deps_targets_no_deps(env):
         metadata_name = "Foo",
         dep_template = "@pypi//{name}:{target}",
         requires_dist = [],
+        provides_extra = ["A"],
         group_name = "qux",
         repo = None,
         aliases = {},
-        extras = [],
         native = struct(
             filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
             alias = lambda **kwargs: alias_calls.append(kwargs),
@@ -115,6 +126,7 @@ def _test_whl_library_deps_targets_no_deps(env):
         rules = struct(
             py_library = lambda **kwargs: py_library_calls.append(kwargs),
             env_marker_setting = lambda **kwargs: env_marker_setting_calls.append(kwargs),
+            warn = lambda _: None,
         ),
     )
 
@@ -122,13 +134,25 @@ def _test_whl_library_deps_targets_no_deps(env):
     # to the srcs targets and no other targets should be created.
     env.expect.that_collection(alias_calls).contains_exactly([
         {
-            "name": "pkg",
-            "actual": "srcs",
-            "visibility": ["//visibility:public"],
+            # The package without extras is `pkg` and the `[]` target has the
+            # visibility of the libraries.
+            "name": "[]",
+            "actual": ":pkg",
+            "visibility": ["@pypi//:__subpackages__"],
         },
         {
             "name": "whl",
             "actual": "whl_file",
+            "visibility": ["//visibility:public"],
+        },
+        {
+            "name": "[a]",
+            "actual": "srcs",
+            "visibility": ["//visibility:public"],
+        },
+        {
+            "name": "pkg",
+            "actual": "srcs",
             "visibility": ["//visibility:public"],
         },
     ])  # buildifier: @unsorted-dict-items
@@ -138,6 +162,640 @@ def _test_whl_library_deps_targets_no_deps(env):
     env.expect.that_collection(env_marker_setting_calls).contains_exactly([])
 
 _tests.append(_test_whl_library_deps_targets_no_deps)
+
+def _test_extras(env):
+    filegroup_calls = []
+    py_library_calls = []
+    env_marker_setting_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = [
+            "bar[socks]",
+            "grpc; extra == 'grpc'",
+            "aiohttp; extra == 'async' and python_version < '3.12'",
+            "uvloop; extra == 'async'",
+            "foo[grpc]; extra == 'all'",
+        ],
+        provides_extra = ["async", "grpc", "all"],
+        include = ["bar", "grpc", "aiohttp", "uvloop"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = _recorder(env_marker_setting_calls),
+            warn = lambda _: None,
+        ),
+    )
+
+    # The `pkg` target has no extras because none were requested and there is
+    # a target for each extra that the package provides. Each `[<extra>]`
+    # target depends on the `[]` target and only has the dependencies that the
+    # extra adds. The `whl` target does not use the extras. The dependencies
+    # use the `pkg` targets and their extras are ignored.
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("pkg", ["srcs", "@pypi//bar:pkg"]),
+        ("[all]", [":pkg", "@pypi//grpc:pkg"]),
+        ("[async]", [":pkg", "@pypi//uvloop:pkg"] + select({
+            ":is_include_aiohttp_true": ["@pypi//aiohttp:pkg"],
+            "//conditions:default": [],
+        })),
+        ("[grpc]", [":pkg", "@pypi//grpc:pkg"]),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["data"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("whl", ["@pypi//bar:whl"]),
+    ])
+    env.expect.that_collection(env_marker_setting_calls).contains_exactly([
+        {
+            "name": "include_aiohttp",
+            "expression": "python_version < \"3.12\"",
+            "visibility": ["//visibility:private"],
+        },
+    ])  # buildifier: @unsorted-dict-items
+
+_tests.append(_test_extras)
+
+def _test_requested_extras(env):
+    alias_calls = []
+    py_library_calls = []
+    filegroup_calls = []
+    warnings = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo",
+        dep_template = "@pip_{name}//:{target}",
+        requires_dist = [
+            "bar",
+            "grpc; extra == 'grpc'",
+            "uvloop; extra == 'async'",
+        ],
+        provides_extra = ["async", "grpc"],
+        extras = ["Grpc", "nope"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = warnings.append,
+        ),
+    )
+    env.expect.that_collection(warnings).contains_exactly([
+        "WARNING: @pip_foo: Foo does not provide the extra 'nope'",
+    ])
+
+    # The `pkg` target depends on the targets of the requested extras, which
+    # is needed if there is no hub to select the extras, and the `[]` target
+    # is the package without extras. The requested extra that the package does
+    # not provide does not have any dependencies, just like in `pip`.
+    env.expect.that_collection(alias_calls).contains_exactly([])
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", ["srcs", "@pip_bar//:pkg"]),
+        ("[async]", [":[]", "@pip_uvloop//:pkg"]),
+        ("[grpc]", [":[]", "@pip_grpc//:pkg"]),
+        ("[nope]", [":[]"]),
+        ("pkg", [":[grpc]", ":[nope]"]),
+    ])
+
+    # The `whl` target includes the wheels of the requested extras.
+    env.expect.that_collection([
+        (c["name"], c["data"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("whl", ["@pip_bar//:whl", "@pip_grpc//:whl"]),
+    ])
+
+_tests.append(_test_requested_extras)
+
+def _test_requested_extras_multiple(env):
+    alias_calls = []
+    py_library_calls = []
+    filegroup_calls = []
+
+    # This is `foo[extra1,extra2]` in the lock file.
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pip_{name}//:{target}",
+        requires_dist = [
+            "base",
+            "dep1; extra == 'extra1'",
+            "dep2; extra == 'extra2'",
+            "dep3; extra == 'extra3'",
+        ],
+        provides_extra = ["extra1", "extra2", "extra3"],
+        extras = ["extra2", "extra1"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda msg: None,
+        ),
+    )
+
+    # The `pkg` target depends on the targets of all of the requested extras,
+    # the `[]` target has none of them and each `[<extra>]` target adds the
+    # dependencies of that extra only. There is no target for the
+    # combination of the extras, e.g. `[extra1,extra2]`.
+    env.expect.that_collection(alias_calls).contains_exactly([])
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", ["srcs", "@pip_base//:pkg"]),
+        ("[extra1]", [":[]", "@pip_dep1//:pkg"]),
+        ("[extra2]", [":[]", "@pip_dep2//:pkg"]),
+        ("[extra3]", [":[]", "@pip_dep3//:pkg"]),
+        ("pkg", [":[extra1]", ":[extra2]"]),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["data"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("whl", ["@pip_base//:whl", "@pip_dep1//:whl", "@pip_dep2//:whl"]),
+    ])
+
+_tests.append(_test_requested_extras_multiple)
+
+def _test_requested_extras_not_known(env):
+    alias_calls = []
+    warnings = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo",
+        dep_template = "@pip_{name}//:{target}",
+        requires_dist = [],
+        # The extras are not known, e.g. the wheel is built in a build action.
+        provides_extra = None,
+        extras = ["nope"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            warn = warnings.append,
+        ),
+    )
+
+    # The target is still created, but there is no warning.
+    env.expect.that_collection(warnings).contains_exactly([])
+    env.expect.that_collection([
+        c["name"]
+        for c in alias_calls
+    ]).contains_exactly([
+        "whl",
+        "pkg",
+        "[nope]",
+        "[]",
+    ])
+
+_tests.append(_test_requested_extras_not_known)
+
+def _test_requested_extra_not_provided_is_the_package(env):
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pip_{name}//:{target}",
+        # The requirement is only for the package without extras.
+        requires_dist = ["bar; extra == ''"],
+        provides_extra = [],
+        extras = ["ghost"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda msg: None,
+        ),
+    )
+
+    # The extra that is not provided has no dependencies, so its target is
+    # the same as the package without extras.
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[ghost]", [":[]"]),
+        ("[]", ["srcs", "@pip_bar//:pkg"]),
+        ("pkg", [":[ghost]"]),
+    ])
+
+_tests.append(_test_requested_extra_not_provided_is_the_package)
+
+def _test_requested_extras_no_deps(env):
+    alias_calls = []
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = [],
+        extras = ["nope"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    env.expect.that_collection([
+        (c["name"], c["actual"])
+        for c in alias_calls
+    ]).contains_exactly([
+        ("whl", "whl_file"),
+        ("[]", "srcs"),
+        ("[nope]", "srcs"),
+        ("pkg", "srcs"),
+    ])
+    env.expect.that_collection(py_library_calls).contains_exactly([])
+
+_tests.append(_test_requested_extras_no_deps)
+
+def _test_requested_extras_in_group_legacy(env):
+    alias_calls = []
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pip_{name}//:{target}",
+        requires_dist = ["qux", "bar; extra == 'a'", "baz; extra == 'a'"],
+        provides_extra = ["a"],
+        extras = ["a"],
+        group_name = "group",
+        group_deps = ["foo", "bar"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The implementation target of the member includes the requested extras
+    # and so does the group library that is built from it. The member can only
+    # be used through the group library, so there is no `[]` target.
+    env.expect.that_collection([
+        (c["name"], c["actual"], c["visibility"])
+        for c in alias_calls
+    ]).contains_exactly([
+        ("pkg", "@pip__config//_groups:group_pkg", ["//visibility:public"]),
+        ("whl", "@pip__config//_groups:group_whl", ["//visibility:public"]),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["deps"], c["visibility"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        (
+            "_pkg",
+            ["srcs", "@pip_baz//:pkg", "@pip_qux//:pkg"],
+            ["@pip__config//_groups:__pkg__"],
+        ),
+        (
+            # The group library is the package without the extra.
+            "[a]",
+            [":pkg", "@pip_bar//:pkg", "@pip_baz//:pkg"],
+            ["//visibility:public"],
+        ),
+    ])
+
+_tests.append(_test_requested_extras_in_group_legacy)
+
+def _test_requested_extras_in_group(env):
+    alias_calls = []
+    py_library_calls = []
+    filegroup_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = [
+            "qux",
+            "bar",
+            "bar; extra == 'a'",
+            "baz; extra == 'a'",
+        ],
+        provides_extra = ["a", "b"],
+        extras = ["a"],
+        group_name = "group",
+        group_deps = ["foo", "bar"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: filegroup_calls.append(kwargs),
+            alias = lambda **kwargs: alias_calls.append(kwargs),
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The group library is in the hub, which adds it to all of the targets of
+    # the member, so none of them depend on the other members. Otherwise the
+    # `[<extra>]` targets of two members would depend on each other.
+    hub_only = ["@pypi//:__subpackages__"]
+    env.expect.that_collection([
+        (c["name"], c["actual"], c["visibility"])
+        for c in alias_calls
+    ]).contains_exactly([
+    ])
+    env.expect.that_collection([
+        (c["name"], c["deps"], c["visibility"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", ["srcs", "@pypi//qux:pkg"], hub_only),
+        ("[a]", [":[]", "@pypi//baz:pkg"], hub_only),
+        ("[b]", [":[]"], hub_only),
+        ("pkg", [":[a]"], hub_only),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["data"], c["visibility"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("whl", ["@pypi//baz:whl", "@pypi//qux:whl"], hub_only),
+    ])
+
+_tests.append(_test_requested_extras_in_group)
+
+def _test_setting_names_are_unique_across_extras(env):
+    py_library_calls = []
+    env_marker_setting_calls = []
+
+    whl_library_deps_targets(
+        name = "pkg-0-py3-none-any.whl",
+        metadata_name = "pkg",
+        dep_template = "@pypi//{name}:{target}",
+        # The targets of the package and of the extra use different
+        # expressions for `foo` and the second one must not get the name of
+        # the setting for `foo-2`.
+        requires_dist = [
+            "foo; extra != 'x' and python_version < '3.12'",
+            "foo; extra == 'x' and python_version < '3.11'",
+            "foo-2; python_version < '3.10'",
+        ],
+        provides_extra = ["x"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = lambda **kwargs: py_library_calls.append(kwargs),
+            env_marker_setting = _recorder(env_marker_setting_calls),
+            warn = lambda _: None,
+        ),
+    )
+
+    env.expect.that_collection([
+        (c["name"], c["expression"])
+        for c in env_marker_setting_calls
+    ]).contains_exactly([
+        ("include_foo", "python_version < \"3.12\""),
+        ("include_foo.2", "python_version < \"3.11\""),
+        ("include_foo_2", "python_version < \"3.10\""),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("pkg", ["srcs"] + select({
+            ":is_include_foo_true": ["@pypi//foo:pkg"],
+            "//conditions:default": [],
+        }) + select({
+            ":is_include_foo_2_true": ["@pypi//foo_2:pkg"],
+            "//conditions:default": [],
+        })),
+        # The dependency on `foo_2` is the same as in the `[]` target, so it
+        # is not repeated.
+        ("[x]", [":pkg"] + select({
+            ":is_include_foo.2_true": ["@pypi//foo:pkg"],
+            "//conditions:default": [],
+        })),
+    ])
+
+_tests.append(_test_setting_names_are_unique_across_extras)
+
+def _test_tags(env):
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo.Bar",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = ["bar", "baz; extra == 'b'"],
+        provides_extra = ["a", "b"],
+        extras = ["b"],
+        tags = ["pypi_name=Foo.Bar", "pypi_version=1.0"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = _recorder(py_library_calls),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The tags are kept and the targets of the extras get the name of the
+    # extra, so that they can be found with `bazel query`.
+    want = ["pypi_name=Foo.Bar", "pypi_version=1.0"]
+    env.expect.that_collection([
+        (c["name"], c["tags"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", want),
+        ("[a]", want + ["pypi_extra=a"]),
+        ("[b]", want + ["pypi_extra=b"]),
+        ("pkg", want + ["pypi_extra=b"]),
+    ])
+
+_tests.append(_test_tags)
+
+def _test_tags_without_name(env):
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "Foo.Bar",
+        dep_template = "@pypi//{name}:{target}",
+        requires_dist = ["bar"],
+        provides_extra = ["A"],
+        tags = ["manual"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = lambda **kwargs: None,
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = _recorder(py_library_calls),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The normalized name of the package is added if it is not in the tags.
+    env.expect.that_collection([
+        (c["name"], c["tags"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("pkg", ["manual", "pypi_name=foo_bar"]),
+        ("[a]", ["manual", "pypi_name=foo_bar", "pypi_extra=a"]),
+    ])
+
+_tests.append(_test_tags_without_name)
+
+def _test_wrappers_share_the_srcs(env):
+    py_library_calls = []
+    filegroup_calls = []
+
+    for group_name, dep_template in [
+        (None, "@pypi//{name}:{target}"),
+        ("group", "@pypi//{name}:{target}"),
+        ("group", "@pip_{name}//:{target}"),
+    ]:
+        whl_library_deps_targets(
+            name = "foo-0-py3-none-any.whl",
+            metadata_name = "foo",
+            dep_template = dep_template,
+            requires_dist = [
+                "bar",
+                "baz; extra == 'a' and python_version < '3.12'",
+                "qux; extra == 'b'",
+            ],
+            provides_extra = ["a", "b"],
+            extras = ["a", "b", "unknown"],
+            group_name = group_name,
+            group_deps = ["foo", "bar"] if group_name else [],
+            repo = None,
+            aliases = {},
+            native = struct(
+                filegroup = _recorder(filegroup_calls),
+                alias = lambda **kwargs: None,
+            ),
+            rules = struct(
+                py_library = _recorder(py_library_calls),
+                env_marker_setting = lambda **kwargs: None,
+                warn = lambda msg: None,
+            ),
+        )
+
+    # All of the libraries are wrappers of the same `srcs` target, so that
+    # there is a single list of the files of the wheel, and they are not
+    # precompiled again. There is a target for each extra, but not for the
+    # combinations of the extras.
+    env.expect.that_collection(py_library_calls).has_size(14)
+    for c in py_library_calls:
+        env.expect.where(name = c["name"]).that_collection(
+            c["srcs"],
+        ).contains_exactly(["srcs"])
+        env.expect.where(name = c["name"]).that_str(
+            c["precompile"],
+        ).equals("disabled")
+        env.expect.where(name = c["name"]).that_bool(
+            "," in c["name"],
+        ).equals(False)
+    for c in filegroup_calls:
+        env.expect.where(name = c["name"]).that_collection(
+            c["srcs"],
+        ).contains_exactly(["whl_file"])
+
+_tests.append(_test_wrappers_share_the_srcs)
+
+def _test_whl_has_the_deps_of_pkg(env):
+    filegroup_calls = []
+    py_library_calls = []
+
+    whl_library_deps_targets(
+        name = "foo-0-py3-none-any.whl",
+        metadata_name = "foo",
+        dep_template = "@pypi//{name}:{target}",
+        # `pip` installs `bar` for `foo[a]`, because the package itself is
+        # installed without the extras.
+        requires_dist = ["bar; extra != 'a'", "baz; extra == 'a'"],
+        provides_extra = ["a"],
+        extras = ["a"],
+        repo = None,
+        aliases = {},
+        native = struct(
+            filegroup = _recorder(filegroup_calls),
+            alias = lambda **kwargs: None,
+        ),
+        rules = struct(
+            py_library = _recorder(py_library_calls),
+            env_marker_setting = lambda **kwargs: None,
+            warn = lambda _: None,
+        ),
+    )
+
+    # The `whl` target has the wheels of what `pkg` brings.
+    env.expect.that_collection([
+        (c["name"], c["deps"])
+        for c in py_library_calls
+    ]).contains_exactly([
+        ("[]", ["srcs", "@pypi//bar:pkg"]),
+        ("[a]", [":[]", "@pypi//baz:pkg"]),
+        ("pkg", [":[a]"]),
+    ])
+    env.expect.that_collection([
+        (c["name"], c["data"])
+        for c in filegroup_calls
+    ]).contains_exactly([
+        ("whl", ["@pypi//bar:whl", "@pypi//baz:whl"]),
+    ])
+
+_tests.append(_test_whl_has_the_deps_of_pkg)
 
 def whl_library_deps_targets_test_suite(name):
     """create the test suite.
