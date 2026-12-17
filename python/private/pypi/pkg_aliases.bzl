@@ -50,7 +50,6 @@ load(
     "WHEEL_FILE_PUBLIC_LABEL",
 )
 load(":unavailable_package.bzl", "unavailable_package")
-load(":whl_library_deps_targets.bzl", "whl_library_deps_targets")
 
 _NO_MATCH_ERROR_TEMPLATE = """\
 No matching wheel for current configuration's Python version and platform.
@@ -93,10 +92,6 @@ def pkg_aliases(
         actual,
         group_name = None,
         extra_aliases = None,
-        requires_dist = [],
-        extras = [],
-        include = [],
-        group_deps = [],
         target_platforms = {},
         **kwargs):
     """Create aliases for an actual package.
@@ -114,15 +109,7 @@ def pkg_aliases(
             the aliases to point to mapping to repositories. The keys are passed
             to bazel skylib's `selects.with_or`, so they can be tuples as well.
         group_name: {type}`str` The group name that the pkg belongs to.
-        group_deps: {type}`list[str]` The packages that are in the given group. Comes
-            as an arg through the hub repository.
         extra_aliases: {type}`list[str]` The extra aliases to be created.
-        requires_dist: {type}`list[str]` The list of dependencies. Comes from METADATA or a lock
-            file.
-        extras: {type}`list[str]` The extras for which we should add extra
-            dependencies when parsing the requires_dist. Comes from METADATA or a lock file.
-        include: {type}`list[str]` The subset of packages to include.
-            Comes from `//:config.bzl#packages`
         target_platforms: {type}`dict[str, list[str]]` The platforms that
             the hub is configured for by the Python version in the `X.Y`
             format. If empty, then the hub is treated as not configured for
@@ -132,7 +119,6 @@ def pkg_aliases(
     _native = kwargs.pop("native", native)
     rules = kwargs.pop("rules", struct(
         unavailable_package = unavailable_package,
-        whl_library_deps_targets = whl_library_deps_targets,
     ))
     select = kwargs.pop("select", selects.with_or)
 
@@ -141,39 +127,16 @@ def pkg_aliases(
         actual = ":" + PY_LIBRARY_PUBLIC_LABEL,
     )
 
-    if requires_dist:
-        # if it has a group_name set, then it will create the impl label target in the
-        # current macro, we still need to do the aliases to the actual groups package as
-        # per below
-        rules.whl_library_deps_targets(
-            repo = None,
-            aliases = {},  # not none
-            metadata_name = name,
-            requires_dist = requires_dist,
-            extras = extras,
-            include = include,
-            group_deps = group_deps,
-            group_name = group_name,
-            dep_template = "//{name}:{target}",  # this is const in this setting
-            visibility = ["//visibility:public"],
-            native = _native,
-            rules = rules,
-        )
-        target_names = {}
+    if group_name:
+        py_library_target = PY_LIBRARY_IMPL_LABEL
+        whl_target = WHEEL_FILE_IMPL_LABEL
     else:
-        if group_name:
-            py_library_target = PY_LIBRARY_IMPL_LABEL
-            whl_target = WHEEL_FILE_IMPL_LABEL
-        else:
-            py_library_target = PY_LIBRARY_PUBLIC_LABEL
-            whl_target = WHEEL_FILE_PUBLIC_LABEL
+        py_library_target = PY_LIBRARY_PUBLIC_LABEL
+        whl_target = WHEEL_FILE_PUBLIC_LABEL
 
-        target_names = {
-            PY_LIBRARY_PUBLIC_LABEL: py_library_target,
-            WHEEL_FILE_PUBLIC_LABEL: whl_target,
-        }
-
-    target_names = target_names | {
+    target_names = {
+        PY_LIBRARY_PUBLIC_LABEL: py_library_target,
+        WHEEL_FILE_PUBLIC_LABEL: whl_target,
         DATA_LABEL: DATA_LABEL,
         DIST_INFO_LABEL: DIST_INFO_LABEL,
         EXTRACTED_WHEEL_FILES: EXTRACTED_WHEEL_FILES,
