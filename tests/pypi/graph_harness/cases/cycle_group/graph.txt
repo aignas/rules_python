@@ -1,0 +1,50 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_groups:ab_pkg
+    //a:_pkg
+    //b:_pkg
+//_groups:c_pkg
+    //c:_pkg
+    //d:_pkg
+//_libs/a:[]
+//_libs/b:[]
+//_libs/c:[]
+//_libs/d:[]
+//_libs/d:[x]
+    //_libs/d:[]
+    //e:[]
+//_libs/e:[]
+//a:[]
+    //_groups:ab_pkg if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64 or //conditions:default
+    //_libs/a:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//a:_[]
+    //_libs/a:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//a:_pkg
+    //a:_[]
+//b:[]
+    //_groups:ab_pkg if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64 or //conditions:default
+    //_libs/b:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:_[]
+    //_libs/b:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:_pkg
+    //b:_[]
+//c:[]
+    //_groups:c_pkg if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64 or //conditions:default
+    //_libs/c:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:_[]
+    //_libs/c:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:_pkg
+    //c:_[]
+//d:[]
+    //_groups:c_pkg if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64 or //conditions:default
+    //_libs/d:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//d:[x]
+    //_groups:c_pkg if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64 or //conditions:default
+    //_libs/d:[x] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//d:_[x]
+    //_libs/d:[x] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//d:_pkg
+    //d:_[x]
+//e:[]
+    //_libs/e:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64

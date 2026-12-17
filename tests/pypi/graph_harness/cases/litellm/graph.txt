@@ -1,0 +1,218 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/aiohappyeyeballs:[]
+//_libs/aiohttp:[]
+    //aiohappyeyeballs:[]
+    //aiosignal:[]
+    //attrs:[]
+    //frozenlist:[]
+    //multidict:[]
+    //propcache:[]
+    //typing_extensions:[]
+    //yarl:[]
+//_libs/aiosignal:[]
+    //frozenlist:[]
+    //typing_extensions:[]
+//_libs/annotated_types:[]
+//_libs/anyio:[]
+    //idna:[]
+    //typing_extensions:[]
+//_libs/attrs:[]
+//_libs/certifi:[]
+//_libs/cffi:[]
+    //pycparser:[]
+//_libs/click:[]
+//_libs/cryptography:[]
+    //cffi:[]
+//_libs/filelock:[]
+//_libs/frozenlist:[]
+//_libs/h11:[]
+//_libs/h2:[]
+    //hpack:[]
+    //hyperframe:[]
+//_libs/hpack:[]
+//_libs/httpcore2:[]
+    //h11:[]
+    //truststore:[]
+//_libs/httpcore:[]
+    //certifi:[]
+    //h11:[]
+//_libs/httpx2:[]
+    //anyio:[]
+    //httpcore2:[]
+    //idna:[]
+    //truststore:[]
+    //typing_extensions:[]
+//_libs/httpx:[]
+    //anyio:[]
+    //certifi:[]
+    //httpcore:[]
+    //idna:[]
+//_libs/httpx:[http2]
+    //_libs/httpx:[]
+    //h2:[]
+//_libs/hyperframe:[]
+//_libs/idna:[]
+//_libs/jsonschema:[]
+    //attrs:[]
+    //jsonschema_specifications:[]
+    //referencing:[]
+    //rpds_py:[]
+//_libs/jsonschema_specifications:[]
+    //referencing:[]
+//_libs/mcp:[]
+    //_markers:is_sys_platform_win32_698a1bc4_true
+    //anyio:[]
+    //httpx2:[]
+    //jsonschema:[]
+    //mcp_types:[]
+    //opentelemetry_api:[]
+    //pydantic:[]
+    //pyjwt:[crypto]
+    //python_multipart:[]
+    //pywin32:[] if //_markers:is_sys_platform_win32_698a1bc4_true
+    //sse_starlette:[]
+    //starlette:[]
+    //typing_extensions:[]
+    //typing_inspection:[]
+    //uvicorn:[]
+//_libs/mcp_types:[]
+    //pydantic:[]
+    //typing_extensions:[]
+//_libs/multidict:[]
+//_libs/opentelemetry_api:[]
+    //typing_extensions:[]
+//_libs/propcache:[]
+//_libs/pycparser:[]
+//_libs/pydantic:[]
+    //annotated_types:[]
+    //pydantic_core:[]
+    //typing_extensions:[]
+    //typing_inspection:[]
+//_libs/pydantic_core:[]
+    //typing_extensions:[]
+//_libs/pyjwt:[]
+//_libs/pyjwt:[crypto]
+    //_libs/pyjwt:[]
+    //cryptography:[]
+//_libs/python_multipart:[]
+//_libs/pywin32:[]
+    //pywin32:_no_wheel_for_current_config
+//_libs/referencing:[]
+    //attrs:[]
+    //rpds_py:[]
+    //typing_extensions:[]
+//_libs/rpds_py:[]
+//_libs/sse_starlette:[]
+    //anyio:[]
+    //starlette:[]
+//_libs/starlette:[]
+    //anyio:[]
+    //typing_extensions:[]
+//_libs/truststore:[]
+//_libs/typing_extensions:[]
+//_libs/typing_inspection:[]
+    //typing_extensions:[]
+//_libs/uvicorn:[]
+    //click:[]
+    //h11:[]
+//_libs/yarl:[]
+    //idna:[]
+    //multidict:[]
+    //propcache:[]
+//_markers:is_sys_platform_win32_698a1bc4_true
+    //_markers:sys_platform_win32_698a1bc4
+//_markers:sys_platform_win32_698a1bc4
+//aiohappyeyeballs:[]
+    //_libs/aiohappyeyeballs:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//aiohttp:[]
+    //_libs/aiohttp:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//aiosignal:[]
+    //_libs/aiosignal:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//annotated_types:[]
+    //_libs/annotated_types:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//anyio:[]
+    //_libs/anyio:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//attrs:[]
+    //_libs/attrs:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//certifi:[]
+    //_libs/certifi:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cffi:[]
+    //_libs/cffi:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//click:[]
+    //_libs/click:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cryptography:[]
+    //_libs/cryptography:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//filelock:[]
+    //_libs/filelock:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//frozenlist:[]
+    //_libs/frozenlist:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//h11:[]
+    //_libs/h11:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//h2:[]
+    //_libs/h2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//hpack:[]
+    //_libs/hpack:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpcore2:[]
+    //_libs/httpcore2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpcore:[]
+    //_libs/httpcore:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpx2:[]
+    //_libs/httpx2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpx:[]
+    //_libs/httpx:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpx:[http2]
+    //_libs/httpx:[http2] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//hyperframe:[]
+    //_libs/hyperframe:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//idna:[]
+    //_libs/idna:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//jsonschema:[]
+    //_libs/jsonschema:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//jsonschema_specifications:[]
+    //_libs/jsonschema_specifications:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//mcp:[]
+    //_libs/mcp:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//mcp_types:[]
+    //_libs/mcp_types:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//multidict:[]
+    //_libs/multidict:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//opentelemetry_api:[]
+    //_libs/opentelemetry_api:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//propcache:[]
+    //_libs/propcache:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pycparser:[]
+    //_libs/pycparser:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pydantic:[]
+    //_libs/pydantic:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pydantic_core:[]
+    //_libs/pydantic_core:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pyjwt:[]
+    //_libs/pyjwt:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pyjwt:[crypto]
+    //_libs/pyjwt:[crypto] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//python_multipart:[]
+    //_libs/python_multipart:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pywin32:[]
+    //_libs/pywin32:[] if //_config:is_cp312_windows_x86_64
+    //pywin32:_no_wheel_for_current_config if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64
+//pywin32:_no_wheel_for_current_config
+//referencing:[]
+    //_libs/referencing:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//rpds_py:[]
+    //_libs/rpds_py:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//sse_starlette:[]
+    //_libs/sse_starlette:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//starlette:[]
+    //_libs/starlette:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//truststore:[]
+    //_libs/truststore:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//typing_extensions:[]
+    //_libs/typing_extensions:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//typing_inspection:[]
+    //_libs/typing_inspection:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//uvicorn:[]
+    //_libs/uvicorn:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//yarl:[]
+    //_libs/yarl:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64

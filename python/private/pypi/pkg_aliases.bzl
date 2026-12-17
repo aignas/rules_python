@@ -146,7 +146,7 @@ def hub_deps_targets(*, name, packages, **kwargs):
     """
     whl_library_deps_targets(**(_hub_deps_kwargs(name, packages[name]) | kwargs))
 
-def hub_marker_settings(*, packages, rules = None):
+def hub_marker_settings(*, name, packages, rules = None):
     """Create the shared marker settings of the libraries of the hub.
 
     The settings of the markers that {obj}`hub_deps_targets` uses are
@@ -154,9 +154,11 @@ def hub_marker_settings(*, packages, rules = None):
     anything, so that each marker has a single setting in the hub.
 
     Args:
+        name: {type}`str` unused, the settings are named after the markers.
         packages: {type}`dict[str, dict]` see {obj}`hub_deps_targets`.
         rules: {type}`struct | None` the rules, used in tests.
     """
+    _ = name  # @unused
     expressions = {}
 
     def _collect(*, expression, **_):
@@ -196,10 +198,7 @@ def pkg_aliases(
         group_extras = None,
         group_markers = None,
         extra_aliases = None,
-        requires_dist = [],
-        provides_extra = None,
         extras = [],
-        include = [],
         target_platforms = {},
         deps_package = None,
         deps_extras = [],
@@ -227,16 +226,9 @@ def pkg_aliases(
             of the values of `group_extras` that are only members of the
             group on the platforms that the marker matches.
         extra_aliases: {type}`list[str]` The extra aliases to be created.
-        requires_dist: {type}`list[str]` The list of dependencies. Comes from METADATA or a lock
-            file. It cannot be used together with `group_name`.
-        provides_extra: {type}`list[str] | None` The extras that the package
-            provides, used together with `requires_dist`. `None` means that
-            they are not known.
         extras: {type}`list[str]` The requested extras of the package when
             `actual` is the name of a single repo. When `actual` is a dict, the
             requested extras come from the {obj}`whl_config_setting` keys.
-        include: {type}`list[str]` The subset of packages to include.
-            Comes from `//:config.bzl#packages`
         target_platforms: {type}`dict[str, list[str]]` The platforms that
             the hub is configured for by the Python version in the `X.Y`
             format. If empty, then the hub is treated as not configured for
@@ -264,7 +256,6 @@ def pkg_aliases(
         # buildifier: disable=print
         warn = print,
         unavailable_package = unavailable_package,
-        whl_library_deps_targets = whl_library_deps_targets,
     ))
     select = kwargs.pop("select", selects.with_or)
 
@@ -274,41 +265,6 @@ def pkg_aliases(
     )
 
     extras_by_setting = _extras_by_setting(actual, extras)
-    if requires_dist and group_name:
-        # The hubs do not pass `requires_dist`, and the targets of a group
-        # package are only created from the targets of the whl repositories.
-        fail("pkg_aliases does not support requires_dist together with group_name")
-
-    if requires_dist:
-        # The `pkg`, `[]` and `[<extra>]` targets are created here and not in
-        # the whl repositories, which only need to have the sources. All of
-        # the requested extras are included in `pkg` on all of the platforms,
-        # because the dependencies of the extras are selected by the markers
-        # of `requires_dist`.
-        requested_extras = {}
-        for setting_extras in extras_by_setting.values():
-            for extra in setting_extras:
-                requested_extras[extra] = None
-
-        rules.whl_library_deps_targets(
-            repo = None,
-            aliases = {},  # not none
-            metadata_name = name,
-            requires_dist = requires_dist,
-            provides_extra = provides_extra,
-            extras = sorted(requested_extras),
-            include = include,
-            dep_template = "//{name}:{target}",  # this is const in this setting
-            # NOTE: the extras that are available in the hub are not passed,
-            # so all of the extras of the dependencies are expected to be.
-            deps_with_extras = True,
-            visibility = ["//visibility:public"],
-            # Only `whl` is public, the targets of the extras are internal.
-            whl_visibility = ["//:__subpackages__"],
-            native = _native,
-            rules = rules,
-        )
-
     target_names = {
         DATA_LABEL: DATA_LABEL,
         DIST_INFO_LABEL: DIST_INFO_LABEL,
@@ -397,9 +353,6 @@ def pkg_aliases(
             actual = _actual,
             **kwargs
         )
-
-    if requires_dist:
-        return
 
     # The members that are only in the group on some platforms are selected
     # with the same settings for the libraries and the wheels.

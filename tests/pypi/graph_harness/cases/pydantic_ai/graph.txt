@@ -1,0 +1,106 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/annotated_types:[]
+//_libs/anthropic:[]
+    //anyio:[]
+    //docstring_parser:[]
+    //httpx2:[]
+    //jiter:[]
+    //opentelemetry_api:[]
+    //pydantic:[]
+    //sniffio:[]
+    //typing_extensions:[]
+//_libs/anyio:[]
+    //idna:[]
+    //typing_extensions:[]
+//_libs/argcomplete:[]
+//_libs/docstring_parser:[]
+//_libs/h11:[]
+//_libs/httpcore2:[]
+    //h11:[]
+    //truststore:[]
+//_libs/httpx2:[]
+    //anyio:[]
+    //httpcore2:[]
+    //idna:[]
+    //truststore:[]
+    //typing_extensions:[]
+//_libs/idna:[]
+//_libs/jiter:[]
+//_libs/markdown_it_py:[]
+    //mdurl:[]
+//_libs/mdurl:[]
+//_libs/opentelemetry_api:[]
+    //typing_extensions:[]
+//_libs/prompt_toolkit:[]
+    //wcwidth:[]
+//_libs/pydantic:[]
+    //annotated_types:[]
+    //pydantic_core:[]
+    //typing_extensions:[]
+    //typing_inspection:[]
+//_libs/pydantic_core:[]
+    //typing_extensions:[]
+//_libs/pygments:[]
+//_libs/pyperclip:[]
+//_libs/pyyaml:[]
+//_libs/rich:[]
+    //markdown_it_py:[]
+    //pygments:[]
+//_libs/sniffio:[]
+//_libs/truststore:[]
+//_libs/typing_extensions:[]
+//_libs/typing_inspection:[]
+    //typing_extensions:[]
+//_libs/wcwidth:[]
+//annotated_types:[]
+    //_libs/annotated_types:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//anthropic:[]
+    //_libs/anthropic:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//anyio:[]
+    //_libs/anyio:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//argcomplete:[]
+    //_libs/argcomplete:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//docstring_parser:[]
+    //_libs/docstring_parser:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//h11:[]
+    //_libs/h11:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpcore2:[]
+    //_libs/httpcore2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//httpx2:[]
+    //_libs/httpx2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//idna:[]
+    //_libs/idna:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//jiter:[]
+    //_libs/jiter:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//markdown_it_py:[]
+    //_libs/markdown_it_py:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//mdurl:[]
+    //_libs/mdurl:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//opentelemetry_api:[]
+    //_libs/opentelemetry_api:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//prompt_toolkit:[]
+    //_libs/prompt_toolkit:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pydantic:[]
+    //_libs/pydantic:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pydantic_core:[]
+    //_libs/pydantic_core:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pygments:[]
+    //_libs/pygments:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pyperclip:[]
+    //_libs/pyperclip:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//pyyaml:[]
+    //_libs/pyyaml:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//rich:[]
+    //_libs/rich:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//sniffio:[]
+    //_libs/sniffio:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//truststore:[]
+    //_libs/truststore:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//typing_extensions:[]
+    //_libs/typing_extensions:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//typing_inspection:[]
+    //_libs/typing_inspection:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//wcwidth:[]
+    //_libs/wcwidth:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64

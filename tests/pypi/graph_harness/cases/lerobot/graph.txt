@@ -1,0 +1,275 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/av:[]
+//_libs/cuda_bindings:[]
+    //cuda_bindings:_no_wheel_for_current_config
+    //cuda_pathfinder:[]
+//_libs/cuda_pathfinder:[]
+    //cuda_pathfinder:_no_wheel_for_current_config
+//_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+//_libs/cuda_toolkit:[cublas]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cublas:[]
+    //nvidia_cuda_nvrtc:[]
+//_libs/cuda_toolkit:[cudart]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_runtime:[]
+//_libs/cuda_toolkit:[cufft]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cufft:[]
+    //nvidia_nvjitlink:[]
+//_libs/cuda_toolkit:[cufile]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cufile:[]
+//_libs/cuda_toolkit:[cupti]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_cupti:[]
+//_libs/cuda_toolkit:[cusolver]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cublas:[]
+    //nvidia_cusolver:[]
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//_libs/cuda_toolkit:[cusparse]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//_libs/cuda_toolkit:[nvjitlink]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//_libs/cuda_toolkit:[nvrtc]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_cuda_nvrtc:[]
+//_libs/cuda_toolkit:[nvtx]
+    //_libs/cuda_toolkit:[]
+    //cuda_toolkit:_no_wheel_for_current_config
+    //nvidia_nvtx:[]
+//_libs/filelock:[]
+//_libs/fsspec:[]
+//_libs/jinja2:[]
+    //markupsafe:[]
+//_libs/markupsafe:[]
+//_libs/mpmath:[]
+//_libs/networkx:[]
+//_libs/numpy:[]
+//_libs/nvidia_cublas:[]
+    //nvidia_cublas:_no_wheel_for_current_config
+    //nvidia_cuda_nvrtc:[]
+//_libs/nvidia_cuda_cccl:[]
+    //nvidia_cuda_cccl:_no_wheel_for_current_config
+//_libs/nvidia_cuda_cupti:[]
+    //nvidia_cuda_cupti:_no_wheel_for_current_config
+//_libs/nvidia_cuda_nvrtc:[]
+    //nvidia_cuda_nvrtc:_no_wheel_for_current_config
+//_libs/nvidia_cuda_runtime:[]
+    //nvidia_cuda_runtime:_no_wheel_for_current_config
+//_libs/nvidia_cudnn_cu13:[]
+    //nvidia_cublas:[]
+    //nvidia_cudnn_cu13:_no_wheel_for_current_config
+//_libs/nvidia_cufft:[]
+    //nvidia_cufft:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//_libs/nvidia_cufile:[]
+    //nvidia_cufile:_no_wheel_for_current_config
+//_libs/nvidia_cusolver:[]
+    //nvidia_cublas:[]
+    //nvidia_cusolver:_no_wheel_for_current_config
+    //nvidia_cusparse:[]
+    //nvidia_nvjitlink:[]
+//_libs/nvidia_cusparse:[]
+    //nvidia_cusparse:_no_wheel_for_current_config
+    //nvidia_nvjitlink:[]
+//_libs/nvidia_cusparselt_cu13:[]
+    //nvidia_cusparselt_cu13:_no_wheel_for_current_config
+//_libs/nvidia_nccl_cu13:[]
+    //nvidia_nccl_cu13:_no_wheel_for_current_config
+//_libs/nvidia_nvjitlink:[]
+    //nvidia_nvjitlink:_no_wheel_for_current_config
+//_libs/nvidia_nvshmem_cu13:[]
+    //nvidia_cuda_cccl:[]
+    //nvidia_nvshmem_cu13:_no_wheel_for_current_config
+//_libs/nvidia_nvtx:[]
+    //nvidia_nvtx:_no_wheel_for_current_config
+//_libs/setuptools:[]
+//_libs/sympy:[]
+    //mpmath:[]
+//_libs/torch:[]
+    //_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_bindings:[] if //_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //cuda_toolkit:[cublas] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cudart] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cufft] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cufile] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cupti] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cusolver] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[cusparse] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvjitlink] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvrtc] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //cuda_toolkit:[nvtx] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //filelock:[]
+    //fsspec:[]
+    //jinja2:[]
+    //networkx:[]
+    //nvidia_cudnn_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_cusparselt_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_nccl_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //nvidia_nvshmem_cu13:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //setuptools:[]
+    //sympy:[]
+    //triton:[] if //_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //typing_extensions:[]
+//_libs/triton:[]
+    //triton:_no_wheel_for_current_config
+//_libs/typing_extensions:[]
+//_markers:is_python_full_version_3_15_and_sys_platfor_aa5fe15c_true
+    //_markers:python_full_version_3_15_and_sys_platfor_aa5fe15c
+//_markers:is_python_full_version_3_16_and_sys_platfor_ab0c8cfb_true
+    //_markers:python_full_version_3_16_and_sys_platfor_ab0c8cfb
+//_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:sys_platform_linux_56c5cd2b
+//_markers:python_full_version_3_15_and_sys_platfor_aa5fe15c
+//_markers:python_full_version_3_16_and_sys_platfor_ab0c8cfb
+//_markers:sys_platform_linux_56c5cd2b
+//av:[]
+    //_libs/av:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_bindings:[]
+    //_libs/cuda_bindings:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_bindings:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_bindings:_no_wheel_for_current_config
+//cuda_pathfinder:[]
+    //_libs/cuda_pathfinder:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_pathfinder:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_pathfinder:_no_wheel_for_current_config
+//cuda_toolkit:[]
+    //_libs/cuda_toolkit:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cublas]
+    //_libs/cuda_toolkit:[cublas] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cudart]
+    //_libs/cuda_toolkit:[cudart] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cufft]
+    //_libs/cuda_toolkit:[cufft] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cufile]
+    //_libs/cuda_toolkit:[cufile] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cupti]
+    //_libs/cuda_toolkit:[cupti] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cusolver]
+    //_libs/cuda_toolkit:[cusolver] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[cusparse]
+    //_libs/cuda_toolkit:[cusparse] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[nvjitlink]
+    //_libs/cuda_toolkit:[nvjitlink] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[nvrtc]
+    //_libs/cuda_toolkit:[nvrtc] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:[nvtx]
+    //_libs/cuda_toolkit:[nvtx] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //cuda_toolkit:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//cuda_toolkit:_no_wheel_for_current_config
+//filelock:[]
+    //_libs/filelock:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//fsspec:[]
+    //_libs/fsspec:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//jinja2:[]
+    //_libs/jinja2:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//markupsafe:[]
+    //_libs/markupsafe:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//mpmath:[]
+    //_libs/mpmath:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//networkx:[]
+    //_libs/networkx:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//numpy:[]
+    //_libs/numpy:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cublas:[]
+    //_libs/nvidia_cublas:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cublas:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cublas:_no_wheel_for_current_config
+//nvidia_cuda_cccl:[]
+    //_libs/nvidia_cuda_cccl:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cuda_cccl:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cuda_cccl:_no_wheel_for_current_config
+//nvidia_cuda_cupti:[]
+    //_libs/nvidia_cuda_cupti:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cuda_cupti:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cuda_cupti:_no_wheel_for_current_config
+//nvidia_cuda_nvrtc:[]
+    //_libs/nvidia_cuda_nvrtc:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cuda_nvrtc:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cuda_nvrtc:_no_wheel_for_current_config
+//nvidia_cuda_runtime:[]
+    //_libs/nvidia_cuda_runtime:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cuda_runtime:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cuda_runtime:_no_wheel_for_current_config
+//nvidia_cudnn_cu13:[]
+    //_libs/nvidia_cudnn_cu13:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cudnn_cu13:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cudnn_cu13:_no_wheel_for_current_config
+//nvidia_cufft:[]
+    //_libs/nvidia_cufft:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cufft:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cufft:_no_wheel_for_current_config
+//nvidia_cufile:[]
+    //_libs/nvidia_cufile:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cufile:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cufile:_no_wheel_for_current_config
+//nvidia_cusolver:[]
+    //_libs/nvidia_cusolver:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cusolver:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cusolver:_no_wheel_for_current_config
+//nvidia_cusparse:[]
+    //_libs/nvidia_cusparse:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cusparse:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cusparse:_no_wheel_for_current_config
+//nvidia_cusparselt_cu13:[]
+    //_libs/nvidia_cusparselt_cu13:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_cusparselt_cu13:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_cusparselt_cu13:_no_wheel_for_current_config
+//nvidia_nccl_cu13:[]
+    //_libs/nvidia_nccl_cu13:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_nccl_cu13:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_nccl_cu13:_no_wheel_for_current_config
+//nvidia_nvjitlink:[]
+    //_libs/nvidia_nvjitlink:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_nvjitlink:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_nvjitlink:_no_wheel_for_current_config
+//nvidia_nvshmem_cu13:[]
+    //_libs/nvidia_nvshmem_cu13:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_nvshmem_cu13:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_nvshmem_cu13:_no_wheel_for_current_config
+//nvidia_nvtx:[]
+    //_libs/nvidia_nvtx:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //nvidia_nvtx:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//nvidia_nvtx:_no_wheel_for_current_config
+//setuptools:[]
+    //_libs/setuptools:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//sympy:[]
+    //_libs/sympy:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//torch:[]
+    //_libs/torch:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//triton:[]
+    //_libs/triton:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //triton:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//triton:_no_wheel_for_current_config
+//typing_extensions:[]
+    //_libs/typing_extensions:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64

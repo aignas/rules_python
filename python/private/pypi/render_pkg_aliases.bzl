@@ -235,7 +235,10 @@ _MARKERS_TEMPLATE = """\
 load("@rules_python//python/private/pypi:pkg_aliases.bzl", "hub_marker_settings")
 load("//_config:package_deps.bzl", "PACKAGE_DEPS")
 
-hub_marker_settings(packages = PACKAGE_DEPS)
+hub_marker_settings(
+    name = "markers",
+    packages = PACKAGE_DEPS,
+)
 """
 
 def _render_package_deps(package_deps, requirement_cycles):
@@ -457,3 +460,49 @@ def available_extras(aliases):
                 extras[extra] = None
         ret[pkg] = sorted(extras)
     return ret
+
+_ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# The length of the readable part of the names of the marker settings.
+_SLUG_LENGTH = 40
+
+def _slug(expression):
+    """Return the start of the expression that can be in a target name."""
+    chars = []
+    for c in expression.elems():
+        if c in _ALNUM:
+            chars.append(c)
+        elif chars and chars[-1] != "_":
+            chars.append("_")
+    return "".join(chars).strip("_")[:_SLUG_LENGTH].rstrip("_")
+
+def marker_setting_names(markers, *, hash_fn = hash):
+    """Name the shared marker settings of the hub.
+
+    The names are `<slug>_<hash>`, where the slug is the start of the
+    expression with the characters that are not letters or digits replaced,
+    and the hash is the hash of the expression in hex, so that the names are
+    readable and do not change when other markers are added. A name that is
+    taken gets a numeric suffix.
+
+    Args:
+        markers: {type}`list[str]` the marker expressions.
+        hash_fn: the function to hash the expressions, used in tests.
+
+    Returns:
+        {type}`dict[str, str]` the expressions to the names of the
+        {obj}`env_marker_setting` targets.
+    """
+    names = {}
+    taken = {}
+    for marker in sorted({m: None for m in markers}):
+        digest = "%x" % (hash_fn(marker) & 0xffffffff)
+        base = "{}_{}".format(_slug(marker), digest)
+        name = base
+        for i in range(2, len(taken) + 3):
+            if name not in taken:
+                break
+            name = "{}_{}".format(base, i)
+        taken[name] = None
+        names[marker] = name
+    return names

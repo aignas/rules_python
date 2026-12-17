@@ -119,7 +119,7 @@ hub_deps_targets(
 )
 """)
     env.expect.that_str(actual["_markers/BUILD.bazel"]).contains(
-        "hub_marker_settings(packages = PACKAGE_DEPS)",
+        "hub_marker_settings(\n    name = \"markers\",\n    packages = PACKAGE_DEPS,\n)",
     )
 
     # The members of the group get the group.

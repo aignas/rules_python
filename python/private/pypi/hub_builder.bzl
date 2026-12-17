@@ -8,8 +8,8 @@ load("//python/private:repo_utils.bzl", "repo_utils")
 load("//python/private:text_util.bzl", "render")
 load("//python/private:version_label.bzl", "version_label")
 load(":attrs.bzl", "use_isolated")
-load(":hash.bzl", "hash")
 load(":cycles.bzl", "requirement_cycles")
+load(":hash.bzl", "hash")
 load(":hub_graph.bzl", "hub_graph")
 load(":labels.bzl", "group_member_error", "group_members", "group_name_by_package")
 load(":parse_requirements.bzl", "parse_requirements")
@@ -141,9 +141,15 @@ def _build(self):
         for setting, repo in settings.items():
             whl_map.setdefault(key, {}).setdefault(repo, []).append(setting)
 
-    package_deps = _package_deps(self)
+    graph = _package_deps(self)
     if self._logger.failed():
         return ret
+
+    package_deps = {}
+    group_map = self._group_map
+    if graph:
+        package_deps = graph.packages
+        group_map = _hub_graph_groups(self, graph.graph)
 
     # The groups of all of the `pip.parse` calls of the hub are used for all
     # of the whl repositories, because the hub has a single set of the group
@@ -189,7 +195,7 @@ def _build(self):
         whl_map = whl_map,
         # Maps a wheel to a list of groups
         # dict[str group_name, list[str]]
-        group_map = self._group_map,
+        group_map = group_map,
         # The per-package aliases for the hub to create.
         # dict[str package, list[str]]
         extra_aliases = {
@@ -301,9 +307,14 @@ def _add_lock_files(self, pip_attr, python_version):
     return True
 
 def _package_deps(self):
-    """Return the dependency graph of the hub, see `hub_graph`."""
+    """Return the dependencies of the packages of the hub, see `hub_graph`.
+
+    Returns:
+        The struct of {obj}`hub_graph` or `None` if the hub does not have
+        the dependencies of the packages.
+    """
     if not _uses_hub_graph(self):
-        return {}
+        return None
 
     extras = {}
     for whl_name, settings in self._whl_map.items():
@@ -311,20 +322,13 @@ def _package_deps(self):
         for setting in settings:
             whl_extras.update({e: None for e in setting.extras or []})
 
-    missing = [name for name in self._whl_map if name not in self._lock_deps]
-    if missing:
-        self._logger.fail(lambda: (
-            "BUG: the packages of the hub '{}' have no lock file entries: {}"
-        ).format(self.name, ", ".join(sorted(missing))))
-        return {}
-
     envs = _marker_envs(self)
     simplified = {}
 
     def _simplify(marker):
-        if marker and marker not in simplified:
+        if marker not in simplified:
             simplified[marker] = _simplify_marker(marker, envs)
-        return simplified.get(marker, marker)
+        return simplified[marker]
 
     graph = hub_graph(
         lock_deps = self._lock_deps,
@@ -339,38 +343,52 @@ def _package_deps(self):
             "https://github.com/bazel-contrib/rules_python/issues/4644):\n" +
             "    {}"
         ).format(self.name, "\n    ".join(graph.conflicts)))
-        return {}
+        return None
     if graph.dropped:
         self._logger.info(lambda: (
             "The dependencies on the packages that are not in the hub '{}' " +
             "are ignored, e.g. of the local packages without a URL: {}"
         ).format(self.name, ", ".join(graph.dropped)))
+    return graph
 
-    # The dependency cycles of the lock file are put in groups, like the
-    # groups of `experimental_requirement_cycles`, which they are merged
-    # with. The dependencies without extras use the `[]` targets.
-    cycles = requirement_cycles(
-        graph.graph,
+def _hub_graph_groups(self, graph):
+    """Add the groups of the dependency cycles of the graph of the hub.
+
+    The hub finds the cycles of the lock file, so that the users do not need
+    to set `experimental_requirement_cycles`. The dependencies without extras
+    use the `[]` targets, see {obj}`requirement_cycles`.
+
+    Args:
+        self: the builder.
+        graph: the graph of the cycles, see {obj}`hub_graph`.
+
+    Returns:
+        {type}`dict[str, list[str]]` the groups of the user and of the cycles.
+    """
+    found = requirement_cycles(
+        graph,
         self._group_map,
         deps_without_extras = True,
     )
-    for msg in cycles.warnings:
-        self._logger.warn(lambda msg = msg: "{} (the hub '{}')".format(msg, self.name))
-    self._group_map.clear()
-    self._group_map.update(cycles.groups)
-    self._group_name_by_whl.clear()
-    self._group_name_by_whl.update(group_name_by_package(cycles.groups))
-    return graph.packages
+    for warning in found.warnings:
+        self._logger.warn(lambda w = warning: "{} (the hub '{}')".format(
+            w,
+            self.name,
+        ))
+    detected = [n for n in sorted(found.groups) if n not in self._group_map]
+    if detected:
+        self._logger.info(lambda: (
+            "The hub '{}' has the groups of the dependency cycles of its " +
+            "lock file: {}"
+        ).format(self.name, ", ".join(detected)))
+    return found.groups
 
 def _marker_envs(self):
-    """Return the environments of the platforms of the hub.
-
-    The patch version of the interpreter can be any, so each platform has an
-    environment with the lowest and the highest patch version.
-    """
+    """Return the marker environments of the platforms of the hub."""
     envs = []
     for platforms in self._platforms.values():
         for platform in platforms.values():
+            # The patch version of the interpreter can be any.
             major_minor = platform.env["python_version"]
             for patch in ["0", "999"]:
                 full_version = "{}.{}".format(major_minor, patch)
@@ -381,20 +399,31 @@ def _marker_envs(self):
     return envs
 
 def _simplify_marker(marker, envs):
-    """Return `""` if the marker is true in all envs, else its canonical form.
+    """Return the canonical form of the marker.
 
     The markers are written as `pypackaging` writes them, so that the hub has
-    one marker setting for the same marker written in different ways, and the
+    one marker setting for the same marker written in different ways, the
     markers that are true on all of the platforms of the hub are dropped, so
-    that their dependencies need no setting at all.
+    that their dependencies need no setting at all, and the dependencies with
+    markers that are false on all of them are dropped.
+
+    Args:
+        marker: {type}`str` the marker.
+        envs: {type}`list[dict[str, str]]` the environments of the hub.
+
+    Returns:
+        {type}`str | None` `""` if the marker is true in all of the envs,
+        `None` if it is false in all of them, else its canonical form.
     """
-    always = bool(envs)
-    for env_ in envs:
-        if not evaluate(marker, env = env_):
-            always = False
-            break
-    if always:
+    if not marker:
         return ""
+    values = {}
+    for env_ in envs:
+        values[bool(evaluate(marker, env = env_))] = None
+    if values.keys() == [True]:
+        return ""
+    if values.keys() == [False]:
+        return None
     return pypackaging.markers.to_string(pypackaging.markers.parse(marker))
 
 def _pip_parse(self, module_ctx, pip_attr, default_envsubst = [], python_version = None):
@@ -995,16 +1024,11 @@ def _add_lock_deps(self, whl_name, repo_name, src):
         version = _pinned_version(src.requirement_line),
         # dict[str, list[struct]]: the `lock_dep` edges of each table.
         deps = src.deps,
+        # str: the marker of the platforms of the lock entry, see
+        # `lock_entry`.
+        marker = src.marker,
     )
-    repos = self._lock_deps.setdefault(whl_name, {})
-    existing = repos.get(repo_name)
-    if existing != None and existing != entry:
-        self._logger.fail(lambda: (
-            "The lock file entries of '{}' that use the same file have " +
-            "different dependencies: {}"
-        ).format(whl_name, repo_name))
-        return
-    repos[repo_name] = entry
+    self._lock_deps.setdefault(whl_name, {})[repo_name] = entry
 
 def _pinned_version(requirement_line):
     """Return the version of a `name==version` line, or `""`."""
@@ -1057,6 +1081,7 @@ def _merge_extras(srcs):
             # The sources from a requirements file have no dependency edges,
             # the ones from a lock file do.
             deps = entry.src.deps if hasattr(entry.src, "deps") else None,
+            marker = entry.src.marker if hasattr(entry.src, "marker") else "",
             filename = entry.src.filename,
             digest = entry.src.digest,
             url = entry.src.url,

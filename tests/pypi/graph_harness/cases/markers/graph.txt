@@ -1,0 +1,50 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/a:[]
+    //_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:is_sys_platform_win32_698a1bc4_true
+    //b:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //c:[] if //_markers:is_sys_platform_linux_56c5cd2b_true
+    //d:[]
+    //f:[] if //_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //g:[] if //_markers:is_sys_platform_win32_698a1bc4_true
+//_libs/b:[]
+    //b:_no_wheel_for_current_config
+//_libs/c:[]
+    //c:_no_wheel_for_current_config
+//_libs/d:[]
+//_libs/f:[]
+    //f:_no_wheel_for_current_config
+//_libs/g:[]
+    //g:_no_wheel_for_current_config
+//_markers:is_platform_machine_aarch64_and_sys_platfor_c9ddde76_true
+    //_markers:platform_machine_aarch64_and_sys_platfor_c9ddde76
+//_markers:is_sys_platform_linux_56c5cd2b_true
+    //_markers:sys_platform_linux_56c5cd2b
+//_markers:is_sys_platform_win32_698a1bc4_true
+    //_markers:sys_platform_win32_698a1bc4
+//_markers:platform_machine_aarch64_and_sys_platfor_c9ddde76
+//_markers:sys_platform_linux_56c5cd2b
+//_markers:sys_platform_win32_698a1bc4
+//a:[]
+    //_libs/a:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:[]
+    //_libs/b:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //b:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:_no_wheel_for_current_config
+//c:[]
+    //_libs/c:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //c:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:_no_wheel_for_current_config
+//d:[]
+    //_libs/d:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//f:[]
+    //_libs/f:[] if //_config:is_cp312_linux_aarch64
+    //f:_no_wheel_for_current_config if //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//f:_no_wheel_for_current_config
+//g:[]
+    //_libs/g:[] if //_config:is_cp312_windows_x86_64
+    //g:_no_wheel_for_current_config if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64
+//g:_no_wheel_for_current_config

@@ -175,6 +175,19 @@ def _test_cycle_spanning_user_groups(env):
 
 _tests.append(_test_cycle_spanning_user_groups)
 
+def _test_cycle_extending_a_user_group(env):
+    got = requirement_cycles(
+        _graph(["a -> b", "b -> a"]),
+        {"one": ["a"]},
+        deps_without_extras = True,
+    )
+    env.expect.that_dict(got.groups).contains_exactly({"one": ["a", "b"]})
+    env.expect.that_collection(got.warnings).contains_exactly([
+        "The group 'one' of 'experimental_requirement_cycles' gets the packages b, because the uv.lock file has a dependency cycle between them and the packages of the group: a, b",
+    ])
+
+_tests.append(_test_cycle_extending_a_user_group)
+
 def cycles_test_suite(name):
     """Create the test suite.
 

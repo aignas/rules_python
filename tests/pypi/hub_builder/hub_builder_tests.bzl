@@ -2368,9 +2368,17 @@ def _lock_pkg(name, version = "1.0", digest = "deadbeef", **kwargs):
         }],
     }, **kwargs)
 
-def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
+def _graph_hub(
+        env,
+        packages,
+        python_versions = ["3.15"],
+        uv_lock = [True],
+        groups = {},
+        log_printer = None):
     builder = hub_builder(
         env,
+        debug = log_printer != None,
+        log_printer = log_printer,
         available_interpreters = {
             "python_{}_host".format(v.replace(".", "_")): "unit_test_interpreter_target"
             for v in python_versions
@@ -2393,6 +2401,7 @@ def _graph_hub(env, packages, python_versions = ["3.15"], uv_lock = [True]):
                 requirements_lock = None if use_lock else "requirements.txt",
                 uv_lock = "uv.lock" if use_lock else None,
                 target_platforms = ["osx_aarch64", "linux_x86_64"],
+                experimental_requirement_cycles = groups,
             ),
         )
     return builder.build()
@@ -2435,52 +2444,36 @@ def _test_uv_lock_graph(env):
         {"name": "local", "source": {"path": "../local"}, "version": "1.0"},
     ])
 
+    # The tables of the extras are `Requires-Dist` lines with the `extra`
+    # markers, the markers that are true on all of the platforms are dropped.
     pypi.package_deps().contains_exactly({
         "bar": {
-            "extras": [],
-            "variants": [{
-                "deps": {},
-                "repos": ["pypi_315_bar_py3_none_any_ba44"],
-                "version": "1.0",
-            }],
+            "provides_extra": [],
+            "requires_dist": [],
+            "tags": ["pypi_version=1.0"],
         },
         "baz": {
-            "extras": ["socks"],
-            "variants": [{
-                "deps": {"socks": {}},
-                "repos": ["pypi_315_baz_py3_none_any_ba22"],
-                "version": "1.0",
-            }],
+            "provides_extra": ["socks"],
+            "requires_dist": [],
+            "tags": ["pypi_version=1.0"],
         },
         "foo": {
-            "extras": ["fast", "speed"],
-            "variants": [{
-                "deps": {
-                    "": {
-                        "bar": "",
-                        "baz": "sys_platform == \"linux\"",
-                    },
-                    "fast": {
-                        "baz[socks]": "",
-                        # True on all of the platforms of the hub.
-                        "qux": "",
-                    },
-                    "speed": {
-                        # True on all of the platforms of the hub.
-                        "qux": "",
-                    },
-                },
-                "repos": ["pypi_315_foo_py3_none_any_f000"],
-                "version": "1.0",
-            }],
+            "provides_extra": ["fast", "speed"],
+            "requires_dist": [
+                "bar",
+                "bar; extra == \"fast\"",
+                "bar; sys_platform == \"darwin\"",
+                "baz; sys_platform == \"linux\"",
+                "baz[socks]; extra == \"fast\"",
+                "foo[speed]; extra == \"fast\"",
+                "qux; extra == \"speed\"",
+            ],
+            "tags": ["pypi_version=1.0"],
         },
         "qux": {
-            "extras": [],
-            "variants": [{
-                "deps": {},
-                "repos": ["pypi_315_qux_py3_none_any_c0c0"],
-                "version": "1.0",
-            }],
+            "provides_extra": [],
+            "requires_dist": [],
+            "tags": ["pypi_version=1.0"],
         },
     })
 
@@ -2491,6 +2484,8 @@ def _test_uv_lock_graph_markers(env):
         _lock_pkg("foo", dependencies = [
             # True on all of the platforms of the hub.
             {"marker": "python_full_version < '3.11' or python_full_version >= '3.11'", "name": "bar"},
+            # False on all of the platforms of the hub.
+            {"marker": "python_full_version < '3.11'", "name": "quux"},
             # The same marker written in two ways.
             {"marker": "sys_platform=='linux'", "name": "baz"},
             {"marker": "sys_platform == \"linux\"", "name": "qux"},
@@ -2498,20 +2493,19 @@ def _test_uv_lock_graph_markers(env):
         _lock_pkg("bar", digest = "ba44"),
         _lock_pkg("baz", digest = "ba22"),
         _lock_pkg("qux", digest = "c0c0"),
+        _lock_pkg("quux", digest = "c1c1"),
     ])
 
+    # The dependency that is not on any platform is dropped.
     pypi.package_deps().contains_at_least({
         "foo": {
-            "extras": [],
-            "variants": [{
-                "deps": {"": {
-                    "bar": "",
-                    "baz": "sys_platform == \"linux\"",
-                    "qux": "sys_platform == \"linux\"",
-                }},
-                "repos": ["pypi_315_foo_py3_none_any_deadbeef"],
-                "version": "1.0",
-            }],
+            "provides_extra": [],
+            "requires_dist": [
+                "bar",
+                "baz; sys_platform == \"linux\"",
+                "qux; sys_platform == \"linux\"",
+            ],
+            "tags": ["pypi_version=1.0"],
         },
     })
 
@@ -2546,21 +2540,12 @@ _FORKED_LOCK = [
 def _test_uv_lock_graph_fork(env):
     pypi = _graph_hub(env, _FORKED_LOCK)
 
+    # The dependencies of each version have its `resolution-markers`.
     pypi.package_deps().contains_at_least({
         "foo": {
-            "extras": [],
-            "variants": [
-                {
-                    "deps": {"": {"bar": ""}},
-                    "repos": ["pypi_315_foo_py3_none_any_f011_linux_x86_64"],
-                    "version": "1.0",
-                },
-                {
-                    "deps": {},
-                    "repos": ["pypi_315_foo_py3_none_any_f022_osx_aarch64"],
-                    "version": "2.0",
-                },
-            ],
+            "provides_extra": [],
+            "requires_dist": ["bar; sys_platform == \"linux\""],
+            "tags": [],
         },
     })
 
@@ -2569,32 +2554,77 @@ _tests.append(_test_uv_lock_graph_fork)
 def _test_uv_lock_graph_python_versions(env):
     pypi = _graph_hub(env, _FORKED_LOCK, python_versions = ["3.14", "3.15"], uv_lock = [True, True])
 
-    # The same lock entries of the Python versions are one variant.
+    # The same lock entries of the Python versions have the same lines.
     pypi.package_deps().contains_at_least({
         "foo": {
-            "extras": [],
-            "variants": [
-                {
-                    "deps": {"": {"bar": ""}},
-                    "repos": [
-                        "pypi_314_foo_py3_none_any_f011_linux_x86_64",
-                        "pypi_315_foo_py3_none_any_f011_linux_x86_64",
-                    ],
-                    "version": "1.0",
-                },
-                {
-                    "deps": {},
-                    "repos": [
-                        "pypi_314_foo_py3_none_any_f022_osx_aarch64",
-                        "pypi_315_foo_py3_none_any_f022_osx_aarch64",
-                    ],
-                    "version": "2.0",
-                },
-            ],
+            "provides_extra": [],
+            "requires_dist": ["bar; sys_platform == \"linux\""],
+            "tags": [],
         },
     })
 
 _tests.append(_test_uv_lock_graph_python_versions)
+
+# A cycle `c -> d[x] -> d -> c` and a cycle `foo -> bar -> foo` that is only
+# on the platforms of the fork of `foo` that depends on `bar`.
+_CYCLES_LOCK = [
+    _lock_pkg(
+        "c",
+        digest = "c333",
+        dependencies = [{"extra": ["x"], "name": "d"}],
+    ),
+    _lock_pkg(
+        "d",
+        digest = "d444",
+        dependencies = [{"name": "c"}],
+        **{"optional-dependencies": {"x": [{"name": "e"}]}}
+    ),
+    _lock_pkg("e", digest = "e555"),
+    _FORKED_LOCK[1],
+    _FORKED_LOCK[2],
+    _lock_pkg("bar", digest = "ba44", dependencies = [{"name": "foo"}]),
+    _FORKED_LOCK[0] | {
+        "dependencies": [{"name": "c"}] + _FORKED_LOCK[0]["dependencies"],
+    },
+]
+
+def _test_uv_lock_graph_cycles(env):
+    pypi = _graph_hub(env, _CYCLES_LOCK)
+
+    # The groups are named after their first package. `bar` is only a member
+    # where the fork of `foo` that depends on it is used, because it has no
+    # wheel for the other platforms.
+    pypi.group_map().contains_exactly({
+        "bar": ["bar; sys_platform == \"linux\"", "foo"],
+        "c": ["c", "d[x]"],
+    })
+
+_tests.append(_test_uv_lock_graph_cycles)
+
+def _test_uv_lock_graph_cycles_user_group(env):
+    logs = {}
+    pypi = _graph_hub(
+        env,
+        _CYCLES_LOCK,
+        groups = {"mine": ["c", "e"]},
+        log_printer = lambda key, message: logs.setdefault(
+            key.strip(),
+            [],
+        ).append(message),
+    )
+
+    # The cycle is merged into the group of the user.
+    pypi.group_map().contains_exactly({
+        "bar": ["bar; sys_platform == \"linux\"", "foo"],
+        "mine": ["c", "e", "d[x]"],
+    })
+    env.expect.that_collection(
+        logs.get("rules_python:unit-test WARNING:", []),
+    ).contains_exactly([
+        "The group 'mine' of 'experimental_requirement_cycles' gets the packages d, because the uv.lock file has a dependency cycle between them and the packages of the group: c, d, e (the hub 'pypi')",
+    ])
+
+_tests.append(_test_uv_lock_graph_cycles_user_group)
 
 def _lock_hub_failures(env, calls):
     """Run the `pip.parse` calls of a hub and return the failures.
@@ -2722,13 +2752,8 @@ def _test_uv_lock_graph_conflict_marker(env):
 
 _tests.append(_test_uv_lock_graph_conflict_marker)
 
-def _test_uv_lock_graph_group_warnings(env):
-    logs = []
-    builder = hub_builder(
-        env,
-        debug = True,
-        log_printer = lambda key, message: logs.append((key.strip(), message)),
-    )
+def _test_uv_lock_graph_group_files_only(env):
+    builder = hub_builder(env)
     builder.pip_parse(
         _mock_mctx(
             os_name = "osx",
@@ -2762,11 +2787,7 @@ def _test_uv_lock_graph_group_warnings(env):
         },
     })
 
-    # The group library only has `bar`, so the deps of `bar[y]` are missing.
-    warnings = [m for k, m in logs if "WARN" in k]
-    env.expect.that_str("\n".join(warnings)).contains("add them to the group: bar[y]")
-
-_tests.append(_test_uv_lock_graph_group_warnings)
+_tests.append(_test_uv_lock_graph_group_files_only)
 
 def hub_builder_test_suite(name):
     """Create the test suite.

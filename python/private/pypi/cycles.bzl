@@ -362,10 +362,10 @@ def requirement_cycles(graph, groups, *, deps_without_extras):
 
     A cycle that shares a package with a group of the user is merged into that
     group, and the groups of the user that a cycle spans are merged into the
-    one with the alphabetically first name. The other cycles are new groups
-    named after their alphabetically first package, with a numeric suffix if
-    that name is taken, e.g. `sphinx_2`. The groups of the user without
-    cycles are not changed.
+    one with the alphabetically first name, both with a warning. The other
+    cycles are new groups named after their alphabetically first package,
+    with a numeric suffix if that name is taken, e.g. `sphinx_2`. The groups
+    of the user without cycles are not changed.
 
     Args:
         graph: the graph, see {obj}`uv_lock_graph`.
@@ -397,7 +397,15 @@ def requirement_cycles(graph, groups, *, deps_without_extras):
         if not group.changed:
             ret[name] = groups[name]
             continue
-        if len(group.names) > 1:
+        user_packages = group_nodes(groups[name])
+        added = [p for p in sorted(group.packages) if p not in user_packages]
+        if len(group.names) == 1 and added:
+            warnings.append((
+                "The group '{}' of 'experimental_requirement_cycles' gets " +
+                "the packages {}, because the uv.lock file has a dependency " +
+                "cycle between them and the packages of the group: {}"
+            ).format(name, ", ".join(added), ", ".join(sorted(group.packages))))
+        elif len(group.names) > 1:
             warnings.append((
                 "The groups {} of 'experimental_requirement_cycles' are merged " +
                 "into '{}', because the uv.lock file has a dependency cycle " +

@@ -1,0 +1,25 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/a:[]
+    //_markers:is_sys_platform_linux_or_sys_platform_linux_38a197f_true
+    //b:[] if //_markers:is_sys_platform_linux_or_sys_platform_linux_38a197f_true
+//_libs/b:[]
+    //_markers:is_sys_platform_linux_and_sys_platform_linu_3b236caf_true
+    //c:[] if //_markers:is_sys_platform_linux_and_sys_platform_linu_3b236caf_true
+//_libs/c:[]
+    //c:_no_wheel_for_current_config
+//_markers:is_sys_platform_linux_and_sys_platform_linu_3b236caf_true
+    //_markers:sys_platform_linux_and_sys_platform_linu_3b236caf
+//_markers:is_sys_platform_linux_or_sys_platform_linux_38a197f_true
+    //_markers:sys_platform_linux_or_sys_platform_linux_38a197f
+//_markers:sys_platform_linux_and_sys_platform_linu_3b236caf
+//_markers:sys_platform_linux_or_sys_platform_linux_38a197f
+//a:[]
+    //_libs/a:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//b:[]
+    //_libs/b:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:[]
+    //_libs/c:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64
+    //c:_no_wheel_for_current_config if //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:_no_wheel_for_current_config

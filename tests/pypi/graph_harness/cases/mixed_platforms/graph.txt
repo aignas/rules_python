@@ -1,0 +1,23 @@
+# The dependency graph of the hub, see tests/pypi/graph_harness/README.md.
+# Update with: bazel run //tests/pypi/graph_harness:update
+
+//_libs/a:[]
+    //a:_no_wheel_for_current_config
+//_libs/b:[]
+    //a:[]
+    //c:[]
+//_libs/c:[]
+//_libs/d:[]
+    //d:_no_wheel_for_current_config
+//a:[]
+    //_libs/a:[] if //_config:is_cp312_linux_x86_64
+    //a:_no_wheel_for_current_config if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//a:_no_wheel_for_current_config
+//b:[]
+    //_libs/b:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//c:[]
+    //_libs/c:[] if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_osx_aarch64 or //_config:is_cp312_windows_x86_64
+//d:[]
+    //_libs/d:[] if //_config:is_cp312_osx_aarch64
+    //d:_no_wheel_for_current_config if //_config:is_cp312_linux_aarch64 or //_config:is_cp312_linux_x86_64 or //_config:is_cp312_windows_x86_64
+//d:_no_wheel_for_current_config
