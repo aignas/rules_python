@@ -64,21 +64,35 @@ be automatically added as transitive dependencies of the package. In the
 example above, you'd just put `requirement("useful_dep")` or
 `@pypi//useful_dep`.
 
+The hub repo also has a target for each extra that the lock file requests and a
+target for the package without any extras, in both bzlmod and `WORKSPACE` and
+in the {ref}`unified @pypi hub <unified-pypi-hub>`, but not in the hubs of
+`multi_pip_parse`:
+
+* `@pypi//foo:[x]` is the package with the `x` extra.
+* `@pypi//foo:[]` is the package without any extras.
+* `@pypi//foo` is the package with the extras that the lock file requests for
+  the target platform, like before.
+
+Extra names are normalized like package names, so `async-rest` becomes
+`async_rest`. To use more than one extra, depend on the target of each extra.
+A package in an {attr}`pip.parse.experimental_requirement_cycles` group brings
+the whole group with each of its targets.
+
 If the lock file requests an extra that the package does not provide, e.g.
-`foo[nope]`, a warning that names the hub, or the repository of the wheel if
-there is no hub, is printed when the package is loaded, e.g.
-`WARNING: @pypi: foo 1.0 does not provide the extra 'nope'`, which is how
-`pip` handles the unknown extras. The extras that a package provides are the
-`Provides-Extra` fields of the wheel `METADATA` and the extras that are used in
-the markers of its requirements, e.g. `extra == "socks"`.
+`foo[nope]`, then `@pypi//foo:[nope]` is the same as `@pypi//foo:[]`, because
+an unknown extra does not have any dependencies. A warning that names the hub,
+or the repository of the wheel if there is no hub, is printed when the package
+is loaded, e.g. `WARNING: @pypi: foo 1.0 does not provide the extra 'nope'`,
+which is how `pip` handles the unknown extras. The extras that a package
+provides are the `Provides-Extra` fields of the wheel `METADATA` and the extras
+that are used in the markers of its requirements, e.g. `extra == "socks"`.
 
 When the `requirements.bzl` file is vendored, there is no hub repo and the
 labels returned by the `requirement` helper point to the repositories of the
 wheels. Their `pkg` targets include the extras from the lock file and they
 have the `[]` target and the `[<extra>]` targets for the extras used in the
-lock file and for all of the extras that the package provides. The `[]` target
-is not available for the packages in the `experimental_requirement_cycles`
-groups, because their `pkg` targets point to the group library.
+lock file and for all of the extras that the package provides.
 
 The `[<extra>]` targets depend on the package without extras and add the
 dependencies of the extra, so a package with two extras, e.g. `foo[a,b]`, is

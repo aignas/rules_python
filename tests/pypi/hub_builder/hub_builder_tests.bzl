@@ -156,6 +156,9 @@ def _test_simple(env):
 
     pypi.exposed_packages().contains_exactly(["simple"])
     pypi.group_map().contains_exactly({})
+
+    # A requirements file does not have the extras that each dependency is
+    # requested with.
     pypi.whl_map().contains_exactly({
         "simple": {
             "pypi_315_simple": [
@@ -228,6 +231,54 @@ def _test_uv_lock_only(env):
     pypi.group_map().contains_exactly({})
 
 _tests.append(_test_uv_lock_only)
+
+def _test_uv_lock_extras(env):
+    builder = hub_builder(env)
+    builder.pip_parse(
+        _mock_mctx(
+            os_name = "osx",
+            arch_name = "aarch64",
+            mock_files = {
+                "uv.lock": """{"package":[{"name":"simple","provides-extras":["async-rest","grpc"],"source":{"registry":"https://pypi.org/simple"},"version":"0.0.1","wheels":[{"hash":"sha256:deadbeef","url":"https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl"}]}]}""",
+            },
+        ),
+        _parse(
+            hub_name = "pypi",
+            python_version = "3.15",
+            requirements_lock = None,
+            uv_lock = "uv.lock",
+            target_platforms = ["osx_aarch64", "linux_x86_64"],
+        ),
+    )
+    pypi = builder.build()
+
+    pypi.whl_map().contains_exactly({
+        "simple": {
+            "pypi__simple_py3_none_any_deadbeef": [
+                whl_config_setting(
+                    version = "3.15",
+                    target_platforms = [
+                        "cp315_linux_x86_64",
+                        "cp315_osx_aarch64",
+                    ],
+                    extras = ["async_rest", "grpc"],
+                ),
+            ],
+        },
+    })
+    pypi.whl_libraries().contains_at_least({
+        "pypi__simple_py3_none_any_deadbeef": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "simple-0.0.1-py3-none-any.whl",
+            "index_url": "https://pypi.org/simple/simple",
+            "integrity": "sha256-3q2+7w==",
+            "requirement": "simple[async-rest,grpc]==0.0.1",
+            "urls": ["https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl"],
+        },
+    })
+
+_tests.append(_test_uv_lock_extras)
 
 def _conflicting_uv_lock_failures(env, packages):
     """Run `hub_builder` on conflicting uv.lock packages and verify empty build.
@@ -611,10 +662,14 @@ _tests.append(_test_simple_multiple_requirements)
 
 def _test_simple_extras_vs_no_extras(env):
     sub_tests = {
-        ("osx", "aarch64"): "simple[foo]==0.0.1 --hash=sha256:deadbeef",
-        ("windows", "aarch64"): "simple==0.0.1 --hash=sha256:deadbeef",
+        ("osx", "aarch64"): (
+            "simple[foo]==0.0.1 --hash=sha256:deadbeef",
+            ["foo"],
+        ),
+        ("windows", "aarch64"): ("simple==0.0.1 --hash=sha256:deadbeef", None),
     }
-    for (host_os, host_arch), want_requirement in sub_tests.items():
+    for (host_os, host_arch), want in sub_tests.items():
+        want_requirement, want_extras = want
         builder = hub_builder(env)
         builder.pip_parse(
             mocks.mctx(
@@ -639,7 +694,7 @@ def _test_simple_extras_vs_no_extras(env):
         pypi.whl_map().contains_exactly({
             "simple": {
                 "pypi_315_simple": [
-                    whl_config_setting(version = "3.15"),
+                    whl_config_setting(version = "3.15", extras = want_extras),
                 ],
             },
         })
@@ -705,6 +760,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
                         "cp315_osx_aarch64",
                     ],
                     version = "3.15",
+                    extras = ["foo"],
                 ),
             ],
             "pypi__simple_py3_none_any_deadbeef_windows_aarch64": [
@@ -1880,10 +1936,14 @@ _tests.append(_test_simple_get_index)
 
 def _test_optimum_sys_platform_extra(env):
     sub_tests = {
-        ("osx", "aarch64"): "optimum[onnxruntime]==1.17.1",
-        ("linux", "aarch64"): "optimum[onnxruntime-gpu]==1.17.1",
+        ("osx", "aarch64"): ("optimum[onnxruntime]==1.17.1", ["onnxruntime"]),
+        ("linux", "aarch64"): (
+            "optimum[onnxruntime-gpu]==1.17.1",
+            ["onnxruntime_gpu"],
+        ),
     }
-    for (host_os, host_arch), want_requirement in sub_tests.items():
+    for (host_os, host_arch), want in sub_tests.items():
+        want_requirement, want_extras = want
         builder = hub_builder(
             env,
         )
@@ -1911,7 +1971,7 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
         pypi.whl_map().contains_exactly({
             "optimum": {
                 "pypi_315_optimum": [
-                    whl_config_setting(version = "3.15"),
+                    whl_config_setting(version = "3.15", extras = want_extras),
                 ],
             },
         })
@@ -1981,6 +2041,7 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
                     target_platforms = [
                         "cp315_mylinuxx86_64",
                     ],
+                    extras = ["onnxruntime_gpu"],
                 ),
             ],
             "pypi_315_optimum_myosxaarch64": [
@@ -1989,6 +2050,7 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
                     target_platforms = [
                         "cp315_myosxaarch64",
                     ],
+                    extras = ["onnxruntime"],
                 ),
             ],
         },
@@ -2062,7 +2124,10 @@ optimum[onnxruntime-gpu]==1.17.1 ; sys_platform == 'linux'
     pypi.whl_map().contains_exactly({
         "optimum": {
             "pypi_315_optimum": [
-                whl_config_setting(version = "3.15"),
+                whl_config_setting(
+                    version = "3.15",
+                    extras = ["onnxruntime_gpu"],
+                ),
             ],
         },
     })
