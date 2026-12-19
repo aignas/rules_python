@@ -16,6 +16,7 @@
 and wheels.
 """
 
+load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
 
 EXTRACTED_WHEEL_FILES = "extracted_whl_files"
@@ -48,6 +49,21 @@ def extra_label(extra):
         The target name, e.g. `[extra]`, or `[]` for the base package.
     """
     return "[{}]".format(extra)
+
+def whl_extra_label(extra):
+    """Return the label name for the target with the wheels of an extra.
+
+    The targets are used by the hub repositories to create the `whl` targets
+    and are not meant to be used directly.
+
+    Args:
+        extra: {type}`str` the normalized name of the extra, an empty string
+            means the base package without any extras.
+
+    Returns:
+        The target name, e.g. `_whl[extra]`, or `_whl[]` for the base package.
+    """
+    return WHEEL_FILE_IMPL_LABEL + extra_label(extra)
 
 def requirement_label(tmpl, requirement, *, _fail = fail):
     """Return the label for a requirement given a label template.
@@ -94,43 +110,97 @@ def requirement_label(tmpl, requirement, *, _fail = fail):
 
     return tmpl.format(name, extra_label(extras[0] if extras else ""))
 
-def group_member(spec, _fail = fail):
-    """Normalize a member of a dependency group.
+def _parse_member(spec):
+    # The requirement parser fails on the members that are not valid
+    # requirements.
+    req = pypackaging.requirements.parse(spec)
+    if req.url != None or req.specifier.specs or req.marker_str:
+        return None, (
+            "The members of 'experimental_requirement_cycles' are the " +
+            "package names with optional extras, without a version, a URL " +
+            "or an environment marker: {}"
+        ).format(spec)
+    return req, None
+
+def group_member_error(spec):
+    """Check a member of a dependency group.
 
     Args:
-        spec: {type}`str` the package name, e.g. `Foo`, or the package name
-            with a single extra, e.g. `Foo[Bar]`.
-        _fail: {type}`callable` the failure function, mainly for testing.
+        spec: {type}`str` the member, see {obj}`group_members`. A member that
+            is not a valid requirement fails.
 
     Returns:
-        {type}`str | None` the normalized member, e.g. `foo` or `foo[bar]`, or
-        `None` on failure.
+        {type}`str | None` the error message if the member has a version
+        specifier, a URL or an environment marker, which the members cannot
+        have.
     """
-    name, open_bracket, rest = spec.partition("[")
-    if not open_bracket:
-        if "]" in name:
-            _fail("Invalid group member syntax: {}".format(spec))
-            return None
-        return normalize_name(name.strip())
+    return _parse_member(spec)[1]
 
-    extra, close_bracket, tail = rest.partition("]")
-    if not close_bracket:
-        _fail("Invalid group member syntax: {}".format(spec))
-        return None
-    if "[" in extra:
-        _fail("Invalid group member syntax: {}".format(spec))
-        return None
-    if tail.strip():
-        _fail("Invalid group member syntax: {}".format(spec))
-        return None
+def _split_member(spec):
+    req, error = _parse_member(spec)
+    if error:
+        fail(error)
+    return normalize_name(req.name), [normalize_name(e) for e in req.extras]
 
-    if "," in extra:
-        msg = "Expected at most one extra, list each of them separately: {}"
-        _fail(msg.format(spec))
-        return None
+def group_members(specs):
+    """Normalize the members of a dependency group.
 
-    name = normalize_name(name.strip())
-    extra = normalize_name(extra.strip())
-    if not extra:
-        return name
-    return "{}[{}]".format(name, extra)
+    Args:
+        specs: {type}`list[str]` the members written like requirements, i.e.
+            the package name with optional extras, e.g. `Foo[Bar,Baz]`.
+
+    Returns:
+        {type}`list[str]` the normalized members with a single extra each,
+        e.g. `foo[bar]` and `foo[baz]`.
+    """
+    members = {}
+    for spec in specs:
+        name, extras = _split_member(spec)
+        for extra in extras or [""]:
+            members["{}[{}]".format(name, extra) if extra else name] = None
+    return members.keys()
+
+def group_nodes(members):
+    """Return the members of a dependency group for each package.
+
+    Args:
+        members: {type}`list[str]` the members, see {obj}`group_members`.
+
+    Returns:
+        {type}`dict[str, dict[str, str]]` the normalized package names to
+        the extras that are members, where an empty string is the package
+        without extras. The values are empty strings.
+    """
+    nodes = {}
+    for member in group_members(members):
+        name, extras = _split_member(member)
+        nodes.setdefault(name, {})[extras[0] if extras else ""] = ""
+    return nodes
+
+def group_name_by_package(groups, *, _fail = fail):
+    """Return the group that each package is a member of.
+
+    A package and its extras can only be members of a single group, because
+    the targets of a package use the same group.
+
+    Args:
+        groups: {type}`dict[str, list[str]]` the group names and their
+            members, see {obj}`group_members`.
+        _fail: the function to call on errors, used in tests.
+
+    Returns:
+        {type}`dict[str, str] | None` the normalized package names and the
+        names of their groups, or `None` on errors.
+    """
+    result = {}
+    for group_name, members in groups.items():
+        for package in group_nodes(members):
+            other = result.setdefault(package, group_name)
+            if other != group_name:
+                _fail((
+                    "The package '{}' cannot be in the groups '{}' and '{}' " +
+                    "of 'experimental_requirement_cycles'; merge the groups."
+                ).format(package, other, group_name))
+                return None
+
+    return result

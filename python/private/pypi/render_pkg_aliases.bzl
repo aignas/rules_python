@@ -23,6 +23,7 @@ load(
     ":generate_group_library_build_bazel.bzl",
     "generate_group_library_build_bazel",
 )  # buildifier: disable=bzl-visibility
+load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
 
 NO_MATCH_ERROR_MESSAGE_TEMPLATE = """\
 No matching wheel for current configuration's Python version.
@@ -147,17 +148,25 @@ def render_pkg_aliases(
         fail("The aliases need to be provided as a dict, got: {}".format(type(aliases)))
 
     whl_group_mapping = {}
+    group_extras = {}
     if requirement_cycles:
-        requirement_cycles = {
-            name: [normalize_name(whl_name) for whl_name in whls]
-            for name, whls in requirement_cycles.items()
-        }
+        # The members that are not in the hub are ignored, so that the group
+        # libraries do not depend on the targets that do not exist.
+        packages = {normalize_name(name): None for name in aliases}
+        hub_cycles = {}
+        for name, whls in requirement_cycles.items():
+            hub_cycles[name] = []
+            for member in group_members(whls):
+                if group_nodes([member]).keys()[0] in packages:
+                    hub_cycles[name].append(member)
+        requirement_cycles = hub_cycles
 
-        whl_group_mapping = {
-            whl_name: group_name
-            for group_name, group_whls in requirement_cycles.items()
-            for whl_name in group_whls
-        }
+        whl_group_mapping = group_name_by_package(requirement_cycles)
+        for members in requirement_cycles.values():
+            for whl_name, markers in group_nodes(members).items():
+                # The package without extras is the default member.
+                if markers.keys() != [""]:
+                    group_extras[whl_name] = sorted(markers)
 
     public = ["//visibility:public"]
     if exposed_packages != None:
@@ -182,6 +191,7 @@ def render_pkg_aliases(
             extra_aliases = extra_hub_aliases.get(name, []),
             extras = extras.get(name, []),
             group_name = whl_group_mapping.get(name),
+            group_extras = group_extras.get(name),
             visibility = visibility,
             **kwargs
         ).strip()
@@ -358,3 +368,22 @@ def _non_versioned_platform(p, *, strict = False):
         return p
     else:
         fail("Expected to always have a platform in the form '{{abi}}_{{os}}_{{arch}}', got: {}".format(p))
+
+def available_extras(aliases):
+    """Return the extras that are available in the hub for each package.
+
+    Args:
+        aliases: {type}`dict[str, dict[struct, str]]` the packages to the
+            {obj}`whl_config_setting` instances and the repo names.
+
+    Returns:
+        {type}`dict[str, list[str]]` the sorted extras for each package.
+    """
+    ret = {}
+    for pkg, settings in aliases.items():
+        extras = {}
+        for setting in settings:
+            for extra in setting.extras or []:
+                extras[extra] = None
+        ret[pkg] = sorted(extras)
+    return ret

@@ -97,6 +97,17 @@ def _package_graph(state):
         for name in names
     }
 
+    # The extras of the packages of a group are members as well, so that
+    # their dependencies are in the group library.
+    groups = {}
+    for group_name, group in _groups(names, edges).items():
+        groups[group_name] = []
+        for name in group:
+            groups[group_name].append(name)
+            groups[group_name].extend(
+                ["{}[{}]".format(name, e) for e in provides[name]],
+            )
+
     lock = {}
     for platform in PLATFORMS:
         lock[platform] = {}
@@ -107,7 +118,7 @@ def _package_graph(state):
             else:
                 lock[platform][name] = ""
 
-    return state, packages, lock, _groups(names, edges)
+    return state, packages, lock, groups
 
 def _reachable(edges, start):
     """Return the nodes reachable from `start`.

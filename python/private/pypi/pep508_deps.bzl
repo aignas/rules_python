@@ -18,7 +18,7 @@
 load("@bazel_skylib//lib:types.bzl", "types")
 load("@pypackaging.bzl", "pypackaging")
 load("//python/private:normalize_name.bzl", "normalize_name")
-load(":labels.bzl", "group_member")
+load(":labels.bzl", "group_nodes")
 load(":pep508_evaluate.bzl", "evaluate")
 load(":pep508_requirement.bzl", "requirement")
 
@@ -135,8 +135,9 @@ def deps(
         name: {type}`str` the name of the wheel.
         reqs: {type}`list[struct]` the `Requires-Dist` lines of the METADATA
             file parsed by {obj}`parse_requires_dist`.
-        excludes: {type}`list[str]` what dependencies should we exclude, e.g.
-            `foo` or `foo[bar]`, in the same format as the returned values.
+        excludes: {type}`list[str]` the packages to exclude, which are
+            excluded with all of their extras. The extras and the markers
+            of the values are ignored, e.g. `foo[bar]` excludes `foo`.
         extras: {type}`list[str]` the requested extras to generate targets for.
         keep_extras: {type}`bool` keep the extras of the dependencies, if
             `True`, the dependencies with extras are returned as `foo[bar]`.
@@ -149,6 +150,8 @@ def deps(
         * deps: {type}`list[str]` dependencies to include unconditionally.
         * deps_select: {type}`dict[str, str]` conditional dependencies mapped
           to their PEP 508 environment marker expression.
+        * excluded_extras: {type}`list[str]` dependencies on the extras of the
+          excluded packages, e.g. `foo[bar]`.
 
         The dependencies are normalized names, e.g. `foo`, or normalized names
         with a single extra, e.g. `foo[bar]`, if the dependency is requested
@@ -159,6 +162,7 @@ def deps(
         return struct(
             deps = [],
             deps_select = {},
+            excluded_extras = [],
         )
 
     deps = {}
@@ -166,9 +170,10 @@ def deps(
     name = normalize_name(name)
     want_extras = _resolve_extras(name, reqs, extras, cache.markers)
     include = cache.include
-    excludes = {group_member(x): None for x in excludes}
+    excludes = group_nodes(excludes)
 
     reqs_by_dep = {}
+    excluded_extras = {}
 
     for req in reqs:
         # drop self edges
@@ -178,14 +183,21 @@ def deps(
         if include and req.name_ not in include:
             continue
 
+        if req.name_ in excludes:
+            # The packages are excluded with all of their extras. Only the
+            # requirements that are used with the given extras are reported.
+            if _is_used(req, want_extras, cache.markers):
+                for e in req.extras:
+                    excluded_extras["{}[{}]".format(req.name_, e)] = None
+            continue
+
         if keep_extras and req.extras:
             dep_names = ["{}[{}]".format(req.name_, e) for e in req.extras]
         else:
             dep_names = [req.name_]
 
         for dep in dep_names:
-            if dep not in excludes:
-                reqs_by_dep.setdefault(dep, []).append(req)
+            reqs_by_dep.setdefault(dep, []).append(req)
 
     for dep, dep_reqs in reqs_by_dep.items():
         _add_reqs(
@@ -203,6 +215,7 @@ def deps(
             d: markers
             for d, markers in sorted(deps_select.items())
         },
+        excluded_extras = sorted(excluded_extras),
     )
 
 def _add(deps, deps_select, dep, markers = None):
@@ -983,6 +996,30 @@ def _render(condition):
     if len(terms) == 1:
         return terms[0]
     return " and ".join(["({})".format(m) for m in terms])
+
+def _is_used(req, extras, results):
+    """Check if the requirement is used with any of the wanted extras.
+
+    Args:
+        req: {type}`struct` the parsed requirement.
+        extras: {type}`dict[str, list[struct]]` the conditions under which
+            each extra is wanted, see `_resolve_extras`.
+        results: {type}`dict[tuple[str, str], bool | str]` the cache of the
+            marker results, see {obj}`deps_cache`.
+
+    Returns:
+        {type}`bool` whether the marker of the requirement can hold on any
+        platform for any of the wanted extras.
+    """
+    for x, conditions in extras.items():
+        when = _evaluate(req, x, results)
+        if when == None:
+            continue
+        for condition in conditions:
+            if _and(condition, when) != None:
+                return True
+
+    return False
 
 def _add_reqs(deps, deps_select, dep, reqs, *, extras, results):
     """Add a dependency's requirements to `deps` or `deps_select`.

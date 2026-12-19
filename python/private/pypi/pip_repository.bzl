@@ -24,6 +24,7 @@ load("//python/private:text_util.bzl", "render")
 load(":attrs.bzl", "use_isolated")
 load(":default_platforms.bzl", "default_platforms")
 load(":hash.bzl", "hash")
+load(":labels.bzl", "group_members", "group_name_by_package", "group_nodes")
 load(":parse_requirements.bzl", "host_platform", "parse_requirements", "select_requirement")
 load(":pep508_env.bzl", "env")
 load(":pep508_requirement.bzl", parse_requirement = "requirement")
@@ -213,17 +214,9 @@ def _pip_repository_impl(rctx):
         for name, deps in rctx.attr.experimental_requirement_cycles.items()
     }
 
-    # Check for conflicts between cycles _before_ we normalize package names so
-    # that reported errors use the names the user specified
-    for i in range(len(requirement_cycles)):
-        left_group = requirement_cycles.keys()[i]
-        left_deps = requirement_cycles.values()[i]
-        for j in range(len(requirement_cycles) - (i + 1)):
-            right_deps = requirement_cycles.values()[1 + i + j]
-            right_group = requirement_cycles.keys()[1 + i + j]
-            for d in left_deps:
-                if d in right_deps:
-                    fail("Error: Requirement %s cannot be repeated between cycles %s and %s; please merge the cycles." % (d, left_group, right_group))
+    # Check for conflicts between cycles, a package and its extras can only be
+    # in a single cycle.
+    group_name_by_package(requirement_cycles)
 
     # And normalize the names as used in the cycle specs
     #
@@ -232,10 +225,14 @@ def _pip_repository_impl(rctx):
     # platform-conditional requirements. Otherwise we'll blindly generate a
     # label referencing a package which may not be installed on the current
     # platform.
-    requirement_cycles = {
-        normalize_name(name): sorted([normalize_name(d) for d in group if normalize_name(d) in bzl_packages])
-        for name, group in requirement_cycles.items()
-    }
+    locked_cycles = {}
+    for name, group in requirement_cycles.items():
+        members = []
+        for member in group_members(group):
+            if group_nodes([member]).keys()[0] in bzl_packages:
+                members.append(member)
+        locked_cycles[normalize_name(name)] = sorted(members)
+    requirement_cycles = locked_cycles
 
     imports = [
         # NOTE: Maintain the order consistent with `buildifier`
@@ -297,10 +294,12 @@ def _pip_repository_impl(rctx):
             "config.bzl",
             rctx.attr._config_template,
             substitutions = {
+                # The extras of each package that are available in the hub
+                # for the spoke repositories.
                 "%%PACKAGES%%": render.dict({
-                    pkg: None
+                    pkg: sorted(selected_extras.get(pkg, []))
                     for pkg in bzl_packages
-                }, value_repr = lambda x: "None"),
+                }, value_repr = render.list),
             },
         )
         config_repo_template = repr(rctx.attr.name)

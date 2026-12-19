@@ -35,6 +35,7 @@ load("@bazel_skylib//lib:selects.bzl", "selects")
 load("@bazel_skylib//lib:types.bzl", "types")
 load("//python:py_library.bzl", "py_library")
 load("//python/private:common_labels.bzl", "labels")
+load("//python/private:normalize_name.bzl", "normalize_name")
 load("//python/private:text_util.bzl", "render")
 load(
     ":labels.bzl",
@@ -49,6 +50,7 @@ load(
     "WHEEL_FILE_IMPL_LABEL",
     "WHEEL_FILE_PUBLIC_LABEL",
     "extra_label",
+    "whl_extra_label",
 )
 load(":unavailable_package.bzl", "unavailable_package")
 
@@ -92,6 +94,7 @@ def pkg_aliases(
         name,
         actual,
         group_name = None,
+        group_extras = None,
         extra_aliases = None,
         extras = [],
         target_platforms = {},
@@ -111,6 +114,10 @@ def pkg_aliases(
             the aliases to point to mapping to repositories. The keys are passed
             to bazel skylib's `selects.with_or`, so they can be tuples as well.
         group_name: {type}`str` The group name that the pkg belongs to.
+        group_extras: {type}`list[str] | None` The members of the group in
+            this package, where an empty string is the package without extras
+            and the other values are the extras, e.g. `["", "bar"]`. Defaults
+            to the package without extras if `group_name` is set.
         extra_aliases: {type}`list[str]` The extra aliases to be created.
         extras: {type}`list[str]` The requested extras of the package when
             `actual` is the name of a single repo. When `actual` is a dict, the
@@ -121,6 +128,14 @@ def pkg_aliases(
             any configuration that has no repo in `actual`.
         **kwargs: extra kwargs to pass to {bzl:obj}`get_config_settings`.
     """
+    if not group_name:
+        group_extras = []
+    else:
+        # The group libraries are named with the normalized group name.
+        group_name = normalize_name(group_name)
+        if group_extras == None:
+            group_extras = [""]
+
     _native = kwargs.pop("native", native)
     rules = kwargs.pop("rules", struct(
         py_library = py_library,
@@ -134,13 +149,7 @@ def pkg_aliases(
     )
 
     extras_by_setting = _extras_by_setting(actual, extras)
-    if group_name:
-        whl_target = WHEEL_FILE_IMPL_LABEL
-    else:
-        whl_target = WHEEL_FILE_PUBLIC_LABEL
-
     target_names = {
-        WHEEL_FILE_PUBLIC_LABEL: whl_target,
         DATA_LABEL: DATA_LABEL,
         DIST_INFO_LABEL: DIST_INFO_LABEL,
         EXTRACTED_WHEEL_FILES: EXTRACTED_WHEEL_FILES,
@@ -227,20 +236,72 @@ def pkg_aliases(
             **kwargs
         )
 
-    if group_name:
-        _native.alias(
-            name = WHEEL_FILE_PUBLIC_LABEL,
-            actual = "//_groups:{}_whl".format(group_name),
+    for kind in _kinds(rules = rules, native = _native):
+        _pkg_targets(
+            actual = actual,
+            extras_by_setting = extras_by_setting,
+            group_name = group_name,
+            group_extras = group_extras,
+            kind = kind,
+            native = _native,
+            select = select,
         )
 
-    _pkg_targets(
-        actual = actual,
-        extras_by_setting = extras_by_setting,
-        group_name = group_name,
-        native = _native,
-        rules = rules,
-        select = select,
-    )
+def _kinds(*, rules, native):
+    """Return the kinds of the targets of a package: libraries and wheels.
+
+    The wheels have the same targets as the libraries, so that `whl` has the
+    wheels of what `pkg` brings.
+
+    Args:
+        rules: the rules, see {obj}`pkg_aliases`.
+        native: the `native` module.
+
+    Returns:
+        {type}`list[struct]` the kinds.
+    """
+    return [
+        struct(
+            public = PY_LIBRARY_PUBLIC_LABEL,
+            label = extra_label,
+            attrs = {},
+            member_label = lambda extra: "_" + extra_label(extra),
+            library = lambda name, deps, visibility: rules.py_library(
+                name = name,
+                deps = deps,
+                visibility = visibility,
+            ),
+            combine = lambda name, deps, public = False: _py_library(
+                rules,
+                name,
+                deps,
+            ),
+        ),
+        struct(
+            public = WHEEL_FILE_PUBLIC_LABEL,
+            label = whl_extra_label,
+            member_label = lambda extra: (
+                WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
+            ),
+            # Only `whl` is public, the targets of the extras are internal.
+            attrs = {"visibility": ["//visibility:private"]},
+            # The targets are also `data`, because a `filegroup` does not
+            # forward the `data` runfiles of its `srcs` without
+            # `--incompatible_filegroup_runfiles_for_data`.
+            library = lambda name, deps, visibility: native.filegroup(
+                name = name,
+                srcs = deps,
+                data = deps,
+                visibility = visibility,
+            ),
+            combine = lambda name, deps, public = False: native.filegroup(
+                name = name,
+                srcs = deps,
+                data = deps,
+                **({} if public else {"visibility": ["//visibility:private"]})
+            ),
+        ),
+    ]
 
 def _extras_by_setting(aliases, extras):
     """Return the requested extras for each config setting label.
@@ -276,10 +337,10 @@ def _extras_by_setting(aliases, extras):
 
     return ret
 
-def _all_extras(extras_by_setting):
+def _all_extras(extras_by_setting, group_extras = []):
     ret = {}
-    for extras in extras_by_setting.values():
-        ret.update({e: None for e in extras})
+    for extras in list(extras_by_setting.values()) + [group_extras]:
+        ret.update({e: None for e in extras if e})
     return sorted(ret)
 
 def _pkg_targets(
@@ -287,8 +348,9 @@ def _pkg_targets(
         actual,
         extras_by_setting,
         group_name,
+        group_extras,
+        kind,
         native,
-        rules,
         select):
     """Create the `pkg`, `[]` and `[<extra>]` targets.
 
@@ -307,13 +369,7 @@ def _pkg_targets(
             extra = ""
         if repo in _LOCAL_TARGETS:
             return repo
-        return "@{}//:{}".format(repo, extra_label(extra))
-
-    def _with_extra(setting, repo, extra):
-        # The target of the extra if the platform requests it.
-        if extra in extras_by_setting.get(setting, ()):
-            return [_target(setting, repo, extra)]
-        return []
+        return "@{}//:{}".format(repo, kind.label(extra))
 
     def _requested(setting, repo, extra_target):
         # The targets of the extras that are requested on the platform, or
@@ -325,48 +381,39 @@ def _pkg_targets(
         return ret or [extra_target(setting, repo, "")]
 
     def _group_target(_setting, _repo, extra):
-        # The targets of the extras add the group library, which is the
-        # package without extras.
-        return ":" + extra_label(extra) if extra else group
+        # The targets of a package in a group add the group library.
+        return ":" + kind.label(extra)
 
-    group = "//_groups:{}_{}".format(group_name, PY_LIBRARY_PUBLIC_LABEL)
-    for extra in [""] + _all_extras(extras_by_setting):
-        targets = _select_or_default(
-            {s: _target(s, repo, extra) for s, repo in actual.items()},
-            select,
+    if group_extras:
+        _group_targets(
+            actual = actual,
+            all_extras = _all_extras(extras_by_setting, group_extras),
+            target = _target,
+            group_name = group_name,
+            group_extras = group_extras,
+            kind = kind,
+            select = select,
         )
-        if not group_name:
-            native.alias(name = extra_label(extra), actual = targets)
-        elif not extra:
-            # The group library uses the targets of the whl repositories with
-            # the extras from the lock file.
-            _requested_targets(
-                name = "_" + PY_LIBRARY_PUBLIC_LABEL,
-                targets = {
-                    s: _requested(s, repo, _target)
+    else:
+        for extra in [""] + _all_extras(extras_by_setting):
+            native.alias(
+                name = kind.label(extra),
+                actual = _select_or_default({
+                    s: _target(s, repo, extra)
                     for s, repo in actual.items()
-                },
-                visibility = ["//_groups:__subpackages__"],
-                native = native,
-                rules = rules,
-                select = select,
+                }, select),
+                **kind.attrs
             )
-            native.alias(name = extra_label(extra), actual = group)
-        else:
-            _py_library(rules, extra_label(extra), _select_or_default({
-                s: [group] + _with_extra(s, repo, extra)
-                for s, repo in actual.items()
-            }, select))
 
-    pkg_target = _group_target if group_name else _target
+    pkg_target = _group_target if group_extras else _target
     _requested_targets(
-        name = PY_LIBRARY_PUBLIC_LABEL,
+        name = kind.public,
         targets = {
             s: _requested(s, repo, pkg_target)
             for s, repo in actual.items()
         },
+        kind = kind,
         native = native,
-        rules = rules,
         select = select,
     )
 
@@ -374,32 +421,23 @@ def _select_or_default(values, select):
     """Return the value of the default condition if it is the only one."""
     return values[_DEFAULT] if values.keys() == [_DEFAULT] else select(values)
 
-def _requested_targets(
-        *,
-        name,
-        targets,
-        native,
-        rules,
-        select,
-        visibility = None):
+def _requested_targets(*, name, targets, kind, native, select):
     """Create the target of the requested extras on each platform.
 
     It is an alias to the target of the requested extra or of the package
     without extras, so that the target that it points to is used directly.
-    If two or more extras are requested on a platform, e.g. `[a,b]`, it is a
-    library that depends on the targets of the extras, because there are no
-    targets for the combinations of the extras.
+    If two or more extras are requested on a platform, e.g. `[a,b]`, it
+    combines the targets of the extras, because there are no targets for the
+    combinations of the extras.
 
     Args:
         name: {type}`str` The name of the target.
         targets: {type}`dict[str, list[str]]` The targets of the requested
             extras for each config setting.
+        kind: {type}`struct` The kind of the targets, see `pkg_aliases`.
         native: {type}`struct` The `native` module.
-        rules: {type}`struct` The rules to create the targets with.
         select: {type}`callable` The `select` function.
-        visibility: {type}`list[str] | None` The visibility of the target.
     """
-    kwargs = {"visibility": visibility} if visibility else {}
     unique = {}
     for deps in targets.values():
         unique[tuple(deps)] = None
@@ -407,23 +445,22 @@ def _requested_targets(
     if len(unique) == 1:
         deps = list(unique.keys()[0])
         if len(deps) == 1:
-            native.alias(name = name, actual = deps[0], **kwargs)
+            native.alias(name = name, actual = deps[0])
         else:
-            _py_library(rules, name, deps, **kwargs)
+            kind.combine(name, deps, public = True)
         return
 
     for deps in targets.values():
         if len(deps) > 1:
-            _py_library(rules, name, select(targets), **kwargs)
+            kind.combine(name, select(targets), public = True)
             return
 
     native.alias(
         name = name,
         actual = select({s: deps[0] for s, deps in targets.items()}),
-        **kwargs
     )
 
-def _py_library(rules, name, deps, **kwargs):
+def _py_library(rules, name, deps):
     rules.py_library(
         name = name,
         # Like in the whl repositories, the sources are the default outputs,
@@ -431,8 +468,50 @@ def _py_library(rules, name, deps, **kwargs):
         srcs = [":" + PY_SRCS_LABEL],
         deps = deps,
         precompile = "disabled",
-        **kwargs
     )
+
+def _group_targets(
+        *,
+        actual,
+        all_extras,
+        target,
+        group_name,
+        group_extras,
+        kind,
+        select):
+    """Create the `pkg`, `[]` and `[<extra>]` targets of a package in a group.
+
+    The targets of the package in the whl repositories do not depend on any
+    package of the group on any platform, so that no branch of the `select`
+    expressions, which `bazel query` uses, has a cycle. The group library
+    depends on the `_pkg` target of each package, which has the members of
+    the group in this package. On the platforms that the package has no
+    wheel for, the member is the incompatible unavailable package target, so
+    the whole group is incompatible there, see {ref}`unavailable-packages`.
+    All of the public targets are the target of the whl repository together
+    with the group library.
+    """
+    group = "//_groups:{}_{}".format(group_name, kind.public)
+
+    member_deps = []
+    for extra in sorted(group_extras):
+        member = kind.member_label(extra)
+        kind.library(member, _select_or_default({
+            s: [target(s, repo, extra)]
+            for s, repo in actual.items()
+        }, select), ["//visibility:private"])
+        member_deps.append(":" + member)
+
+    kind.library("_" + kind.public, member_deps, ["//_groups:__subpackages__"])
+
+    targets = {}
+    for extra in [""] + all_extras:
+        targets[kind.label(extra)] = {
+            s: [group, target(s, repo, extra)]
+            for s, repo in actual.items()
+        }
+    for name, deps in targets.items():
+        kind.combine(name, _select_or_default(deps, select))
 
 def _config_settings(actual):
     """Flatten and sort the config setting labels from `actual`.

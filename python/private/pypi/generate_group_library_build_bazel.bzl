@@ -22,6 +22,9 @@ load(
     "PY_LIBRARY_PUBLIC_LABEL",
     "WHEEL_FILE_IMPL_LABEL",
     "WHEEL_FILE_PUBLIC_LABEL",
+    "extra_label",
+    "group_nodes",
+    "whl_extra_label",
 )
 
 _PRELUDE = """\
@@ -59,8 +62,8 @@ def group_library(repo_prefix, group_name, group_members):
     Args:
         repo_prefix: str; the pip_parse repo prefix.
         group_name: str; the name which the user provided for the dep group.
-        group_members: list[str]; the names of the _packages_ (not repositories)
-          which make up the group.
+        group_members: list[str]; the members of the group, see
+          {obj}`group_members`.
 
     Returns:
         A struct with the `name` of the group, which is the prefix of the
@@ -68,45 +71,59 @@ def group_library(repo_prefix, group_name, group_members):
         the `filegroup` and the `visibility` of both.
     """
 
-    group_members = sorted(group_members)
+    nodes = group_nodes(group_members)
+    packages = sorted(nodes)
 
     if repo_prefix:
-        lib_dependencies = [
-            "@%s%s//:%s" % (repo_prefix, normalize_name(d), PY_LIBRARY_IMPL_LABEL)
-            for d in group_members
-        ]
-        whl_file_deps = [
-            "@%s%s//:%s" % (repo_prefix, normalize_name(d), WHEEL_FILE_IMPL_LABEL)
-            for d in group_members
-        ]
+        # Without a hub the group library depends on the targets of the
+        # members in the whl repositories.
+        lib_dependencies = []
+        whl_file_deps = []
+        for package in packages:
+            for extra in sorted(nodes[package]):
+                lib_label = PY_LIBRARY_IMPL_LABEL
+                whl_label = WHEEL_FILE_IMPL_LABEL
+                if extra:
+                    lib_label = "_" + extra_label(extra)
+                    whl_label = "_" + whl_extra_label(extra)
+                lib_dependencies.append("@%s%s//:%s" % (
+                    repo_prefix,
+                    package,
+                    lib_label,
+                ))
+                whl_file_deps.append("@%s%s//:%s" % (
+                    repo_prefix,
+                    package,
+                    whl_label,
+                ))
         visibility = [
-            "@%s%s//:__pkg__" % (repo_prefix, normalize_name(d))
-            for d in group_members
+            "@%s%s//:__pkg__" % (repo_prefix, package)
+            for package in packages
         ]
     else:
+        # The hub has a target for each package with its members.
         lib_dependencies = [
-            "//%s:%s" % (normalize_name(d), PY_LIBRARY_IMPL_LABEL)
-            for d in group_members
+            "//%s:%s" % (package, PY_LIBRARY_IMPL_LABEL)
+            for package in packages
         ]
         whl_file_deps = [
-            "//%s:%s" % (normalize_name(d), WHEEL_FILE_IMPL_LABEL)
-            for d in group_members
+            "//%s:%s" % (package, WHEEL_FILE_IMPL_LABEL)
+            for package in packages
         ]
         visibility = ["//:__subpackages__"]
 
     return struct(
-        # str: normalized group name used as target prefix.
+        # str: the prefix of the names of the targets of the group.
         name = normalize_name(group_name),
-        # list[str]: implementation library labels for group members.
+        # list[str]: the labels of the members of the `py_library`.
         lib_deps = lib_dependencies,
-        # list[str]: implementation wheel filegroup labels for group members.
+        # list[str]: the labels of the members of the `filegroup`.
         whl_deps = whl_file_deps,
-        # list[str]: visibility labels for the generated group targets.
+        # list[str]: the visibility of the targets.
         visibility = visibility,
     )
 
-def _generate_group_libraries(repo_prefix, group_name, group_members):
-    lib = group_library(repo_prefix, group_name, group_members)
+def _generate_group_libraries(lib):
     return _GROUP_TEMPLATE.format(
         name = lib.name,
         whl_public_label = WHEEL_FILE_PUBLIC_LABEL,
@@ -130,8 +147,9 @@ def generate_group_library_build_bazel(
     """
 
     content = [_PRELUDE]
-
     for group_name, group_members in groups.items():
-        content.append(_generate_group_libraries(repo_prefix, group_name, group_members))
+        content.append(_generate_group_libraries(
+            group_library(repo_prefix, group_name, group_members),
+        ))
 
     return "\n\n".join(content)
