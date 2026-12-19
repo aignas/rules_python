@@ -347,6 +347,8 @@ def _mocks(graph, package):
         py_library = _py_library,
         # function: mock `env_marker_setting` recording marker expressions.
         env_marker_setting = _env_marker_setting,
+        # function: records the warnings into `graph`.
+        warn = graph.warnings.append,
         # function: mock `select` preserving all branch conditions.
         select = _select,
     )
@@ -384,6 +386,7 @@ def _whl_library(
         name = "{}-{}-py3-none-any.whl".format(name, version),
         metadata_name = name,
         requires_dist = pkg.requires_dist,
+        provides_extra = pkg.provides_extra,
         # The extras are passed to the whl repositories.
         extras = list(extras),
         include = all_locked.keys(),
@@ -482,6 +485,9 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         settings = {},
         # dict[str, str]: whl repository labels mapped to package names.
         repos = {},
+        # list[str]: the warnings that are printed when the targets are
+        # created.
+        warnings = [],
         # dict[str, dict[str, struct]]: normalized package names mapped to
         # version metadata structs.
         versions = versions,

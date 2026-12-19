@@ -16,6 +16,12 @@
 
 load("//python/private:text_util.bzl", "render")
 
+def _render_provides_extra(extras):
+    # `None` means that the extras that the package provides are not known.
+    if extras == None:
+        return "None"
+    return render.list(extras)
+
 _RENDER = {
     "copy_executables": render.dict,
     "copy_files": render.dict,
@@ -25,6 +31,7 @@ _RENDER = {
     "extras": render.list,
     "group_deps": render.list,
     "include": str,
+    "provides_extra": _render_provides_extra,
     "repo": lambda maybe_label: repr(str(maybe_label)),
     "requires_dist": render.list,
     "srcs_exclude": render.list,
@@ -57,6 +64,7 @@ def generate_whl_library_build_bazel(
         config_load,
         purl = None,
         requires_dist = [],
+        extras = [],
         **kwargs):
     """Generate a BUILD file for an unzipped Wheel
 
@@ -67,6 +75,7 @@ def generate_whl_library_build_bazel(
         purl: {type}`dict[str, str] | None` The fields of the PyPI PURL passed
             to {obj}`whl_package_metadata`.
         requires_dist: {type}`list[str]` The list of dependencies from the METADATA file.
+        extras: {type}`list[str]` The list of requested extras.
         **kwargs: Extra args serialized to be passed to the
             {obj}`whl_library_targets`.
 
@@ -86,6 +95,8 @@ def generate_whl_library_build_bazel(
         "pypi_version={}".format(metadata_version),
     ]
     kwargs["tags"] = tags
+    if extras:
+        kwargs["extras"] = extras
 
     if not requires_dist:
         # no deps, we can leave the extra loads out

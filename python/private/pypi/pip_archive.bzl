@@ -373,7 +373,7 @@ pip_archive_attrs = {
         mandatory = True,
         doc = """
 Python requirement string describing the package to download or build with
-`pip`.
+`pip`. The extras are used in the same way as in {obj}`whl_archive`.
 """,
     ),
 }
