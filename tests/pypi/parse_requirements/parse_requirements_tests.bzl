@@ -190,7 +190,7 @@ def parse_requirements(debug = False, ctx = None, printer = None, **kwargs):
 
 def _src(**kwargs):
     """Return a src of a requirement with the default fields."""
-    return struct(**({"deps": None} | kwargs))
+    return struct(**({"deps": None, "marker": ""} | kwargs))
 
 def _test_simple(env):
     """Test basic parsing of a single ``requirements_lock`` file."""
@@ -1169,7 +1169,7 @@ def _test_uv_lock_consistent(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo[extra]==0.0.1",
@@ -1198,7 +1198,7 @@ def _test_uv_lock_primary_source(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1232,7 +1232,7 @@ def _test_uv_lock_url_sdist(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     # Not `foo==0.0.1`: pip would prefer a wheel of that
@@ -1476,7 +1476,7 @@ def _test_uv_lock_non_sha256_hash(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1505,7 +1505,7 @@ def _test_uv_lock_primary_source_multiple_versions(env):
             is_exposed = True,
             is_multiple_versions = True,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1516,7 +1516,7 @@ def _test_uv_lock_primary_source_multiple_versions(env):
                     yanked = None,
                     deps = {},
                 ),
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.2",
@@ -1545,7 +1545,7 @@ def _test_uv_lock_primary_source_with_extras(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo[extra]==0.0.1",
@@ -1574,7 +1574,7 @@ def _test_uv_lock_primary_source_includes_virtual(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1624,7 +1624,7 @@ def _test_uv_lock_cross_consistent(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo[extra]==0.0.1",
@@ -1653,7 +1653,7 @@ def _test_uv_lock_vcs_entry(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo @ git+https://github.com/org/foo@deadbeef",
@@ -1682,7 +1682,7 @@ def _test_uv_lock_vcs_entry_subdirectory(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo @ git+https://github.com/org/mono.git@0123abcd#subdirectory=python/foo",
@@ -1711,7 +1711,7 @@ def _test_uv_lock_rules_python_pkg_not_skipped(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "rules_python",
                     extra_pip_args = [],
                     requirement_line = "rules_python==0.0.1",
@@ -1745,7 +1745,7 @@ def _test_uv_lock_no_consistency_check(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1774,7 +1774,7 @@ def _test_uv_lock_multiple_packages(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "bar",
                     extra_pip_args = [],
                     requirement_line = "bar==0.0.1",
@@ -1793,7 +1793,7 @@ def _test_uv_lock_multiple_packages(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1823,7 +1823,7 @@ def _test_uv_lock_with_extra_pip_args(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = ["--index-url=example.org"],
                     requirement_line = "foo==0.0.1",
@@ -1856,7 +1856,7 @@ def _test_uv_lock_multi_os_with_requirements(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1885,7 +1885,7 @@ def _test_uv_lock_extras_optional_deps(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo[extra1,extra2]==0.0.1",
@@ -1914,7 +1914,7 @@ def _test_uv_lock_extras_dep_edge(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "bar",
                     extra_pip_args = [],
                     requirement_line = "bar[extra1]==0.0.2",
@@ -1933,7 +1933,7 @@ def _test_uv_lock_extras_dep_edge(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -1969,7 +1969,7 @@ def _test_uv_lock_wheel_dedup_single_version(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo==0.0.1",
@@ -2026,6 +2026,7 @@ def _test_uv_lock_wheel_dedup_resolution_markers(env):
                     url = "https://files.pythonhosted.org/packages/foo-0.0.1-cp39-cp39-manylinux_2_17_x86_64.whl",
                     yanked = None,
                     deps = {},
+                    marker = "sys_platform == 'linux'",
                 ),
                 struct(
                     distribution = "foo",
@@ -2037,6 +2038,7 @@ def _test_uv_lock_wheel_dedup_resolution_markers(env):
                     url = "https://files.pythonhosted.org/packages/foo-0.0.2-cp39-cp39-macosx_11_0_arm64.whl",
                     yanked = None,
                     deps = {},
+                    marker = "sys_platform == 'darwin'",
                 ),
             ],
         ),
@@ -2056,7 +2058,7 @@ def _test_uv_lock_requires_dist_extras(env):
             is_exposed = True,
             is_multiple_versions = False,
             srcs = [
-                struct(
+                _src(
                     distribution = "foo",
                     extra_pip_args = [],
                     requirement_line = "foo[all]==0.0.1",

@@ -180,9 +180,17 @@ def uv_lock_entries(uv_lock, *, all_platforms, platforms, logger):
             sdist = sdist,
             direct_requirement = _uv_lock_git_requirement(git) if git else "",
             deps = _uv_lock_entry_deps(pkg),
+            marker = _uv_lock_resolution_marker(pkg),
         ))
 
     return entries
+
+def _uv_lock_resolution_marker(pkg):
+    """Return the marker of the platforms that a forked package is for."""
+    markers = pkg.get("resolution-markers", [])
+    if len(markers) < 2:
+        return "".join(markers)
+    return " or ".join(["({})".format(m) for m in markers])
 
 def _uv_lock_entry_deps(pkg):
     """Get the dependency edges of a uv.lock package.

@@ -357,8 +357,10 @@ def _package_srcs(
                     digest = dist.digest,
                     url = dist.url,
                     yanked = dist.yanked,
-                    # The requirements files have no dependency edges.
+                    # The requirements files have no dependency edges and
+                    # no markers of the platforms of the lock entries.
                     deps = None,
+                    marker = "",
                 ),
             )
 

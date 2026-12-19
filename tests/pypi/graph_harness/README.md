@@ -125,14 +125,14 @@ each file says what it is for:
 |------|----------------|
 | `extras_chain` | a chain of extras `a[x] -> b[y] -> c[z] -> d` and an extra that nothing requests |
 | `self_extras` | extras that request the extras of their own package, a cycle `p[a] <-> p[b]` and a base that requests its own extra |
-| `cycle_group` | a cycle in an `experimental_requirement_cycles` group and a cycle without a group |
+| `cycle_group` | a cycle in an `experimental_requirement_cycles` group and a cycle that the hub groups |
 | `markers` | one marker written in two ways, a marker that is always true and one that is always false |
 | `forked_versions` | `resolution-markers` with two versions of a package, the `_v<n>` variants |
 | `mixed_platforms` | packages with the wheels of only one platform |
 
-The cycle `c <-> d[x]` of `cycle_group` is not in a group, so its golden file
-has the cycle: the query of the graph works, but building `c` or `d` fails
-until the hub detects the cycles of the `uv.lock` file.
+The cycle `c <-> d[x]` of `cycle_group` is not in a group of the user, so the
+hub finds it and puts it in the group `c`, which is named after its first
+package.
 
 ## Sources of the trimmed cases
 
