@@ -143,8 +143,8 @@ def _pypi_cache_get_locked(self, pkg, digests, indexes, *, fact_url = None):
         digests: {type}`list[str]` The locked `<algo>:<digest>` hashes.
         indexes: {type}`list[str]` The configured indexes. The facts of the
             first index that has a hash are used.
-        fact_url: {type}`callable | None` returns the URL of an index that
-            keys the facts, e.g. the resolved index URL template.
+        fact_url: {type}`callable | None` returns the URL that keys the facts
+            of an index, e.g. the resolved URL without the userinfo.
 
     Returns:
         {type}`dict[str, struct]` mapping each stored digest to a struct with
@@ -196,8 +196,8 @@ def _pypi_cache_set_locked(self, pkg, digest, dist, *, fact_url = None):
         dist: {type}`struct` Distribution details with `index_url` (index URL
             template), `url` (absolute, or relative to the package page on
             `index_url` or its host origin), `filename`, and `yanked`.
-        fact_url: {type}`callable | None` returns the URL of an index that
-            keys the facts, e.g. the resolved index URL template.
+        fact_url: {type}`callable | None` returns the URL that keys the facts
+            of an index, e.g. the resolved URL without the userinfo.
     """
     if not self._facts:
         return

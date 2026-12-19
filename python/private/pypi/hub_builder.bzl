@@ -824,17 +824,17 @@ def _create_whl_repos(
         for mod, whl_name in pip_attr.whl_modifications.items():
             whl_modifications[normalize_name(whl_name)] = mod
 
-    envsubst = pip_attr.envsubst
+    whl_envsubst = pip_attr.envsubst
     if self._get_index_urls.get(python_version):
         # The index URL is passed to the repositories unresolved, so they need
         # all of the env vars that are used to resolve it.
-        envsubst = combined_envsubst
+        whl_envsubst = combined_envsubst
 
     common_args = _common_args(
         self,
         module_ctx,
         pip_attr = pip_attr,
-        envsubst = envsubst,
+        whl_envsubst = whl_envsubst,
     )
 
     for whl in requirements_by_platform:
@@ -864,7 +864,7 @@ def _create_whl_repos(
                 repo = repo,
             )
 
-def _common_args(self, module_ctx, *, pip_attr, envsubst):
+def _common_args(self, module_ctx, *, pip_attr, whl_envsubst):
     # Construct args separately so that the lock file can be smaller and does not include unused
     # attrs.
     whl_library_args = dict(
@@ -877,7 +877,7 @@ def _common_args(self, module_ctx, *, pip_attr, envsubst):
         download_only = pip_attr.download_only,
         enable_implicit_namespace_pkgs = pip_attr.enable_implicit_namespace_pkgs,
         environment = pip_attr.environment,
-        envsubst = envsubst,
+        envsubst = whl_envsubst,
         pip_data_exclude = pip_attr.pip_data_exclude,
     )
 

@@ -416,9 +416,10 @@ def _locked_result(
     Returns:
         {type}`struct` the same as the values of {obj}`simpleapi_download`.
         The `index_url` is the package page on the first index that serves a
-        found hash. The URLs of the files from the other indexes or from an
-        index URL template are made absolute with the resolved package page,
-        because a template is not a valid base URL.
+        found hash. The URLs of the files from the other indexes are made
+        absolute with their resolved package page. The URLs of the primary
+        index stay relative, so that the repositories resolve an index URL
+        template and its credentials when they download the files.
     """
     primary = indexes[0]
     used = {dist.index_url: True for dist in found.values()}
@@ -433,10 +434,14 @@ def _locked_result(
     for digest, locked in found.items():
         cache.set_locked(pkg, digest, locked, fact_url = fact_url)
         url = locked.url
-        page_url = _page_url(locked.index_url, pkg)
-        resolved = resolve_url(page_url)
-        if locked.index_url != primary or resolved != page_url:
-            url = urllib.absolute_url(resolved, url)
+        if locked.index_url != primary:
+            # The URL is relative to another index than the returned one.
+            # The resolved URL is needed, because a template is not a valid
+            # base URL.
+            url = urllib.absolute_url(
+                resolve_url(_page_url(locked.index_url, pkg)),
+                url,
+            )
 
         version = hashes[digest]
         dist = struct(
@@ -451,7 +456,7 @@ def _locked_result(
             # str: PEP 658 metadata sha256 (empty for locked facts).
             metadata_sha256 = "",
             # str: distribution URL, absolute or relative to `index_url` (or
-            # its host origin) when served by a non-template primary index.
+            # its host origin) when served by the primary index.
             url = url,
             # str | None: yank reason if yanked, else None.
             yanked = locked.yanked,
