@@ -150,22 +150,26 @@ _cases_repo = repository_rule(
     doc = "The `genquery` targets of the dependency graphs of the hubs.",
 )
 
-def _graph_harness_impl(module_ctx):
+def _create_hubs(module_ctx):
+    """Create the hubs and their dummy whl repositories."""
     mods = parse_modules(
         module_ctx,
         enable_pipstar_extract = rp_config.bazel_8_or_later,
     )
-
     for name, args in mods.whl_libraries.items():
         _dummy_whl_library(
             name = name,
             filename = args.get("filename", ""),
             repo = name,
         )
-
-    cases = {}
     for hub_name in mods.hub_whl_map:
         hub_repository(**hub_repository_args(mods, hub_name))
+    return mods
+
+def _graph_harness_impl(module_ctx):
+    mods = _create_hubs(module_ctx)
+    cases = {}
+    for hub_name in mods.hub_whl_map:
         graph = mods.hub_package_deps[hub_name]
         cases[hub_name] = {
             pkg: graph[pkg]["extras"] if pkg in graph else []
@@ -180,5 +184,63 @@ graph_harness = module_extension(
     tag_classes = PIP_TAG_CLASSES,
     doc = """The `pip` extension with dummy whl repositories, see
 //tests/pypi/graph_harness:README.md.
+""",
+)
+
+def _bench_impl(module_ctx):
+    _create_hubs(module_ctx)
+    return module_ctx.extension_metadata(reproducible = True)
+
+def _bench_extension():
+    return module_extension(_bench_impl, tag_classes = PIP_TAG_CLASSES)
+
+# One extension for each benchmark, so that each is evaluated on its own, see
+# //tests/pypi/graph_harness/bench:README.md.
+bench_dev = _bench_extension()
+bench_examples_bzlmod = _bench_extension()
+bench_lerobot = _bench_extension()
+bench_litellm = _bench_extension()
+bench_pydantic_ai = _bench_extension()
+bench_sphinxdocs = _bench_extension()
+bench_synth = _bench_extension()
+bench_synth_forks = _bench_extension()
+
+def _bench_locks_impl(rctx):
+    build = []
+    for name, path in rctx.attr.files.items():
+        out = name + "/uv.lock"
+        rctx.symlink(rctx.workspace_root.get_child(path), out)
+        build.append(out)
+
+    python = rctx.which("python3")
+    if rctx.attr.synth and not python:
+        fail("The synthetic uv.lock files need python3 on the PATH")
+    script = rctx.path(rctx.attr._gen_synth_lock)
+    rctx.watch(script)
+    for name, args in rctx.attr.synth.items():
+        out = name + "/uv.lock"
+        result = rctx.execute([python, script] + args)
+        if result.return_code:
+            fail("Generating '{}' failed:\n{}".format(out, result.stderr))
+        rctx.file(out, result.stdout)
+        build.append(out)
+
+    rctx.file("BUILD.bazel", "exports_files({})\n".format(repr(sorted(build))))
+
+bench_locks = repository_rule(
+    implementation = _bench_locks_impl,
+    attrs = {
+        "files": attr.string_dict(
+            doc = "The names to the uv.lock files relative to the workspace.",
+        ),
+        "synth": attr.string_list_dict(
+            doc = "The names to the arguments of `gen_synth_lock.py`.",
+        ),
+        "_gen_synth_lock": attr.label(
+            default = "//tests/pypi/graph_harness/bench:gen_synth_lock.py",
+        ),
+    },
+    doc = """The uv.lock files of the benchmarks as `<name>/uv.lock`, see
+//tests/pypi/graph_harness/bench:README.md.
 """,
 )
