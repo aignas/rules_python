@@ -573,6 +573,13 @@ def _pip_impl(module_ctx):
 
     And if the wheel has any other dependencies subsequent wheels are created in the same fashion.
 
+    The wheels that are downloaded with the Bazel downloader are shared by the
+    Python versions with the same arguments, so their repositories have no
+    version in the name, e.g. `pip__websockets_py3_none_any_<sha256 prefix>`.
+    The `__` separates the hub name, so the names of different hubs never
+    collide. If the arguments of a Python version differ, its repository has
+    the version, e.g. `pip__311_websockets_py3_none_any_<sha256 prefix>`.
+
     The hub repository has aliases for `pkg`, `data`, etc, which have a select that resolves to
     a spoke repository depending on the Python version.
 

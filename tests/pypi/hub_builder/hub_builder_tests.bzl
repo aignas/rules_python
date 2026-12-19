@@ -452,7 +452,7 @@ def _test_target_platforms_all(env):
     pypi.exposed_packages().contains_exactly(["simple"])
     pypi.whl_map().contains_exactly({
         "simple": {
-            "pypi_315_simple_py3_none_any_deadbeef": [
+            "pypi__simple_py3_none_any_deadbeef": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -528,31 +528,31 @@ def _test_target_platforms_all_platform_wheels(env):
     # Each of the platforms selects its own platform specific wheel.
     pypi.whl_map().contains_exactly({
         "plat": {
-            "pypi_315_plat_cp315_cp315_macosx_11_0_arm64_deadb004": [
+            "pypi__plat_cp315_cp315_macosx_11_0_arm64_deadb004": [
                 whl_config_setting(
                     target_platforms = ("cp315_osx_aarch64",),
                     version = "3.15",
                 ),
             ],
-            "pypi_315_plat_cp315_cp315_manylinux_2_17_aarch64_deadb003": [
+            "pypi__plat_cp315_cp315_manylinux_2_17_aarch64_deadb003": [
                 whl_config_setting(
                     target_platforms = ("cp315_linux_aarch64",),
                     version = "3.15",
                 ),
             ],
-            "pypi_315_plat_cp315_cp315_manylinux_2_17_x86_64_deadb001": [
+            "pypi__plat_cp315_cp315_manylinux_2_17_x86_64_deadb001": [
                 whl_config_setting(
                     target_platforms = ("cp315_linux_x86_64",),
                     version = "3.15",
                 ),
             ],
-            "pypi_315_plat_cp315_cp315_win_arm64_deadb005": [
+            "pypi__plat_cp315_cp315_win_arm64_deadb005": [
                 whl_config_setting(
                     target_platforms = ("cp315_windows_aarch64",),
                     version = "3.15",
                 ),
             ],
-            "pypi_315_plat_cp315_cp315t_manylinux_2_17_x86_64_deadb002": [
+            "pypi__plat_cp315_cp315t_manylinux_2_17_x86_64_deadb002": [
                 whl_config_setting(
                     target_platforms = ("cp315_linux_x86_64_freethreaded",),
                     version = "3.15",
@@ -699,7 +699,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
     pypi.group_map().contains_exactly({})
     pypi.whl_map().contains_exactly({
         "simple": {
-            "pypi_315_simple_py3_none_any_deadbeef_osx_aarch64": [
+            "pypi__simple_py3_none_any_deadbeef_osx_aarch64": [
                 whl_config_setting(
                     target_platforms = [
                         "cp315_osx_aarch64",
@@ -707,7 +707,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
                     version = "3.15",
                 ),
             ],
-            "pypi_315_simple_py3_none_any_deadbeef_windows_aarch64": [
+            "pypi__simple_py3_none_any_deadbeef_windows_aarch64": [
                 whl_config_setting(
                     target_platforms = [
                         "cp315_windows_aarch64",
@@ -718,7 +718,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
         },
     })
     pypi.whl_libraries().contains_exactly({
-        "pypi_315_simple_py3_none_any_deadbeef_osx_aarch64": {
+        "pypi__simple_py3_none_any_deadbeef_osx_aarch64": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
@@ -727,7 +727,7 @@ def _test_simple_extras_vs_no_extras_simpleapi(env):
             "requirement": "simple[foo]==0.0.1",
             "urls": ["/simple-0.0.1-py3-none-any.whl"],
         },
-        "pypi_315_simple_py3_none_any_deadbeef_windows_aarch64": {
+        "pypi__simple_py3_none_any_deadbeef_windows_aarch64": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
@@ -784,7 +784,7 @@ def _test_simple_sha512_simpleapi(env):
     pypi.exposed_packages().contains_exactly(["simple"])
     pypi.whl_map().contains_exactly({
         "simple": {
-            "pypi_315_simple_py3_none_any_deadbeef": [
+            "pypi__simple_py3_none_any_deadbeef": [
                 whl_config_setting(
                     target_platforms = [
                         "cp315_windows_aarch64",
@@ -795,7 +795,7 @@ def _test_simple_sha512_simpleapi(env):
         },
     })
     pypi.whl_libraries().contains_exactly({
-        "pypi_315_simple_py3_none_any_deadbeef": {
+        "pypi__simple_py3_none_any_deadbeef": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
@@ -907,6 +907,104 @@ new-package==0.0.1 --hash=sha256:deadb00f2
     pypi.extra_aliases().contains_exactly({})
 
 _tests.append(_test_simple_multiple_python_versions)
+
+_SIMPLE_UV_LOCK = json.encode({"package": [{
+    "name": "simple",
+    "source": {"registry": "https://pypi.org/simple"},
+    "version": "0.0.1",
+    "wheels": [{
+        "hash": "sha256:deadbeef",
+        "url": "https://files.pythonhosted.org/packages/simple-0.0.1-py3-none-any.whl",
+    }],
+}]})
+
+def _multiple_python_versions_hub(env, pip_data_exclude):
+    """Create a hub from one uv.lock for several Python versions.
+
+    Args:
+        env: {type}`struct` `rules_testing` test environment.
+        pip_data_exclude: {type}`dict[str, list[str]]` the `pip_data_exclude`
+            of each Python version.
+
+    Returns:
+        The subject of the built hub.
+    """
+    builder = hub_builder(
+        env,
+        available_interpreters = {
+            "python_3_{}_host".format(v.partition(".")[2]): "interpreter"
+            for v in pip_data_exclude
+        },
+        minor_mapping = {v: v + ".0" for v in pip_data_exclude},
+    )
+    for python_version, exclude in pip_data_exclude.items():
+        builder.pip_parse(
+            _mock_mctx(
+                os_name = "osx",
+                arch_name = "aarch64",
+                mock_files = {"uv.lock": _SIMPLE_UV_LOCK},
+            ),
+            _parse(
+                hub_name = "pypi",
+                python_version = python_version,
+                requirements_lock = None,
+                uv_lock = "uv.lock",
+                pip_data_exclude = exclude,
+                # The args have a `Label`, which is not JSON serializable.
+                whl_modifications = {Label("//:simple.json"): "simple"},
+            ),
+        )
+    return builder.build()
+
+def _setting(python_version):
+    return whl_config_setting(
+        version = python_version,
+        target_platforms = [
+            "cp{}_osx_aarch64".format(python_version.replace(".", "")),
+        ],
+    )
+
+def _test_uv_lock_multiple_python_versions(env):
+    pypi = _multiple_python_versions_hub(env, {"3.15": [], "3.16": []})
+
+    # The contents of a downloaded wheel repo do not depend on the Python
+    # version, so the Python versions share one repo.
+    pypi.whl_map().contains_exactly({
+        "simple": {
+            "pypi__simple_py3_none_any_deadbeef": [
+                _setting("3.15"),
+                _setting("3.16"),
+            ],
+        },
+    })
+    pypi.whl_libraries().keys().contains_exactly([
+        "pypi__simple_py3_none_any_deadbeef",
+    ])
+
+_tests.append(_test_uv_lock_multiple_python_versions)
+
+def _test_uv_lock_multiple_python_versions_different_args(env):
+    pypi = _multiple_python_versions_hub(env, {
+        "3.15": [],
+        "3.16": ["**/*.txt"],
+        "3.17": ["**/*.txt"],
+    })
+
+    # The repos with different args stay separate and the versions with the
+    # same args still share one.
+    pypi.whl_map().contains_exactly({
+        "simple": {
+            "pypi__316_simple_py3_none_any_deadbeef": [
+                _setting("3.16"),
+                _setting("3.17"),
+            ],
+            "pypi__simple_py3_none_any_deadbeef": [
+                _setting("3.15"),
+            ],
+        },
+    })
+
+_tests.append(_test_uv_lock_multiple_python_versions_different_args)
 
 def _test_skip_python_version_without_host_interpreter(env):
     # A module can ask for a Python version that has a toolchain but no
@@ -1159,19 +1257,19 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
     pypi.group_map().contains_exactly({})
     pypi.whl_map().contains_exactly({
         "torch": {
-            "pypi_312_torch_cp312_cp312_linux_x86_64_8800deef_linux_x86_64": [
+            "pypi__torch_cp312_cp312_linux_x86_64_8800deef_linux_x86_64": [
                 whl_config_setting(
                     target_platforms = ["cp312_linux_x86_64"],
                     version = "3.12",
                 ),
             ],
-            "pypi_312_torch_cp312_cp312_manylinux_2_17_aarch64_36109432_linux_aarch64": [
+            "pypi__torch_cp312_cp312_manylinux_2_17_aarch64_36109432_linux_aarch64": [
                 whl_config_setting(
                     target_platforms = ["cp312_linux_aarch64"],
                     version = "3.12",
                 ),
             ],
-            "pypi_312_torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": [
+            "pypi__torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": [
                 whl_config_setting(
                     target_platforms = ["cp312_osx_aarch64"],
                     version = "3.12",
@@ -1180,7 +1278,7 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
         },
     })
     pypi.whl_libraries().contains_exactly({
-        "pypi_312_torch_cp312_cp312_linux_x86_64_8800deef_linux_x86_64": {
+        "pypi__torch_cp312_cp312_linux_x86_64_8800deef_linux_x86_64": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "torch-2.4.1+cpu-cp312-cp312-linux_x86_64.whl",
@@ -1189,7 +1287,7 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
             "requirement": "torch==2.4.1+cpu",
             "urls": ["/whl/cpu/torch-2.4.1%2Bcpu-cp312-cp312-linux_x86_64.whl"],
         },
-        "pypi_312_torch_cp312_cp312_manylinux_2_17_aarch64_36109432_linux_aarch64": {
+        "pypi__torch_cp312_cp312_manylinux_2_17_aarch64_36109432_linux_aarch64": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "torch-2.4.1-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
@@ -1198,7 +1296,7 @@ torch==2.4.1+cpu ; platform_machine == 'x86_64' \
             "requirement": "torch==2.4.1",
             "urls": ["/whl/cpu/torch-2.4.1-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl"],
         },
-        "pypi_312_torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": {
+        "pypi__torch_cp312_none_macosx_11_0_arm64_72b484d5_osx_aarch64": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "torch-2.4.1-cp312-none-macosx_11_0_arm64.whl",
@@ -1333,7 +1431,7 @@ simple==0.0.1 --hash=sha256:deadb00f
         pypi.exposed_packages().contains_exactly(["simple"])
         pypi.whl_map().contains_exactly({
             "simple": {
-                "pypi_315_simple_py3_none_any_deadb00f": [
+                "pypi__simple_py3_none_any_deadb00f": [
                     whl_config_setting(
                         target_platforms = ("cp315_linux_x86_64", "cp315_osx_aarch64"),
                         version = "3.15",
@@ -1353,7 +1451,7 @@ simple==0.0.1 --hash=sha256:deadb00f
         if getattr(test, "envsubst", []):
             want_whl_library["envsubst"] = test.envsubst
         pypi.whl_libraries().contains_exactly({
-            "pypi_315_simple_py3_none_any_deadb00f": want_whl_library,
+            "pypi__simple_py3_none_any_deadb00f": want_whl_library,
         })
         pypi.extra_aliases().contains_exactly({})
 
@@ -1589,7 +1687,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
     pypi.group_map().contains_exactly({})
     pypi.whl_map().contains_exactly({
         "direct_sdist_without_sha": {
-            "pypi_315_any_name": [
+            "pypi__any_name": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -1603,7 +1701,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             ],
         },
         "direct_without_sha": {
-            "pypi_315_direct_without_sha_0_0_1_py3_none_any": [
+            "pypi__direct_without_sha_0_0_1_py3_none_any": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -1631,7 +1729,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             ],
         },
         "plat_pkg": {
-            "pypi_315_plat_py3_none_linux_x86_64_deadb44f": [
+            "pypi__plat_py3_none_linux_x86_64_deadb44f": [
                 whl_config_setting(
                     target_platforms = [
                         "cp315_linux_x86_64",
@@ -1642,7 +1740,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             ],
         },
         "simple": {
-            "pypi_315_simple_py3_none_any_deadb00f": [
+            "pypi__simple_py3_none_any_deadb00f": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -1656,7 +1754,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             ],
         },
         "some_other_pkg": {
-            "pypi_315_some_py3_none_any_deadb33f": [
+            "pypi__some_py3_none_any_deadb33f": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -1670,7 +1768,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             ],
         },
         "some_pkg": {
-            "pypi_315_some_pkg_py3_none_any_deadbaaf": [
+            "pypi__some_pkg_py3_none_any_deadbaaf": [
                 whl_config_setting(
                     target_platforms = (
                         "cp315_linux_aarch64",
@@ -1685,25 +1783,6 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
         },
     })
     pypi.whl_libraries().contains_exactly({
-        "pypi_315_any_name": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
-            "extra_pip_args": ["--extra-args-for-sdist-building"],
-            "filename": "any-name.tar.gz",
-            "integrity": "",
-            "python_interpreter_target": "unit_test_interpreter_target",
-            "requirement": "direct_sdist_without_sha @ some-archive/any-name.tar.gz",
-            "urls": ["some-archive/any-name.tar.gz"],
-        },
-        "pypi_315_direct_without_sha_0_0_1_py3_none_any": {
-            "config_load": "@pypi//:config.bzl",
-            "dep_template": "@pypi//{name}:{target}",
-            "filename": "direct_without_sha-0.0.1-py3-none-any.whl",
-            "integrity": "",
-            "requirement": "direct_without_sha==0.0.1",
-            "urls": ["example-direct.org/direct_without_sha-0.0.1-py3-none-any.whl"],
-            "whl_patches": {"my_patch": "1"},
-        },
         "pypi_315_git_dep": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
@@ -1718,7 +1797,26 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             "python_interpreter_target": "unit_test_interpreter_target",
             "requirement": "pip_fallback==0.0.1",
         },
-        "pypi_315_plat_py3_none_linux_x86_64_deadb44f": {
+        "pypi__any_name": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "extra_pip_args": ["--extra-args-for-sdist-building"],
+            "filename": "any-name.tar.gz",
+            "integrity": "",
+            "python_interpreter_target": "unit_test_interpreter_target",
+            "requirement": "direct_sdist_without_sha @ some-archive/any-name.tar.gz",
+            "urls": ["some-archive/any-name.tar.gz"],
+        },
+        "pypi__direct_without_sha_0_0_1_py3_none_any": {
+            "config_load": "@pypi//:config.bzl",
+            "dep_template": "@pypi//{name}:{target}",
+            "filename": "direct_without_sha-0.0.1-py3-none-any.whl",
+            "integrity": "",
+            "requirement": "direct_without_sha==0.0.1",
+            "urls": ["example-direct.org/direct_without_sha-0.0.1-py3-none-any.whl"],
+            "whl_patches": {"my_patch": "1"},
+        },
+        "pypi__plat_py3_none_linux_x86_64_deadb44f": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "plat-pkg-0.0.4-py3-none-linux_x86_64.whl",
@@ -1727,7 +1825,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             "requirement": "plat_pkg==0.0.4",
             "urls": ["example2.org/index/plat_pkg/"],
         },
-        "pypi_315_simple_py3_none_any_deadb00f": {
+        "pypi__simple_py3_none_any_deadb00f": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "simple-0.0.1-py3-none-any.whl",
@@ -1736,7 +1834,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             "requirement": "simple==0.0.1",
             "urls": ["example2.org"],
         },
-        "pypi_315_some_pkg_py3_none_any_deadbaaf": {
+        "pypi__some_pkg_py3_none_any_deadbaaf": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "some_pkg-0.0.1-py3-none-any.whl",
@@ -1744,7 +1842,7 @@ git_dep @ git+https://git.server/repo/project@deadbeefdeadbeef
             "requirement": "some_pkg==0.0.1",
             "urls": ["example-direct.org/some_pkg-0.0.1-py3-none-any.whl"],
         },
-        "pypi_315_some_py3_none_any_deadb33f": {
+        "pypi__some_py3_none_any_deadb33f": {
             "config_load": "@pypi//:config.bzl",
             "dep_template": "@pypi//{name}:{target}",
             "filename": "some-other-pkg-0.0.1-py3-none-any.whl",

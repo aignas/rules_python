@@ -18,6 +18,9 @@ load(":urllib.bzl", "urllib")
 load(":whl_config_setting.bzl", "whl_config_setting")
 load(":whl_repo_name.bzl", "pypi_repo_name", "whl_repo_name")
 
+# The name of a downloaded file repo that the Python versions of a hub share.
+_SHARED_REPO_NAME_TEMPLATE = "{hub}__{repo}"
+
 def _major_minor_version(version_str):
     ver = pypackaging.version.parse(version_str)
     return "{}.{}".format(ver.release[0], ver.release[1])
@@ -77,6 +80,9 @@ def hub_builder(
         # setting originated from.
         # dict[str whl_name, dict[str config_setting, str repo_name]]
         _whl_map = {},  # modified by _add_whl_library
+        # The repo names of the downloaded files by their args.
+        # dict[str key, str repo_name]
+        _repo_names_by_args = {},  # modified by _add_whl_library
 
         # Internal
 
@@ -414,13 +420,31 @@ def _add_whl_library(self, *, python_version, whl, repo):
         # disallow building from sdist.
         return
 
-    # TODO @aignas 2025-06-29: we should not need the version in the repo_name if
-    # we are using pipstar and we are downloading the wheel using the downloader
-    #
-    # However, for that we should first have a different way to reference closures with
-    # extras. For example, if some package depends on `foo[extra]` and another depends on
-    # `foo`, we should have 2 py_library targets.
-    repo_name = "{}_{}_{}".format(self.name, version_label(python_version), repo.repo_name)
+    repo_name = "{}_{}_{}".format(
+        self.name,
+        version_label(python_version),
+        repo.repo_name,
+    )
+    if repo.args.get("urls"):
+        # The contents of a downloaded file repo depend only on its args, so
+        # the Python versions with the same args share one repo. The first
+        # one has no version in its name. The `__` separates the hub from the
+        # rest, which has no `__`, so the names of the hubs never collide,
+        # e.g. `pip__312_foo` of the hub `pip` and `pip_312__foo` of the hub
+        # `pip_312`.
+        key = repr((repo.repo_name, sorted(repo.args.items())))
+        if key not in self._repo_names_by_args:
+            name = _SHARED_REPO_NAME_TEMPLATE.format(
+                hub = self.name,
+                repo = repo.repo_name,
+            )
+            if name in self._whl_libraries:
+                name = _SHARED_REPO_NAME_TEMPLATE.format(
+                    hub = self.name,
+                    repo = version_label(python_version) + "_" + repo.repo_name,
+                )
+            self._repo_names_by_args[key] = name
+        repo_name = self._repo_names_by_args[key]
 
     if repo_name in self._whl_libraries:
         diff = _diff_dict(self._whl_libraries[repo_name], repo.args)
