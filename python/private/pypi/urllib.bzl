@@ -87,6 +87,48 @@ def _strip_empty_path_segments(url):
     else:
         return "{}{}{}".format(scheme, sep, stripped)
 
+def _remove_dot_segments(url):
+    """Remove the `.` and `..` path segments of an absolute URL.
+
+    Args:
+        url: {type}`str` the URL.
+
+    Returns:
+        {type}`str` the URL without the dot segments.
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep or "/." not in rest:
+        return url
+
+    host, slash, path = rest.partition("/")
+    segments = []
+    for segment in path.split("/"):
+        if segment == "..":
+            if segments:
+                segments.pop()
+        elif segment != ".":
+            segments.append(segment)
+    return scheme + sep + host + slash + "/".join(segments)
+
+def _resolved_absolute_url(
+        index_url,
+        candidate,
+        *,
+        envsubst = None,
+        getenv = None):
+    # The env vars are substituted first, because the relative candidates can
+    # only be resolved against the actual URL and not against its template,
+    # e.g. `${INDEX_URL:-https://pypi.org/simple}`.
+    url = _absolute_url(
+        _with_envsubst(index_url, envsubst, getenv),
+        _with_envsubst(candidate, envsubst, getenv),
+    )
+
+    # Ensure that we strip empty path segments when making an absolute URL.
+    # The URLs of a template extra index have dot segments, see
+    # `simpleapi_download`.
+    return _strip_empty_path_segments(_remove_dot_segments(url))
+
 def _redact_userinfo(text):
     """Redact the user info, e.g. credentials, of the URLs in a string.
 
@@ -116,8 +158,7 @@ def _redact_userinfo(text):
 
 urllib = struct(
     is_absolute = _is_downloadable,
-    # Ensure that we strip empty path segments when making an absolute URL
-    absolute_url = lambda index_url, candidate, *, envsubst = None, getenv = None: _strip_empty_path_segments(_with_envsubst(_absolute_url(index_url, candidate), envsubst, getenv)),
+    absolute_url = _resolved_absolute_url,
     redact_userinfo = _redact_userinfo,
     strip_empty_path_segments = _strip_empty_path_segments,
 )

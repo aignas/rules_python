@@ -644,10 +644,11 @@ def _test_locked_failed_later_page(env):
 _tests.append(_test_locked_failed_later_page)
 
 def _test_locked_template_index(env):
-    """The facts store the index template and URLs relative to its host.
+    """The facts store the resolved index and URLs relative to its host.
 
-    The files are joined with the resolved URL, because the template is not
-    a valid base URL.
+    The files are joined with the template, which the repositories resolve.
+    The facts are keyed by the resolved URL, so that a different value of
+    the env var does not reuse them.
     """
     _run(
         env,
@@ -656,10 +657,10 @@ def _test_locked_template_index(env):
         want = {"foo": _sources(
             _EXTRA + "/foo/",
             _cpu_dist(),
-            _dist(_FOO_WHL, "https://mirror.example/files/" + _WHL_FILENAME),
+            _dist(_FOO_WHL, "$MIRROR/foo/../../files/" + _WHL_FILENAME),
         )},
         want_facts = _facts({
-            "foo@{}@$MIRROR".format(_FOO_WHL): "/files/" + _WHL_FILENAME,
+            "foo@{}@{}".format(_FOO_WHL, _MIRROR): "/files/" + _WHL_FILENAME,
             "foo@{}@{}".format(_FOO_CPU_WHL, _EXTRA): _CPU_URL,
         }),
     )
@@ -667,9 +668,11 @@ def _test_locked_template_index(env):
 _tests.append(_test_locked_template_index)
 
 def _test_locked_template_primary_index(env):
-    """The files of a template primary index are joined with its resolved URL.
+    """The files of a template primary index stay relative to the template.
 
-    The facts still store the template and the URL relative to its host.
+    The repositories resolve the template, so the credentials of the env var
+    are not in their args. The facts store the resolved index and the URL
+    relative to its host.
     """
     _run(
         env,
@@ -678,14 +681,108 @@ def _test_locked_template_primary_index(env):
         extra = [],
         want = {"foo": _sources(
             "$MIRROR/foo/",
-            _dist(_FOO_WHL, "https://mirror.example/files/" + _WHL_FILENAME),
+            _dist(_FOO_WHL, "/files/" + _WHL_FILENAME),
         )},
         want_facts = _facts({
-            "foo@{}@$MIRROR".format(_FOO_WHL): "/files/" + _WHL_FILENAME,
+            "foo@{}@{}".format(_FOO_WHL, _MIRROR): "/files/" + _WHL_FILENAME,
         }),
     )
 
 _tests.append(_test_locked_template_primary_index)
+
+def _test_template_index_facts_redact_userinfo(env):
+    """The credentials of a resolved index template are not in the facts."""
+    mirror = "https://user:secret@mirror.example/simple"
+    redacted = "https://***@mirror.example/simple"
+    whl_url = "https://mirror.example/files/" + _WHL_FILENAME
+    page = '<a href="{}#{}">{}</a>'.format(
+        whl_url,
+        _FOO_WHL.replace(":", "="),
+        _WHL_FILENAME,
+    )
+    for sources, want_facts in [
+        (
+            {"foo": {"1.0": [_FOO_WHL]}},
+            _facts({"foo@{}@{}".format(_FOO_WHL, redacted): whl_url}),
+        ),
+        (
+            _unlocked("foo"),
+            _facts({"foo@" + redacted: {whl_url: _FOO_WHL}}),
+        ),
+    ]:
+        mctx = mocks.mctx(
+            facts = {},
+            environ = {"MIRROR": mirror},
+            mock_downloads = {mirror + "/foo/": page},
+        )
+        cache = pypi_cache(mctx = mctx)
+        _download(mctx, sources, cache, index_url = "$MIRROR", extra = [])
+        env.expect.that_dict(cache.get_facts()).contains_exactly(want_facts)
+
+_tests.append(_test_template_index_facts_redact_userinfo)
+
+def _test_locked_template_index_url_redact_userinfo(env):
+    """The file URLs of a template primary index have no credentials.
+
+    The repositories resolve the relative URLs with the template, so the
+    resolved URL with the credentials is not in their args.
+    """
+    mirror = "https://user:secret@mirror.example/simple"
+    mctx = mocks.mctx(
+        facts = _facts({
+            "foo@{}@https://***@mirror.example/simple".format(_FOO_WHL): (
+                "/files/" + _WHL_FILENAME
+            ),
+        }),
+        environ = {"MIRROR": mirror},
+        mock_downloads = {"*": _no_network},
+    )
+    cache = pypi_cache(mctx = mctx)
+    got = _download(
+        mctx,
+        {"foo": {"1.0": [_FOO_WHL]}},
+        cache,
+        index_url = "$MIRROR",
+        extra = [],
+    )
+    env.expect.that_dict(got).contains_exactly({"foo": _sources(
+        "$MIRROR/foo/",
+        _dist(_FOO_WHL, "/files/" + _WHL_FILENAME),
+    )})
+
+_tests.append(_test_locked_template_index_url_redact_userinfo)
+
+def _test_locked_template_extra_index_url_redact_userinfo(env):
+    """The file URLs of a template extra index have no credentials.
+
+    The URLs are joined with the template, so the repositories resolve it
+    and its credentials when they download the files.
+    """
+    mirror = "https://user:secret@mirror.example/simple"
+    mctx = mocks.mctx(
+        facts = _facts({
+            "foo@{}@https://***@mirror.example/simple".format(_FOO_WHL): (
+                "/files/" + _WHL_FILENAME
+            ),
+            "foo@{}@{}".format(_FOO_CPU_WHL, _EXTRA): _CPU_URL,
+        }),
+        environ = {"MIRROR": mirror},
+        mock_downloads = {"*": _no_network},
+    )
+    cache = pypi_cache(mctx = mctx)
+    got = _download(
+        mctx,
+        {"foo": {"1.0": sorted([_FOO_CPU_WHL, _FOO_WHL])}},
+        cache,
+        extra = [_EXTRA, "$MIRROR"],
+    )
+    env.expect.that_dict(got).contains_exactly({"foo": _sources(
+        _EXTRA + "/foo/",
+        _cpu_dist(),
+        _dist(_FOO_WHL, "$MIRROR/foo/../../files/" + _WHL_FILENAME),
+    )})
+
+_tests.append(_test_locked_template_extra_index_url_redact_userinfo)
 
 def _test_unlocked_partial_extra_index_reads_only_facts(env):
     """The packages that are not on an index are stored as facts.
