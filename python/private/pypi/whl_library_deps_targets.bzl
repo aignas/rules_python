@@ -721,7 +721,8 @@ def _available_extras(hub_extras, nodes, py_library_label):
 def _legacy_members(*, libraries, srcs, group, visibility, native, rules):
     # In the legacy mode the public targets of the members are the group
     # library together with the target of the member, so that the sources and
-    # the wheel of the member are their default outputs.
+    # the wheel of the member are their default outputs and because a member
+    # with a marker is not in the group library on all of the platforms.
     for lib in libraries:
         if not lib.public:
             continue

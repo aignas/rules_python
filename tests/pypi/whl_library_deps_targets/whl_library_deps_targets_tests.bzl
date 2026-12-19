@@ -941,6 +941,8 @@ def _test_extras_of_members_outside_group(env):
             _UNLISTED.format("foo[win]", "win", "foo[win]"),
             missing,
         ],
+        # The members can have markers.
+        ("foo", "baz", "foo[bar,win]; sys_platform == 'win32'"): [missing],
         # The package of the extra is in the group through its other extra.
         ("baz", "foo[win]"): [
             _UNLISTED.format("foo[bar]", "bar", "foo[bar]"),

@@ -82,8 +82,8 @@ The `requirement` helper accepts one extra, e.g.
 `requirement("google-api-core[grpc]")`.
 A package in an {attr}`pip.parse.experimental_requirement_cycles` group brings
 the whole group with each of its targets. A group can list a package with or
-without its extras, see the [circular dependencies](./circular-dependencies)
-docs.
+without its extras and only on some platforms, see the
+[circular dependencies](./circular-dependencies) docs.
 
 With bzlmod the repositories of the wheels do not depend on the extras, so
 changing the extras in the lock file does not refetch the wheels.

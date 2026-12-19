@@ -110,6 +110,45 @@ cycles between them, also when the cycle is only there for some extras. A
 cycle that goes through a package that is not in the group is still an error,
 so all of the packages of a cycle have to be in one group.
 
+## Platforms
+
+A member can also have an environment marker, then it is only a part of the
+library of the group on the platforms that the marker matches. A member
+without a marker is a part of it on all of the platforms that the package is
+locked for.
+
+Without the markers every package of the group brings all of the members,
+which can be more than an installer would install. For example, if `baz`
+depends on `foo` on all of the platforms, but `foo` depends on `baz` only on
+Linux, then `@pypi//foo` brings `baz` on all of the platforms. To be precise,
+give `baz` the marker of the platforms where the other members depend on it:
+
+```starlark
+    ...
+    experimental_requirement_cycles = {
+        "foo": [
+            "foo",
+            "baz; sys_platform == 'linux'",
+        ]
+    }
+)
+```
+
+The targets of a package always include the package itself, so `@pypi//baz`
+is not affected by its own marker. A marker that is too narrow results in
+missing dependencies, because the dependencies between the packages of the
+group are not used.
+
+A member with an extra does not add the package without extras, e.g. with
+only `foo[bar]; sys_platform == 'linux'` in the group, `foo` is not a part of
+the library of the group on the other platforms. List `foo` as well if the
+other members depend on it there. The markers of the members are used for
+the `whl` targets in the same way.
+
+Because the packages of a group do not depend on each other on any platform,
+`bazel query` does not find cycles between them, also when the cycle is only
+there on some platforms.
+
 ## Removing a dependency
 
 A cycle can also be resolved by removing one leg of it.
@@ -129,5 +168,6 @@ leg of the dependency manually, for instance, by making
 perhaps `apache-airflow-providers-common-sql`.
 
 :::{versionadded} VERSION_NEXT_FEATURE
-Support for the extras of the members of the groups.
+Support for the extras and the environment markers of the members of the
+groups.
 :::

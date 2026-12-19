@@ -2460,7 +2460,7 @@ other==0.0.1 --hash=sha256:deadbaaf
     env.expect.that_collection(
         logs["rules_python:unit-test FAIL:"],
     ).contains_exactly([
-        "The members of 'experimental_requirement_cycles' are the package names with optional extras, without a version, a URL or an environment marker: simple==0.0.1 (the hub 'pypi')",
+        "The members of 'experimental_requirement_cycles' are the package names with optional extras and an environment marker, without a version or a URL: simple==0.0.1 (the hub 'pypi')",
     ])
 
 _tests.append(_test_err_group_member_with_version)

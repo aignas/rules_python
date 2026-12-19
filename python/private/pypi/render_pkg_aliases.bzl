@@ -149,6 +149,7 @@ def render_pkg_aliases(
 
     whl_group_mapping = {}
     group_extras = {}
+    group_markers = {}
     if requirement_cycles:
         # The members that are not in the hub are ignored, so that the group
         # libraries do not depend on the targets that do not exist.
@@ -167,6 +168,11 @@ def render_pkg_aliases(
                 # The package without extras is the default member.
                 if markers.keys() != [""]:
                     group_extras[whl_name] = sorted(markers)
+                group_markers[whl_name] = {
+                    extra: marker
+                    for extra, marker in markers.items()
+                    if marker
+                }
 
     public = ["//visibility:public"]
     if exposed_packages != None:
@@ -192,6 +198,7 @@ def render_pkg_aliases(
             extras = extras.get(name, []),
             group_name = whl_group_mapping.get(name),
             group_extras = group_extras.get(name),
+            group_markers = group_markers.get(name),
             visibility = visibility,
             **kwargs
         ).strip()

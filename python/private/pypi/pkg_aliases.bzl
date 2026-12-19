@@ -37,6 +37,7 @@ load("//python:py_library.bzl", "py_library")
 load("//python/private:common_labels.bzl", "labels")
 load("//python/private:normalize_name.bzl", "normalize_name")
 load("//python/private:text_util.bzl", "render")
+load(":env_marker_setting.bzl", "env_marker_setting")
 load(
     ":labels.bzl",
     "DATA_LABEL",
@@ -95,6 +96,7 @@ def pkg_aliases(
         actual,
         group_name = None,
         group_extras = None,
+        group_markers = None,
         extra_aliases = None,
         extras = [],
         target_platforms = {},
@@ -118,6 +120,9 @@ def pkg_aliases(
             this package, where an empty string is the package without extras
             and the other values are the extras, e.g. `["", "bar"]`. Defaults
             to the package without extras if `group_name` is set.
+        group_markers: {type}`dict[str, str] | None` The environment markers
+            of the values of `group_extras` that are only members of the
+            group on the platforms that the marker matches.
         extra_aliases: {type}`list[str]` The extra aliases to be created.
         extras: {type}`list[str]` The requested extras of the package when
             `actual` is the name of a single repo. When `actual` is a dict, the
@@ -138,6 +143,7 @@ def pkg_aliases(
 
     _native = kwargs.pop("native", native)
     rules = kwargs.pop("rules", struct(
+        env_marker_setting = env_marker_setting,
         py_library = py_library,
         unavailable_package = unavailable_package,
     ))
@@ -236,12 +242,16 @@ def pkg_aliases(
             **kwargs
         )
 
+    group_markers = group_markers or {}
+    _group_member_settings(group_extras, group_markers, rules)
+
     for kind in _kinds(rules = rules, native = _native):
         _pkg_targets(
             actual = actual,
             extras_by_setting = extras_by_setting,
             group_name = group_name,
             group_extras = group_extras,
+            group_markers = group_markers,
             kind = kind,
             native = _native,
             select = select,
@@ -303,6 +313,28 @@ def _kinds(*, rules, native):
         ),
     ]
 
+def _group_member_settings(group_extras, group_markers, rules):
+    # The members that are only in the group on some platforms are selected
+    # with the same settings for the libraries and the wheels.
+    for extra in sorted(group_extras):
+        if group_markers.get(extra):
+            rules.env_marker_setting(
+                name = _member_setting(extra),
+                expression = group_markers[extra],
+                visibility = ["//visibility:private"],
+            )
+
+def _member_setting(extra):
+    """Return the name of the marker setting of a member of a group.
+
+    Args:
+        extra: {type}`str` the extra of the member, empty for the package.
+
+    Returns:
+        {type}`str` the name of the setting.
+    """
+    return "_group_member" + ("_" + extra if extra else "")
+
 def _extras_by_setting(aliases, extras):
     """Return the requested extras for each config setting label.
 
@@ -349,6 +381,7 @@ def _pkg_targets(
         extras_by_setting,
         group_name,
         group_extras,
+        group_markers,
         kind,
         native,
         select):
@@ -391,6 +424,7 @@ def _pkg_targets(
             target = _target,
             group_name = group_name,
             group_extras = group_extras,
+            group_markers = group_markers,
             kind = kind,
             select = select,
         )
@@ -477,6 +511,7 @@ def _group_targets(
         target,
         group_name,
         group_extras,
+        group_markers,
         kind,
         select):
     """Create the `pkg`, `[]` and `[<extra>]` targets of a package in a group.
@@ -485,11 +520,12 @@ def _group_targets(
     package of the group on any platform, so that no branch of the `select`
     expressions, which `bazel query` uses, has a cycle. The group library
     depends on the `_pkg` target of each package, which has the members of
-    the group in this package. On the platforms that the package has no
-    wheel for, the member is the incompatible unavailable package target, so
-    the whole group is incompatible there, see {ref}`unavailable-packages`.
-    All of the public targets are the target of the whl repository together
-    with the group library.
+    the group in this package on the platforms where their markers match. On
+    the platforms that the package has no wheel for, the member is the
+    incompatible unavailable package target, so the whole group is
+    incompatible there, see {ref}`unavailable-packages`. All of the public
+    targets are the target of the whl repository together with the group
+    library.
     """
     group = "//_groups:{}_{}".format(group_name, kind.public)
 
@@ -500,7 +536,13 @@ def _group_targets(
             s: [target(s, repo, extra)]
             for s, repo in actual.items()
         }, select), ["//visibility:private"])
-        member_deps.append(":" + member)
+        if group_markers.get(extra):
+            member_deps = member_deps + select({
+                ":is_{}_true".format(_member_setting(extra)): [":" + member],
+                _DEFAULT: [],
+            })
+        else:
+            member_deps = member_deps + [":" + member]
 
     kind.library("_" + kind.public, member_deps, ["//_groups:__subpackages__"])
 
