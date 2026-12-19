@@ -133,7 +133,8 @@ wheels = [
         self.assert_runs("uv_locked", patched=False)
         repositories = [
             path
-            for path in self.external.glob("*uv_pip_*")
+            # The uv.lock hubs share the whl repos, which have no hub name.
+            for path in self.external.glob("*+pip+whl_storage_pkg_*")
             if path.is_dir() and not path.name.endswith("_whl")
         ]
         self.assertEqual(len(repositories), 1, repositories)
