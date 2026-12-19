@@ -278,7 +278,7 @@ def _test_uv_lock_hub_graph(env):
             "extras": [],
             "variants": [{
                 "deps": {},
-                "repos": ["pypi__bar_py3_none_any_ba44"],
+                "repos": ["whl_bar_py3_none_any_ba44__shared"],
                 "version": "1.0",
             }],
         },
@@ -287,13 +287,143 @@ def _test_uv_lock_hub_graph(env):
             "variants": [{
                 # The marker is true on the only platform of the hub.
                 "deps": {"": {"bar": ""}},
-                "repos": ["pypi__foo_py3_none_any_f000"],
+                "repos": ["whl_foo_py3_none_any_f000__shared"],
                 "version": "1.0",
             }],
         },
     }})
 
 _tests.append(_test_uv_lock_hub_graph)
+
+def _uv_lock_hubs(env, pip_data_exclude):
+    """Parse the modules with a hub per item, all with the same uv.lock.
+
+    Args:
+        env: {type}`struct` `rules_testing` test environment.
+        pip_data_exclude: {type}`dict[str, list[str]]` the `pip_data_exclude`
+            of each hub.
+
+    Returns:
+        The subject of `parse_modules`.
+    """
+    return _parse_modules(
+        env,
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [
+                    _parse(
+                        hub_name = hub_name,
+                        python_version = "3.15",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                        pip_data_exclude = exclude,
+                    )
+                    for hub_name, exclude in pip_data_exclude.items()
+                ],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {"uv.lock": _UV_LOCK_GRAPH},
+        ),
+        available_interpreters = {
+            "python_3_15_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.15": "3.15.19"},
+    )
+
+def _test_uv_lock_hub_graph_shared_repos(env):
+    pypi = _uv_lock_hubs(env, {"dev": [], "pypi": []})
+
+    # The whl repos of the hubs with the dependency graph only have the files,
+    # so the hubs share the repos with the same args.
+    pypi.whl_libraries().keys().contains_exactly([
+        "whl_bar_py3_none_any_ba44__shared",
+        "whl_foo_py3_none_any_f000__shared",
+    ])
+    for hub_name in ["dev", "pypi"]:
+        whl_map = pypi.hub_whl_map().get(hub_name, factory = subjects.dict)
+        whl_map.keys().contains_exactly(["bar", "foo"])
+        whl_map.get("foo", factory = subjects.dict).keys().contains_exactly([
+            "whl_foo_py3_none_any_f000__shared",
+        ])
+        deps = pypi.hub_package_deps().get(hub_name, factory = subjects.dict)
+        deps.get("foo", factory = subjects.dict).get(
+            "variants",
+            factory = subjects.collection,
+        ).contains_exactly([{
+            "deps": {"": {"bar": ""}},
+            "repos": ["whl_foo_py3_none_any_f000__shared"],
+            "version": "1.0",
+        }])
+
+_tests.append(_test_uv_lock_hub_graph_shared_repos)
+
+def _test_uv_lock_hub_graph_shared_repos_different_args(env):
+    pypi = _uv_lock_hubs(env, {"dev": ["**/*.txt"], "pypi": []})
+
+    # The repos with different args stay separate.
+    pypi.whl_libraries().keys().contains_exactly([
+        "pypi__bar_py3_none_any_ba44",
+        "pypi__foo_py3_none_any_f000",
+        "whl_bar_py3_none_any_ba44__shared",
+        "whl_foo_py3_none_any_f000__shared",
+    ])
+    whl_map = pypi.hub_whl_map().get("pypi", factory = subjects.dict)
+    whl_map.get("foo", factory = subjects.dict).keys().contains_exactly([
+        "pypi__foo_py3_none_any_f000",
+    ])
+
+_tests.append(_test_uv_lock_hub_graph_shared_repos_different_args)
+
+def _test_uv_lock_hub_graph_shared_repo_names_unambiguous(env):
+    # The shared repos of the uv.lock hubs must not collide with the repos of
+    # a hub named `whl`, which has no graph because it also uses a
+    # requirements file.
+    pypi = _parse_modules(
+        env,
+        module_ctx = _pypi_mock_mctx(
+            _mod(
+                name = "rules_python",
+                parse = [
+                    _parse(
+                        hub_name = "pypi",
+                        python_version = "3.11",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                    ),
+                    _parse(
+                        hub_name = "whl",
+                        python_version = "3.11",
+                        requirements_lock = None,
+                        uv_lock = "uv.lock",
+                    ),
+                    _parse(
+                        hub_name = "whl",
+                        python_version = "3.12",
+                        requirements_lock = "requirements.txt",
+                        simpleapi_skip = ["*"],
+                    ),
+                ],
+            ),
+            os_name = "linux",
+            arch_name = "x86_64",
+            mock_files = {"uv.lock": _SIMPLE_UV_LOCK},
+        ),
+        available_interpreters = {
+            "python_3_11_host": "unit_test_interpreter_target",
+            "python_3_12_host": "unit_test_interpreter_target",
+        },
+        minor_mapping = {"3.11": "3.11.9", "3.12": "3.12.9"},
+    )
+
+    pypi.whl_libraries().keys().contains_exactly([
+        "whl_312_simple",
+        "whl__simple_py3_none_any_deadbeef",
+        "whl_simple_py3_none_any_deadbeef__shared",
+    ])
+
+_tests.append(_test_uv_lock_hub_graph_shared_repo_names_unambiguous)
 
 def _test_unified_hub_extras(env):
     mods = parse_modules(
@@ -1061,10 +1191,10 @@ def _test_shared_whl_repo_names_unambiguous(env):
         minor_mapping = {"3.11": "3.11.9", "3.12": "3.12.9"},
     )
 
+    # The uv.lock hubs share the repos with the same args.
     pypi.whl_libraries().keys().contains_exactly([
-        "pip__312_simple_py3_none_any_deadbeef",
-        "pip__simple_py3_none_any_deadbeef",
-        "pip_312__simple_py3_none_any_deadbeef",
+        "whl_312_simple_py3_none_any_deadbeef__shared",
+        "whl_simple_py3_none_any_deadbeef__shared",
     ])
 
 _tests.append(_test_shared_whl_repo_names_unambiguous)

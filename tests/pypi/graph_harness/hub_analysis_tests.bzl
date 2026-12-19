@@ -37,121 +37,122 @@ def _case(*, target, platform, expected):
 
 # dict[str name, struct]: the hub target, the platform and the expected whl
 # repositories of each test. The whl repositories are named
-# `graph_harness_<case>__<package>_<wheel tags>_<sha256 prefix>`.
+# `whl_<package>_<wheel tags>_<sha256 prefix>__shared` and the cases with the
+# same wheel share them.
 _CASES = {
     "cycle_group_group": _case(
         target = "@graph_harness_cycle_group//a:[]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_cycle_group__a_py3_none_any_11111111",
-            "graph_harness_cycle_group__b_py3_none_any_22222222",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_22222222__shared",
         ],
     ),
     "extras_chain_extra": _case(
         target = "@graph_harness_extras_chain//a:[x]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_extras_chain__a_py3_none_any_11111111",
-            "graph_harness_extras_chain__b_py3_none_any_22222222",
-            "graph_harness_extras_chain__c_py3_none_any_33333333",
-            "graph_harness_extras_chain__d_py3_none_any_44444444",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_22222222__shared",
+            "whl_c_py3_none_any_33333333__shared",
+            "whl_d_py3_none_any_44444444__shared",
         ],
     ),
     "extras_chain_no_extra": _case(
         target = "@graph_harness_extras_chain//b:[]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_extras_chain__b_py3_none_any_22222222",
-            "graph_harness_extras_chain__c_py3_none_any_33333333",
+            "whl_b_py3_none_any_22222222__shared",
+            "whl_c_py3_none_any_33333333__shared",
         ],
     ),
     "forked_versions_linux_x86_64": _case(
         target = "@graph_harness_forked_versions//a:[]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_forked_versions__a_py3_none_any_11111111",
-            "graph_harness_forked_versions__b_py3_none_any_22222222_linux_aarch64_linux_x86_64",
-            "graph_harness_forked_versions__c_py3_none_any_44444444",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_22222222_linux_aarch64_linux_x86_64__shared",
+            "whl_c_py3_none_any_44444444__shared",
         ],
     ),
     "forked_versions_osx_aarch64": _case(
         target = "@graph_harness_forked_versions//a:[]",
         platform = platform_targets.MAC_AARCH64,
         expected = [
-            "graph_harness_forked_versions__a_py3_none_any_11111111",
-            "graph_harness_forked_versions__b_py3_none_any_33333333_osx_aarch64_windows_x86_64",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_33333333_osx_aarch64_windows_x86_64__shared",
         ],
     ),
     "markers_linux_aarch64": _case(
         target = "@graph_harness_markers//a:[]",
         platform = platform_targets.LINUX_AARCH64,
         expected = [
-            "graph_harness_markers__a_py3_none_any_11111111",
-            "graph_harness_markers__b_py3_none_any_22222222",
-            "graph_harness_markers__c_py3_none_any_33333333",
-            "graph_harness_markers__d_py3_none_any_44444444",
-            "graph_harness_markers__f_py3_none_any_66666666",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_22222222__shared",
+            "whl_c_py3_none_any_33333333__shared",
+            "whl_d_py3_none_any_44444444__shared",
+            "whl_f_py3_none_any_66666666__shared",
         ],
     ),
     "markers_linux_x86_64": _case(
         target = "@graph_harness_markers//a:[]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_markers__a_py3_none_any_11111111",
-            "graph_harness_markers__b_py3_none_any_22222222",
-            "graph_harness_markers__c_py3_none_any_33333333",
-            "graph_harness_markers__d_py3_none_any_44444444",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_b_py3_none_any_22222222__shared",
+            "whl_c_py3_none_any_33333333__shared",
+            "whl_d_py3_none_any_44444444__shared",
         ],
     ),
     "markers_osx_aarch64": _case(
         target = "@graph_harness_markers//a:[]",
         platform = platform_targets.MAC_AARCH64,
         expected = [
-            "graph_harness_markers__a_py3_none_any_11111111",
-            "graph_harness_markers__d_py3_none_any_44444444",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_d_py3_none_any_44444444__shared",
         ],
     ),
     "markers_windows_x86_64": _case(
         target = "@graph_harness_markers//a:[]",
         platform = platform_targets.WINDOWS_X86_64,
         expected = [
-            "graph_harness_markers__a_py3_none_any_11111111",
-            "graph_harness_markers__d_py3_none_any_44444444",
-            "graph_harness_markers__g_py3_none_any_77777777",
+            "whl_a_py3_none_any_11111111__shared",
+            "whl_d_py3_none_any_44444444__shared",
+            "whl_g_py3_none_any_77777777__shared",
         ],
     ),
     "mixed_platforms_linux_x86_64": _case(
         target = "@graph_harness_mixed_platforms//b:[]",
         platform = platform_targets.LINUX_X86_64,
         expected = [
-            "graph_harness_mixed_platforms__a_py3_none_manylinux_2_17_x86_64_11111111",
-            "graph_harness_mixed_platforms__b_py3_none_any_22222222",
-            "graph_harness_mixed_platforms__c_py3_none_any_33333333",
+            "whl_a_py3_none_manylinux_2_17_x86_64_11111111__shared",
+            "whl_b_py3_none_any_22222222__shared",
+            "whl_c_py3_none_any_33333333__shared",
         ],
     ),
     "mixed_platforms_osx_aarch64": _case(
         target = "@graph_harness_mixed_platforms//d:[]",
         platform = platform_targets.MAC_AARCH64,
         expected = [
-            "graph_harness_mixed_platforms__d_py3_none_macosx_11_0_arm64_44444444",
+            "whl_d_py3_none_macosx_11_0_arm64_44444444__shared",
         ],
     ),
     "self_extras_all": _case(
         target = "@graph_harness_self_extras//p:[all]",
         platform = platform_targets.MAC_AARCH64,
         expected = [
-            "graph_harness_self_extras__p_py3_none_any_11111111",
-            "graph_harness_self_extras__q_py3_none_any_22222222",
-            "graph_harness_self_extras__r_py3_none_any_33333333",
-            "graph_harness_self_extras__s_py3_none_any_44444444",
+            "whl_p_py3_none_any_11111111__shared",
+            "whl_q_py3_none_any_22222222__shared",
+            "whl_r_py3_none_any_33333333__shared",
+            "whl_s_py3_none_any_44444444__shared",
         ],
     ),
     "self_extras_core": _case(
         target = "@graph_harness_self_extras//p:[core]",
         platform = platform_targets.MAC_AARCH64,
         expected = [
-            "graph_harness_self_extras__p_py3_none_any_11111111",
-            "graph_harness_self_extras__q_py3_none_any_22222222",
+            "whl_p_py3_none_any_11111111__shared",
+            "whl_q_py3_none_any_22222222__shared",
         ],
     ),
 }

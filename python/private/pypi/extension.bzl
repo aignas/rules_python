@@ -37,6 +37,9 @@ load(":simpleapi_download.bzl", "simpleapi_download")
 load(":unified_hub_repo.bzl", "unified_hub_repo")
 load(":whl_library.bzl", "whl_library")
 
+# The name of a whl repo that the `uv.lock` hubs share, see `parse_modules`.
+_SHARED_FILES_REPO_NAME_TEMPLATE = "whl_{}__shared"
+
 def _whl_mods_impl(whl_mods_dict):
     """Implementation of the pip.whl_mods tag class.
 
@@ -412,7 +415,22 @@ You cannot use both the additive_build_content and additive_build_content_file a
     for hub in pip_hub_map.values():
         out = hub.build()
 
+        renames = {}
         for whl_name, lib in out.whl_libraries.items():
+            if lib.get("files_only"):
+                # The repos that only have the files do not depend on the hub,
+                # so the hubs share the ones with the same args. The names of
+                # the whl repos of a hub are `<hub>__<repo>`, where `<repo>`
+                # has no `__`, and this name ends with `__shared`, so they
+                # never collide.
+                shared = _SHARED_FILES_REPO_NAME_TEMPLATE.format(
+                    whl_name.removeprefix(hub.name + "__"),
+                )
+                if whl_libraries.get(shared, lib) == lib:
+                    renames[whl_name] = shared
+                    whl_libraries[shared] = lib
+                    continue
+
             if whl_name in whl_libraries:
                 fail("'{}' already in created".format(whl_name))
             else:
@@ -421,8 +439,17 @@ You cannot use both the additive_build_content and additive_build_content_file a
         exposed_packages[hub.name] = out.exposed_packages
         extra_aliases[hub.name] = out.extra_aliases
         hub_group_map[hub.name] = out.group_map
-        hub_package_deps[hub.name] = out.package_deps
-        hub_whl_map[hub.name] = out.whl_map
+        hub_package_deps[hub.name] = _rename_graph_repos(
+            out.package_deps,
+            renames,
+        )
+        whl_map = {}
+        for pkg, repos in out.whl_map.items():
+            whl_map[pkg] = {
+                renames.get(repo, repo): settings
+                for repo, settings in repos.items()
+            }
+        hub_whl_map[hub.name] = whl_map
         hub_target_platforms[hub.name] = out.target_platforms
         hubs[hub.name] = struct(
             # str: module that created the hub.
@@ -553,6 +580,28 @@ def unified_hub_args(mods):
         requirements_bzl = mods.unified_hub_requirements_bzl,
     )
 
+def _rename_graph_repos(package_deps, renames):
+    """Rename the repos in the dependency graph of a hub.
+
+    Args:
+        package_deps: {type}`dict[str, dict]` the graph, see `hub_graph`.
+        renames: {type}`dict[str, str]` the new names of the repos.
+
+    Returns:
+        {type}`dict[str, dict]` the graph with the new repo names.
+    """
+    if not renames:
+        return package_deps
+
+    ret = {}
+    for pkg, graph in package_deps.items():
+        variants = []
+        for variant in graph["variants"]:
+            repos = [renames.get(repo, repo) for repo in variant["repos"]]
+            variants.append(variant | {"repos": sorted(repos)})
+        ret[pkg] = graph | {"variants": variants}
+    return ret
+
 def hub_repository_args(mods, hub_name):
     """Return the args of the hub repository of a hub.
 
@@ -645,6 +694,9 @@ def _pip_impl(module_ctx):
     The `__` separates the hub name, so the names of different hubs never
     collide. If the arguments of a Python version differ, its repository has
     the version, e.g. `pip__311_websockets_py3_none_any_<sha256 prefix>`.
+    The hubs that take the dependencies from their `uv.lock` also share the
+    repositories with the same arguments across the hubs, e.g.
+    `whl_websockets_py3_none_any_<sha256 prefix>__shared`.
 
     The hub repository has aliases for `pkg`, `data`, etc, which have a select that resolves to
     a spoke repository depending on the Python version.
