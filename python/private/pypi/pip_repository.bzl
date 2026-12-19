@@ -53,6 +53,7 @@ _CONFIG_REPO_TEMPLATE = """"{name}__config"
         name = "{name}__config",
         repo_prefix = "{name}_",
         groups = all_requirement_groups,
+        extras = {extras},
         whl_map = {{
             p: ""
             for p in all_whl_requirements_by_package
@@ -304,7 +305,14 @@ def _pip_repository_impl(rctx):
         )
         config_repo_template = repr(rctx.attr.name)
     else:
-        config_repo_template = _CONFIG_REPO_TEMPLATE.format(name = rctx.attr.name)
+        config_repo_template = _CONFIG_REPO_TEMPLATE.format(
+            name = rctx.attr.name,
+            extras = render.indent(render.dict({
+                pkg: sorted(selected_extras.get(pkg, []))
+                for pkg in bzl_packages
+                if selected_extras.get(pkg)
+            }, value_repr = render.list), indent = " " * 8).lstrip(),
+        )
 
     rctx.template("requirements.bzl", rctx.attr._template, substitutions = {
         "%%ALL_DATA_REQUIREMENTS%%": render.list([

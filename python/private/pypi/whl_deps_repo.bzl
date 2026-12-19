@@ -14,8 +14,9 @@ The label of a `.bzl` file with the configuration of the hub repository, e.g.
 repository and must define:
 * `packages`: {type}`dict[str, list[str]]` the normalized names of the
   packages in the hub mapped to the extras that the lock file has for them.
-  The dependencies on the packages that are not in it are dropped. A `None`
-  value means that no extras are available.
+  The dependencies on the packages that are not in it are dropped and the
+  dependencies on the extras that are not in it use the package without
+  them. A `None` value means that no extras are available.
 
 :::{versionchanged} VERSION_NEXT_FEATURE
 The values of `packages` are the extras of the packages.

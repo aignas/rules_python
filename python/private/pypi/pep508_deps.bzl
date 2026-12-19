@@ -128,7 +128,8 @@ def deps(
         cache,
         extras = [],
         excludes = [],
-        keep_extras = False):
+        keep_extras = False,
+        available_extras = None):
     """Get the dependencies from the RequiresDist of the wheel METADATA
 
     Args:
@@ -141,6 +142,11 @@ def deps(
         extras: {type}`list[str]` the requested extras to generate targets for.
         keep_extras: {type}`bool` keep the extras of the dependencies, if
             `True`, the dependencies with extras are returned as `foo[bar]`.
+        available_extras: {type}`dict[str, list[str]] | None` the extras that
+            are available for each package. A dependency on an extra that is
+            not available is returned as a dependency on the package without
+            that extra. All of the extras are available if it is `None`. Only
+            used if `keep_extras` is set.
         cache: {type}`struct` the result of {obj}`deps_cache` to reuse
             across the calls with the same `reqs`. Its `include` selects the
             packages to include.
@@ -150,6 +156,8 @@ def deps(
         * deps: {type}`list[str]` dependencies to include unconditionally.
         * deps_select: {type}`dict[str, str]` conditional dependencies mapped
           to their PEP 508 environment marker expression.
+        * missing_extras: {type}`list[str]` dependencies on the extras that are
+          not available, e.g. `foo[bar]`.
         * excluded_extras: {type}`list[str]` dependencies on the extras of the
           excluded packages, e.g. `foo[bar]`.
 
@@ -162,6 +170,7 @@ def deps(
         return struct(
             deps = [],
             deps_select = {},
+            missing_extras = [],
             excluded_extras = [],
         )
 
@@ -173,6 +182,7 @@ def deps(
     excludes = group_nodes(excludes)
 
     reqs_by_dep = {}
+    missing_extras = {}
     excluded_extras = {}
 
     for req in reqs:
@@ -191,13 +201,32 @@ def deps(
                     excluded_extras["{}[{}]".format(req.name_, e)] = None
             continue
 
-        if keep_extras and req.extras:
-            dep_names = ["{}[{}]".format(req.name_, e) for e in req.extras]
-        else:
+        dep_names = []
+        missing = []
+        available = None
+        if available_extras != None and req.name_ in available_extras:
+            # A `None` value is the format of the `packages` in the hub
+            # `config.bzl` before the extras were recorded, so the extras of
+            # the package are not known and none are available.
+            available = available_extras[req.name_] or []
+        for e in req.extras if keep_extras else []:
+            dep = "{}[{}]".format(req.name_, e)
+            if available == None or e in available:
+                dep_names.append(dep)
+            elif _is_used(req, want_extras, cache.markers):
+                # Only the requirements that are used with the given extras
+                # are missing something.
+                missing.append(dep)
+
+        # Without any extras that can be used, depend on the package itself.
+        if not dep_names:
             dep_names = [req.name_]
 
         for dep in dep_names:
             reqs_by_dep.setdefault(dep, []).append(req)
+
+        for dep in missing:
+            missing_extras[dep] = None
 
     for dep, dep_reqs in reqs_by_dep.items():
         _add_reqs(
@@ -215,6 +244,7 @@ def deps(
             d: markers
             for d, markers in sorted(deps_select.items())
         },
+        missing_extras = sorted(missing_extras),
         excluded_extras = sorted(excluded_extras),
     )
 

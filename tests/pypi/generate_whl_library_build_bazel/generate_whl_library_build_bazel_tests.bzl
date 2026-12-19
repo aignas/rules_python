@@ -40,6 +40,7 @@ whl_library_targets(
         "data_exclude_all",
     ],
     dep_template = "@pypi//{name}:{target}",
+    deps_with_extras = True,
     group_deps = [
         "foo",
         "fox",
@@ -115,6 +116,7 @@ whl_library_targets(
         "data_exclude_all",
     ],
     dep_template = "@pypi//{name}:{target}",
+    deps_with_extras = True,
     extras = ["extra"],
     group_deps = [
         "foo",
@@ -192,6 +194,7 @@ whl_library_targets(
         "data_exclude_all",
     ],
     dep_template = "@pypi//{name}:{target}",
+    deps_with_extras = True,
     group_deps = [
         "foo",
         "fox",
@@ -323,6 +326,27 @@ def _test_deps_targets_extras(env):
         env.expect.that_str(actual).contains(want)
 
 _tests.append(_test_deps_targets_extras)
+
+def _test_deps_with_extras_needs_a_hub_or_config(env):
+    for (dep_template, config_load), want in {
+        # Without a hub the whl repositories depend on each other and need
+        # the config with the locked extras.
+        ("@pip_{name}//:{target}", ""): False,
+        ("@pip_{name}//:{target}", "@pip__config//:config.bzl"): True,
+        ("@pypi//{name}:{target}", ""): True,
+    }.items():
+        actual = generate_whl_library_build_bazel(
+            metadata_version = "0",
+            metadata_name = "foo",
+            name = "foo.whl",
+            repo = "@some_repo",
+            config_load = config_load,
+            dep_template = dep_template,
+            requires_dist = ["bar[socks]"],
+        )
+        env.expect.that_bool("deps_with_extras = True" in actual).equals(want)
+
+_tests.append(_test_deps_with_extras_needs_a_hub_or_config)
 
 def generate_whl_library_build_bazel_test_suite(name):
     """Create the test suite.
