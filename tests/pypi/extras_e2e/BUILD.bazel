@@ -32,3 +32,10 @@ py_test(
     main = "extras_test.py",
     deps = ["@pypi_extras_e2e//requests:[]"],
 )
+
+py_test(
+    name = "markers_test",
+    srcs = ["markers_test.py"],
+    main = "markers_test.py",
+    deps = ["@pypi_extras_e2e//click"],
+)

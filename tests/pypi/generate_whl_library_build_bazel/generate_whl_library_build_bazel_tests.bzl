@@ -282,6 +282,54 @@ whl_library_targets(
 
 _tests.append(_test_no_deps_with_config)
 
+def _test_files_only(env):
+    # The hub has the dependency graph and the whl repository only has the
+    # files, whatever the other args are.
+    want = """\
+load("@rules_python//python/private/pypi:whl_library_targets.bzl", "whl_library_targets")
+
+package(default_visibility = ["//visibility:public"])
+
+whl_library_targets(
+    metadata_name = "foo",
+    name = "foo.whl",
+    tags = [
+        "pypi_name=foo",
+        "pypi_version=0",
+    ],
+)
+"""
+    actual = generate_whl_library_build_bazel(
+        metadata_version = "0",
+        metadata_name = "foo",
+        dep_template = "@pypi//{name}:{target}",
+        files_only = True,
+        name = "foo.whl",
+        requires_dist = ["bar", "baz; extra == 'x'"],
+        provides_extra = ["x"],
+        extras = [],
+        group_deps = [],
+        group_name = "",
+        config_load = "@pypi//:config.bzl",
+    )
+    env.expect.that_str(actual.replace("@@", "@")).equals(want)
+
+_tests.append(_test_files_only)
+
+def _test_no_dep_template_is_not_files_only(env):
+    # Only the explicit `files_only` drops the dependencies.
+    actual = generate_whl_library_build_bazel(
+        metadata_version = "0",
+        metadata_name = "foo",
+        dep_template = "",
+        name = "foo.whl",
+        requires_dist = ["bar"],
+        config_load = "",
+    )
+    env.expect.that_str(actual).contains("requires_dist = [")
+
+_tests.append(_test_no_dep_template_is_not_files_only)
+
 def _test_deps_targets(env):
     want = """\
 load("@rules_python//python/private/pypi:whl_library_deps_targets.bzl", "whl_library_deps_targets")

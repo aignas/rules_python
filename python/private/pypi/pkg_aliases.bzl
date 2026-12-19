@@ -87,6 +87,9 @@ _LABEL_CURRENT_CONFIG = Label("//python/config_settings:current_config")
 _LABEL_CURRENT_CONFIG_NO_MATCH = Label("//python/config_settings:is_not_matching_current_config")
 _DEFAULT = "//conditions:default"
 
+# The config settings of the markers of the dependencies in the hub.
+_MARKER_SETTING = "//_markers:is_{}_true"
+
 # The targets that `pkg_aliases` defines in the package itself.
 _LOCAL_TARGETS = (UNAVAILABLE_PACKAGE_LABEL, NO_MATCH_ERROR_LABEL)
 
@@ -100,6 +103,7 @@ def pkg_aliases(
         extra_aliases = None,
         extras = [],
         target_platforms = {},
+        graph = None,
         **kwargs):
     """Create aliases for an actual package.
 
@@ -131,6 +135,14 @@ def pkg_aliases(
             the hub is configured for by the Python version in the `X.Y`
             format. If empty, then the hub is treated as not configured for
             any configuration that has no repo in `actual`.
+        graph: {type}`dict | None` The dependency graph of the package from
+            the lock file, then the libraries are created here and the whl
+            repositories only have the files. It has the `extras` of the
+            package and its `variants`, each with the `repos` that use it and
+            the `deps` of each target, `""` for the package without extras,
+            as the dependency, e.g. `bar` or `bar[baz]`, to the name of the
+            marker setting in the `//_markers` package, `""` if the
+            dependency is on all of the platforms.
         **kwargs: extra kwargs to pass to {bzl:obj}`get_config_settings`.
     """
     if not group_name:
@@ -211,18 +223,18 @@ def pkg_aliases(
         # The hub is not configured for anything else, which is an error.
         actual[_DEFAULT] = NO_MATCH_ERROR_LABEL
 
-    for name, target_name in target_names.items():
+    for target, target_name in target_names.items():
         if type(actual) == type(""):
             _actual = "@{repo}//:{target_name}".format(
                 repo = actual,
-                target_name = name,
+                target_name = target,
             )
         elif type(actual) == type({}):
             _actual = select(
                 {
                     v: "@{repo}//:{target_name}".format(
                         repo = repo,
-                        target_name = name,
+                        target_name = target,
                     ) if repo not in _LOCAL_TARGETS else repo
                     for v, repo in actual.items()
                 },
@@ -243,9 +255,30 @@ def pkg_aliases(
         )
 
     group_markers = group_markers or {}
+    if graph:
+        _graph_package(
+            name = name,
+            graph = graph,
+            actual = actual,
+            extras_by_setting = extras_by_setting,
+            group_name = group_name,
+            group_extras = group_extras,
+            group_markers = group_markers,
+            native = _native,
+            rules = rules,
+            select = select,
+        )
+        return
+
     _group_member_settings(group_extras, group_markers, rules)
 
-    for kind in _kinds(rules = rules, native = _native):
+    # Only `whl` is public, the targets of the extras are internal.
+    kinds = _kinds(
+        rules = rules,
+        native = _native,
+        whl_visibility = ["//visibility:private"],
+    )
+    for kind in kinds:
         _pkg_targets(
             actual = actual,
             extras_by_setting = extras_by_setting,
@@ -257,7 +290,7 @@ def pkg_aliases(
             select = select,
         )
 
-def _kinds(*, rules, native):
+def _kinds(*, rules, native, whl_visibility):
     """Return the kinds of the targets of a package: libraries and wheels.
 
     The wheels have the same targets as the libraries, so that `whl` has the
@@ -266,6 +299,8 @@ def _kinds(*, rules, native):
     Args:
         rules: the rules, see {obj}`pkg_aliases`.
         native: the `native` module.
+        whl_visibility: {type}`list[str]` the visibility of the wheels of the
+            extras.
 
     Returns:
         {type}`list[struct]` the kinds.
@@ -290,11 +325,10 @@ def _kinds(*, rules, native):
         struct(
             public = WHEEL_FILE_PUBLIC_LABEL,
             label = whl_extra_label,
+            attrs = {"visibility": whl_visibility},
             member_label = lambda extra: (
                 WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
             ),
-            # Only `whl` is public, the targets of the extras are internal.
-            attrs = {"visibility": ["//visibility:private"]},
             # The targets are also `data`, because a `filegroup` does not
             # forward the `data` runfiles of its `srcs` without
             # `--incompatible_filegroup_runfiles_for_data`.
@@ -308,7 +342,7 @@ def _kinds(*, rules, native):
                 name = name,
                 srcs = deps,
                 data = deps,
-                **({} if public else {"visibility": ["//visibility:private"]})
+                **({} if public else {"visibility": whl_visibility})
             ),
         ),
     ]
@@ -323,6 +357,236 @@ def _group_member_settings(group_extras, group_markers, rules):
                 expression = group_markers[extra],
                 visibility = ["//visibility:private"],
             )
+
+def _graph_package(
+        *,
+        name,
+        graph,
+        actual,
+        extras_by_setting,
+        group_name,
+        group_extras,
+        group_markers,
+        native,
+        rules,
+        select):
+    """Create the libraries and the wheels of a package from its graph.
+
+    The targets of a package in a group are the members of the group, which
+    the hub renders without the dependencies on the packages of the group,
+    and the public targets add the group library to them.
+    """
+    member_extras = {e: None for e in graph["extras"]}
+    member_extras.update({e: None for e in group_extras if e})
+    graph = graph | {"extras": sorted(member_extras)}
+
+    # The other packages of the hub depend on the wheels of the extras.
+    kinds = _kinds(
+        rules = rules,
+        native = native,
+        whl_visibility = ["//:__subpackages__"],
+    )
+
+    if group_name:
+        py_label, whl_label = kinds[0].member_label, kinds[1].member_label
+    else:
+        py_label, whl_label = kinds[0].label, kinds[1].label
+    _graph_targets(
+        name = name,
+        graph = graph,
+        actual = actual,
+        py_label = py_label,
+        whl_label = whl_label,
+        # Only the targets of the package use the members of a group.
+        private = bool(group_name),
+        native = native,
+        rules = rules,
+        select = select,
+    )
+
+    if group_name:
+        _group_member_settings(group_extras, group_markers, rules)
+
+    for kind in kinds:
+        if group_name:
+            _group_targets(
+                actual = {_DEFAULT: None},
+                all_extras = graph["extras"],
+                target = lambda _s, _r, extra, kind = kind: (
+                    ":" + kind.member_label(extra)
+                ),
+                group_name = group_name,
+                group_extras = group_extras,
+                group_markers = group_markers,
+                kind = kind,
+                select = select,
+                members_exist = True,
+            )
+        targets = {}
+        for setting in actual:
+            requested = sorted(extras_by_setting.get(setting, ())) or [""]
+            targets[setting] = [":" + kind.label(e) for e in requested]
+        _requested_targets(
+            name = kind.public,
+            targets = targets,
+            kind = kind,
+            native = native,
+            select = select,
+        )
+
+def _graph_label(node, label):
+    """Return the label of a node of the graph, e.g. `bar[baz]`."""
+    dep, _, extra = node.partition("[")
+    return "//{}:{}".format(dep, label(extra.rstrip("]")))
+
+def _graph_deps(deps, label, select):
+    """Return the deps with a `select` for each marker setting."""
+    by_marker = {}
+    for node, marker in deps.items():
+        by_marker.setdefault(marker, []).append(_graph_label(node, label))
+
+    ret = by_marker.pop("", [])
+    for marker, labels in sorted(by_marker.items()):
+        ret = ret + select({
+            _MARKER_SETTING.format(marker): labels,
+            _DEFAULT: [],
+        })
+    return ret
+
+def _graph_targets(
+        *,
+        name,
+        graph,
+        actual,
+        py_label,
+        whl_label,
+        private,
+        native,
+        rules,
+        select):
+    """Create the `[]` and `[<extra>]` libraries and their wheels.
+
+    The `[]` library has the sources of the package and the `[<extra>]` ones
+    the `[]` library and the dependencies that the extra adds. If the lock
+    file has variants of the package with different dependencies, e.g. a
+    version for each platform, then each variant has its own targets with a
+    `_v<n>` prefix and the targets select them with the same config settings
+    as the files of the package.
+
+    Args:
+        name: {type}`str` the name of the package.
+        graph: {type}`dict` the graph, see {obj}`pkg_aliases`.
+        actual: {type}`dict[str, str]` the config settings to the repos.
+        py_label: the function that returns the name of the library of an
+            extra.
+        whl_label: the function that returns the name of the wheels of an
+            extra.
+        private: {type}`bool` whether the targets are only used in the
+            package.
+        native: the `native` module.
+        rules: the rules, see {obj}`pkg_aliases`.
+        select: the `select` function.
+    """
+    variants = graph["variants"]
+    extras = [""] + graph["extras"]
+    prefixes = [""]
+    if len(variants) > 1:
+        prefixes = ["_v{}".format(i + 1) for i in range(len(variants))]
+
+    dep_whl_label = lambda extra: WHEEL_FILE_IMPL_LABEL + extra_label(extra)
+    for prefix, variant in zip(prefixes, variants):
+        base_tags = ["pypi_name=" + name]
+        if variant.get("version"):
+            base_tags.append("pypi_version=" + variant["version"])
+        if prefix:
+            # The targets of the variants are internal, see `pkg_aliases`.
+            base_tags.append("manual")
+        for extra in extras:
+            deps = variant["deps"].get(extra, {})
+            tags = list(base_tags)
+            if extra:
+                tags.append("pypi_extra=" + extra)
+                py_deps = [":" + prefix + py_label("")]
+                whl_srcs = [":" + prefix + whl_label("")]
+                whl_data = whl_srcs
+            else:
+                py_deps = [":" + PY_SRCS_LABEL]
+                whl_srcs = [":" + WHEEL_FILE]
+                whl_data = []
+
+            rules.py_library(
+                name = prefix + py_label(extra),
+                # Like in the whl repositories, the sources are the default
+                # outputs, so that `$(locations)` works.
+                srcs = [":" + PY_SRCS_LABEL],
+                deps = py_deps + _graph_deps(deps, extra_label, select),
+                precompile = "disabled",
+                tags = tags,
+                **_graph_visibility(private or prefix, None)
+            )
+
+            # The targets are also `data`, because a `filegroup` does not
+            # forward the `data` runfiles of its `srcs` without
+            # `--incompatible_filegroup_runfiles_for_data`.
+            native.filegroup(
+                name = prefix + whl_label(extra),
+                srcs = whl_srcs,
+                data = whl_data + _graph_deps(deps, dep_whl_label, select),
+                # The targets of the variants are internal.
+                **(_graph_visibility(
+                    private or prefix,
+                    ["//:__subpackages__"],
+                ) | ({"tags": ["manual"]} if prefix else {}))
+            )
+
+    if len(variants) == 1:
+        return
+
+    prefix_by_repo = {}
+    for prefix, variant in zip(prefixes, variants):
+        for repo in variant["repos"]:
+            prefix_by_repo[repo] = prefix
+
+    for extra in extras:
+        for label, visibility in [
+            (py_label, None),
+            (whl_label, ["//:__subpackages__"]),
+        ]:
+            # The packages that are not available for a config setting use
+            # the first variant, which uses the files that are not available.
+            targets = {}
+            for setting, repo in actual.items():
+                if repo in _LOCAL_TARGETS and setting == _DEFAULT:
+                    targets[setting] = repo
+                    continue
+                prefix = prefix_by_repo.get(repo, prefixes[0])
+                targets[setting] = ":" + prefix + label(extra)
+            native.alias(
+                name = label(extra),
+                actual = select(targets),
+                **_graph_visibility(private, visibility)
+            )
+
+def _graph_visibility(private, visibility):
+    """Return the visibility kwargs of a target of the graph.
+
+    The targets of the variants and the members of a group are only used in
+    the package, the others have the default visibility of the package,
+    unless they are the wheels, which the other packages of the hub use.
+
+    Args:
+        private: {type}`bool` whether the target is only used in the package.
+        visibility: {type}`list[str] | None` the visibility of the target if
+            it is not private, `None` for the default of the package.
+
+    Returns:
+        {type}`dict[str, list[str]]` the `visibility` kwarg, if any.
+    """
+    if private:
+        return {"visibility": ["//visibility:private"]}
+    if visibility:
+        return {"visibility": visibility}
+    return {}
 
 def _member_setting(extra):
     """Return the name of the marker setting of a member of a group.
@@ -513,7 +777,8 @@ def _group_targets(
         group_extras,
         group_markers,
         kind,
-        select):
+        select,
+        members_exist = False):
     """Create the `pkg`, `[]` and `[<extra>]` targets of a package in a group.
 
     The targets of the package in the whl repositories do not depend on any
@@ -525,17 +790,23 @@ def _group_targets(
     incompatible unavailable package target, so the whole group is
     incompatible there, see {ref}`unavailable-packages`. All of the public
     targets are the target of the whl repository together with the group
-    library.
+    library. If `members_exist`, then the targets of the members are already
+    created in the hub, see {obj}`pkg_aliases` `graph`.
     """
     group = "//_groups:{}_{}".format(group_name, kind.public)
 
     member_deps = []
     for extra in sorted(group_extras):
         member = kind.member_label(extra)
-        kind.library(member, _select_or_default({
-            s: [target(s, repo, extra)]
-            for s, repo in actual.items()
-        }, select), ["//visibility:private"])
+        if not members_exist:
+            kind.library(
+                member,
+                _select_or_default({
+                    s: [target(s, repo, extra)]
+                    for s, repo in actual.items()
+                }, select),
+                ["//visibility:private"],
+            )
         if group_markers.get(extra):
             member_deps = member_deps + select({
                 ":is_{}_true".format(_member_setting(extra)): [":" + member],

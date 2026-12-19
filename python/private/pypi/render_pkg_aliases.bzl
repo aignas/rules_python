@@ -53,6 +53,10 @@ TARGET_PLATFORMS = {}
 def _repr_dict(*, value_repr = repr, **kwargs):
     return {k: value_repr(v) for k, v in kwargs.items() if v}
 
+def _repr_graph(graph):
+    # The JSON values are valid Starlark values.
+    return json.encode_indent(graph, indent = "    ")
+
 def _repr_config_setting(alias):
     if alias.target_platforms or alias.extras:
         return render.call(
@@ -81,7 +85,10 @@ def _render_common_aliases(
         visibility,
         has_target_platforms = False,
         **kwargs):
+    graph = kwargs.pop("graph", None)
     kwargs = _repr_dict(**kwargs)
+    if graph:
+        kwargs["graph"] = _repr_graph(graph)
     if has_target_platforms and not types.is_string(aliases):
         # All of the packages use the same value, so it is defined once.
         kwargs["target_platforms"] = "TARGET_PLATFORMS"
@@ -118,6 +125,7 @@ def render_pkg_aliases(
         extra_hub_aliases = {},
         extras = {},
         exposed_packages = None,
+        package_deps = None,
         **kwargs):
     """Create alias declarations for each PyPI package.
 
@@ -136,6 +144,10 @@ def render_pkg_aliases(
         exposed_packages: The packages that should be public. When set, the
             aliases of the other packages are only visible to the wheel
             repositories.
+        package_deps: {type}`dict[str, dict] | None` The dependency graph of
+            each package if the hub has it, see {obj}`hub_graph`. Then the
+            libraries of the packages are in the hub and the wheel
+            repositories only have the files.
         **kwargs: Extra kwargs to pass to the rules.
 
     Returns:
@@ -180,10 +192,20 @@ def render_pkg_aliases(
             normalize_name(name): None
             for name in exposed_packages
         }
-    internal_visibility = _internal_visibility(
-        aliases,
-        has_groups = bool(requirement_cycles),
-    )
+    if package_deps:
+        # The whl repositories do not depend on the hub.
+        internal_visibility = ["//:__subpackages__"]
+        graphs = render_graphs(package_deps, whl_group_mapping)
+        if graphs.markers:
+            contents["_markers/BUILD.bazel"] = render_marker_settings(
+                graphs.markers,
+            )
+    else:
+        internal_visibility = _internal_visibility(
+            aliases,
+            has_groups = bool(requirement_cycles),
+        )
+        graphs = None
 
     files = {}
     for name, pkg_aliases in aliases.items():
@@ -200,12 +222,78 @@ def render_pkg_aliases(
             group_extras = group_extras.get(name),
             group_markers = group_markers.get(name),
             visibility = visibility,
+            graph = graphs.packages[name] if graphs else None,
             **kwargs
         ).strip()
 
     if requirement_cycles:
         files["_groups/BUILD.bazel"] = generate_group_library_build_bazel("", requirement_cycles)
-    return files
+    return contents | files
+
+def render_graphs(package_deps, group_by_package):
+    """Prepare the graphs of the packages for rendering.
+
+    Exposed only for the tests of the dependency cycles.
+
+    Args:
+        package_deps: {type}`dict[str, dict]` the graph of each package, see
+            {obj}`hub_graph`.
+        group_by_package: {type}`dict[str, str]` the group of each package
+            in a group.
+
+    Returns:
+        A struct with:
+        * `packages`: {type}`dict[str, dict]` the graphs with the names of
+          the marker settings instead of the markers and without the
+          dependencies on the packages of the same group, which the group
+          library has.
+        * `markers`: {type}`dict[str, str]` the markers to the names of their
+          settings.
+    """
+
+    # The dependencies on the packages of the same group are dropped first, so
+    # that only the markers of the other dependencies have settings.
+    filtered = {}
+    markers = {}
+    for name, graph in package_deps.items():
+        group = group_by_package.get(name)
+        variants = []
+        for variant in graph["variants"]:
+            targets = {}
+            for extra, deps in variant["deps"].items():
+                kept = {}
+                for node, marker in deps.items():
+                    dep = node.partition("[")[0]
+                    if group and group_by_package.get(dep) == group:
+                        continue
+                    kept[node] = marker
+                    if marker:
+                        markers[marker] = None
+                if kept or extra:
+                    targets[extra] = kept
+            variants.append(variant | {"deps": targets})
+        filtered[name] = graph | {"variants": variants}
+    names = marker_setting_names(markers.keys())
+
+    packages = {}
+    for name, graph in filtered.items():
+        variants = []
+        for variant in graph["variants"]:
+            targets = {}
+            for extra, deps in variant["deps"].items():
+                targets[extra] = {
+                    node: names[marker] if marker else ""
+                    for node, marker in deps.items()
+                }
+            variants.append(variant | {"deps": targets})
+        packages[name] = graph | {"variants": variants}
+
+    return struct(
+        # dict[str, dict]: the graphs to render.
+        packages = packages,
+        # dict[str, str]: the markers to the names of their settings.
+        markers = names,
+    )
 
 def _internal_visibility(aliases, has_groups = False):
     """Return the visibility list for packages that are not exposed.
@@ -237,6 +325,31 @@ def _internal_visibility(aliases, has_groups = False):
     if has_groups:
         visibility.append("//_groups:__pkg__")
     return visibility
+
+_MARKER_SETTINGS_TEMPLATE = """\
+load("@rules_python//python/private/pypi:env_marker_setting.bzl", "env_marker_setting")
+
+package(default_visibility = ["//:__subpackages__"])
+"""
+
+def render_marker_settings(names):
+    """Render `_markers/BUILD.bazel` with the shared marker settings.
+
+    Args:
+        names: {type}`dict[str, str]` the marker expressions to the names of
+            the settings, see {obj}`marker_setting_names`.
+
+    Returns:
+        {type}`str` the contents of the file.
+    """
+    settings = [_MARKER_SETTINGS_TEMPLATE.rstrip("\n")]
+    for expression, name in sorted(names.items(), key = lambda x: x[1]):
+        settings.append(render.call(
+            "env_marker_setting",
+            name = repr(name),
+            expression = repr(expression),
+        ))
+    return "\n\n".join(settings) + "\n"
 
 def _major_minor(python_version):
     major, _, tail = python_version.partition(".")
@@ -394,3 +507,49 @@ def available_extras(aliases):
                 extras[extra] = None
         ret[pkg] = sorted(extras)
     return ret
+
+_ALNUM = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+# The length of the readable part of the names of the marker settings.
+_SLUG_LENGTH = 40
+
+def _slug(expression):
+    """Return the start of the expression that can be in a target name."""
+    chars = []
+    for c in expression.elems():
+        if c in _ALNUM:
+            chars.append(c)
+        elif chars and chars[-1] != "_":
+            chars.append("_")
+    return "".join(chars).strip("_")[:_SLUG_LENGTH].rstrip("_")
+
+def marker_setting_names(markers, *, hash_fn = hash):
+    """Name the shared marker settings of the hub.
+
+    The names are `<slug>_<hash>`, where the slug is the start of the
+    expression with the characters that are not letters or digits replaced,
+    and the hash is the hash of the expression in hex, so that the names are
+    readable and do not change when other markers are added. A name that is
+    taken gets a numeric suffix.
+
+    Args:
+        markers: {type}`list[str]` the marker expressions.
+        hash_fn: the function to hash the expressions, used in tests.
+
+    Returns:
+        {type}`dict[str, str]` the expressions to the names of the
+        {obj}`env_marker_setting` targets.
+    """
+    names = {}
+    taken = {}
+    for marker in sorted({m: None for m in markers}):
+        digest = "%x" % (hash_fn(marker) & 0xffffffff)
+        base = "{}_{}".format(_slug(marker), digest)
+        name = base
+        for i in range(2, len(taken) + 3):
+            if name not in taken:
+                break
+            name = "{}_{}".format(base, i)
+        taken[name] = None
+        names[marker] = name
+    return names

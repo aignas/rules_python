@@ -13,6 +13,7 @@ can be compared with what an installer would install.
 load("@bazel_skylib//lib:types.bzl", "types")
 load("//python/private:normalize_name.bzl", "normalize_name")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:generate_group_library_build_bazel.bzl", "group_library")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:hub_graph.bzl", "hub_graph")  # buildifier: disable=bzl-visibility
 load(
     "//python/private/pypi:labels.bzl",
     "DATA_LABEL",
@@ -28,10 +29,12 @@ load(
     "group_nodes",
     "whl_extra_label",
 )  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:lock_model.bzl", "lock_dep")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_env.bzl", pep508_env = "env")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_evaluate.bzl", "evaluate")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pep508_requirement.bzl", "requirement")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:pkg_aliases.bzl", "pkg_aliases")  # buildifier: disable=bzl-visibility
+load("//python/private/pypi:render_pkg_aliases.bzl", "render_graphs")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:whl_config_setting.bzl", "whl_config_setting")  # buildifier: disable=bzl-visibility
 load("//python/private/pypi:whl_library_deps_targets.bzl", "whl_library_deps_targets")  # buildifier: disable=bzl-visibility
 
@@ -410,7 +413,14 @@ def _whl_library(
         rules = rules,
     )
 
-def _hub_package(graph, *, name, repos, group_name, groups):
+def _hub_package(
+        graph,
+        *,
+        name,
+        repos,
+        group_name,
+        groups,
+        package_graph = None):
     """Instantiate mocked hub package alias targets for a package.
 
     Args:
@@ -419,6 +429,8 @@ def _hub_package(graph, *, name, repos, group_name, groups):
         repos: {type}`dict[str, str]` platform name to wheel repo name map.
         group_name: {type}`str | None` cycle group name, if any.
         groups: {type}`dict[str, list[str]]` the members of the groups.
+        package_graph: {type}`dict | None` the graph of the package if the
+            hub has the dependency graph, see `pkg_aliases`.
     """
     native, rules = _mocks(graph, "@pypi//" + name)
     markers = group_nodes(groups.get(group_name, [])).get(name, {})
@@ -443,6 +455,7 @@ def _hub_package(graph, *, name, repos, group_name, groups):
         native = native,
         rules = rules,
         select = _select,
+        graph = package_graph,
     )
 
 def _group_libraries(graph, *, package, repo_prefix, groups):
@@ -476,7 +489,13 @@ def _group_libraries(graph, *, package, repo_prefix, groups):
 # creating targets: the real macros that it calls get mocked `native` and
 # `rules` structs, which record the targets in the graph.
 # buildifier: disable=unnamed-macro
-def build_graph(*, packages, lock = None, groups = {}, legacy = False):
+def build_graph(
+        *,
+        packages,
+        lock = None,
+        groups = {},
+        legacy = False,
+        hub_graph_mode = False):
     """Create the targets of the packages and return their dependencies.
 
     Args:
@@ -493,6 +512,10 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         legacy: {type}`bool` create the targets like the vendored
             `requirements.bzl` does, where there is no hub repository and a
             whl repository per package.
+        hub_graph_mode: {type}`bool` create the targets like the `uv.lock`
+            hubs do, where the hub has the dependency graph, which is made
+            from the `Requires-Dist` of the packages, and the whl
+            repositories only have the files.
 
     Returns:
         A struct with the graph to be used with the functions in this file.
@@ -520,6 +543,8 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         locked = locked,
         # bool: whether the graph models legacy vendored repos without a hub.
         legacy = legacy,
+        # bool: whether the hub has the dependency graph, see `build_graph`.
+        hub_graph_mode = hub_graph_mode,
         # The extras of each package that are locked on any platform.
         hub_extras = {name: [] for name in versions},
     )
@@ -534,12 +559,21 @@ def build_graph(*, packages, lock = None, groups = {}, legacy = False):
         for name in platform_locked:
             all_locked[name] = None
     groups = _locked_groups(groups, all_locked)
+    built = None
+    if hub_graph_mode:
+        built = _hub_graph(graph, all_locked)
     group_names = group_name_by_package(groups)
 
     if legacy:
         _legacy_repos(graph, all_locked = all_locked, groups = groups, group_names = group_names)
     else:
-        _hub_repos(graph, all_locked = all_locked, groups = groups, group_names = group_names)
+        _hub_repos(
+            graph,
+            all_locked = all_locked,
+            groups = groups,
+            group_names = group_names,
+            built = built,
+        )
     return graph
 
 def _locked_groups(groups, all_locked):
@@ -604,7 +638,51 @@ def _legacy_repos(graph, *, all_locked, groups, group_names):
         groups = groups,
     )
 
-def _hub_repos(graph, *, all_locked, groups, group_names):
+def _lock_deps(pkg):
+    """Return the lock file edges of a package from its `Requires-Dist`.
+
+    Only the markers that are `extra == '<extra>'` or do not use `extra` are
+    supported, like in a lock file, which has a table for each extra.
+    """
+    ret = {}
+    for line in pkg.requires_dist:
+        req = requirement(line)
+        table = ""
+        marker = req.marker
+        if "extra" in marker:
+            table = normalize_name(marker.partition("==")[2].strip(" '\""))
+            marker = ""
+        ret.setdefault(table, []).append(lock_dep(
+            name = normalize_name(req.name),
+            extras = sorted(req.extras),
+            marker = marker,
+        ))
+    return ret
+
+def _hub_graph(graph, all_locked):
+    """Return the graph of the hub like the `uv.lock` hubs have it."""
+    lock_deps = {}
+    for name in all_locked:
+        for platform_locked in graph.locked.values():
+            if name not in platform_locked:
+                continue
+            version = platform_locked[name].version
+            repo = "repo_{}_{}".format(name, version.replace(".", "_"))
+            lock_deps.setdefault(name, {})[repo] = struct(
+                version = version,
+                deps = _lock_deps(graph.versions[name][version]),
+            )
+    return hub_graph(lock_deps = lock_deps, extras = graph.hub_extras)
+
+def _package_graphs(graph, built, group_names):
+    """Return the graphs of the packages to render."""
+    graphs = render_graphs(built.packages, group_names)
+    for expression, setting in graphs.markers.items():
+        key = "@pypi//_markers:is_{}_true".format(setting)
+        graph.settings[key] = expression
+    return graphs.packages
+
+def _hub_repos(graph, *, all_locked, groups, group_names, built = None):
     """Create the targets of the whl repositories and of the hub.
 
     Args:
@@ -613,7 +691,14 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
             any platform.
         groups: {type}`dict[str, list[str]]` cycle group definitions.
         group_names: {type}`dict[str, str]` the packages to their groups.
+        built: {type}`struct | None` the graph of the hub, see `hub_graph`,
+            if the hub has the dependency graph.
     """
+    hub_graph_mode = built != None
+    package_graphs = {}
+    if hub_graph_mode:
+        package_graphs = _package_graphs(graph, built, group_names)
+
     for name in sorted(all_locked):
         # The whl repositories for each platform.
         repos = {}
@@ -632,6 +717,9 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
                 continue
 
             graph.repos[package] = name
+            if hub_graph_mode:
+                # The whl repositories only have the files.
+                continue
             _whl_library(
                 graph,
                 package = package,
@@ -651,6 +739,7 @@ def _hub_repos(graph, *, all_locked, groups, group_names):
             repos = repos,
             group_name = group_names.get(name),
             groups = groups,
+            package_graph = package_graphs.get(name),
         )
 
     _group_libraries(
@@ -842,7 +931,8 @@ def installed(graph, name, platform):
     extras that are written in the `Requires-Dist` and are locked. The
     dependencies that are written without extras, or with the extras that
     are not locked, are installed with all of their locked extras, like `pip`
-    does it with a requirements file.
+    does it with a requirements file, unless the hub has the dependency
+    graph, see `_installed_deps`.
 
     Args:
         graph: the value returned by `build_graph`.
@@ -890,7 +980,13 @@ def _installed_deps(graph, locked, req):
     The extras that are locked on any platform are used like the hub does,
     which installs the package without the extra on the platforms that do
     not lock it.
+
+    In the `hub_graph_mode` the requirements are the edges of a `uv.lock`
+    file, which has the extras that each edge needs, so like `uv`, a
+    requirement without extras installs the package without extras.
     """
+    if graph.hub_graph_mode:
+        return [(req.name_, (e,)) for e in req.extras] or [(req.name_, ())]
     deps = [
         (req.name_, (extra,) if extra in locked[req.name_].extras else ())
         for extra in req.extras

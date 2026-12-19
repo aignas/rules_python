@@ -60,8 +60,13 @@ def whl_library(name, repo = None, **kwargs):
     urls = kwargs.get("urls", [])
     filename = kwargs.get("filename")
 
-    # compatibility shim for cases for repo_prefix is still used by the called
-    kwargs.setdefault("dep_template", "@{}{{name}}//:{{target}}".format(kwargs.pop("repo_prefix", "")))
+    if not kwargs.get("files_only"):
+        # compatibility shim for cases for repo_prefix is still used by the
+        # called
+        kwargs.setdefault(
+            "dep_template",
+            "@{}{{name}}//:{{target}}".format(kwargs.pop("repo_prefix", "")),
+        )
 
     if whl_file or (urls and filename and filename.endswith(".whl")):
         wheel_filename = filename or str(whl_file).split(":")[-1].split("/")[-1]

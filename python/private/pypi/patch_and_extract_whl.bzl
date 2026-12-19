@@ -131,6 +131,7 @@ def patch_and_extract_whl(rctx, *, whl_path, logger, sdist_filename = None, whl_
     build_file_contents = generate_whl_library_build_bazel(
         name = whl_path.basename,
         dep_template = rctx.attr.dep_template,
+        files_only = rctx.attr.files_only,
         sdist_filename = sdist_filename,
         config_load = rctx.attr.config_load,
         metadata_name = metadata.name,

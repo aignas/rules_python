@@ -233,6 +233,7 @@ bzl_library(
     deps = [
         ":attrs",
         ":hash",
+        ":hub_graph",
         ":labels",
         ":parse_requirements",
         ":pep508_env",
@@ -282,6 +283,15 @@ bzl_library(
 )
 
 bzl_library(
+    name = "lock_model",
+    srcs = ["lock_model.bzl"],
+    deps = [
+        ":select_whl",
+        "//python/private:normalize_name",
+    ],
+)
+
+bzl_library(
     name = "namespace_pkgs",
     srcs = ["namespace_pkgs.bzl"],
     deps = ["@bazel_skylib//rules:expand_template"],
@@ -294,13 +304,14 @@ bzl_library(
         ":argparse",
         ":hash",
         ":index_sources",
+        ":lock_model",
         ":parse_requirements_txt",
         ":pep508_evaluate",
         ":pep508_requirement",
         ":select_whl",
+        ":uv_lock",
         "//python/private:normalize_name",
         "//python/private:repo_utils",
-        "//python/uv/private:uv_lock_to_requirements",
     ],
 )
 
@@ -507,6 +518,18 @@ bzl_library(
     deps = [
         "@rules_python//python/private/pypi:labels",
         "@rules_python//python/private/pypi:missing_package",
+    ],
+)
+
+bzl_library(
+    name = "uv_lock",
+    srcs = ["uv_lock.bzl"],
+    deps = [
+        ":hash",
+        ":lock_model",
+        ":pep508_evaluate",
+        "//python/private:normalize_name",
+        "//python/uv/private:uv_lock_to_requirements",
     ],
 )
 
@@ -812,6 +835,11 @@ bzl_library(
 bzl_library(
     name = "hash",
     srcs = ["hash.bzl"],
+)
+
+bzl_library(
+    name = "hub_graph",
+    srcs = ["hub_graph.bzl"],
 )
 
 bzl_library(
