@@ -389,6 +389,31 @@ def _relative_url(page_url, url):
 
     return url
 
+def _template_url(page_url, resolved, url):
+    """Return a URL on the host of an index URL template with the template.
+
+    The repositories resolve the template when they download the file, so
+    the credentials that the env vars of the template may have are not in
+    their args.
+
+    Args:
+        page_url: {type}`str` the package page URL template ending with `/`.
+        resolved: {type}`str` the resolved package page URL.
+        url: {type}`str` the absolute URL of the file.
+
+    Returns:
+        {type}`str` the URL joined with the template if it is on the host of
+        the resolved page, otherwise `url` unchanged.
+    """
+    scheme, sep, rest = resolved.partition("://")
+    origin = scheme + sep + rest.partition("/")[0]
+    if not sep or not url.startswith(origin + "/"):
+        return url
+
+    page_path = resolved[len(origin) + 1:].rstrip("/")
+    ups = "../" * len(page_path.split("/")) if page_path else ""
+    return page_url + ups + url[len(origin) + 1:]
+
 def _locked_result(
         pkg,
         hashes,
@@ -417,9 +442,9 @@ def _locked_result(
         {type}`struct` the same as the values of {obj}`simpleapi_download`.
         The `index_url` is the package page on the first index that serves a
         found hash. The URLs of the files from the other indexes are made
-        absolute with their resolved package page. The URLs of the primary
-        index stay relative, so that the repositories resolve an index URL
-        template and its credentials when they download the files.
+        absolute, or joined with their index URL template. The URLs of the
+        primary index stay relative, so that the repositories resolve an
+        index URL template and its credentials when they download the files.
     """
     primary = indexes[0]
     used = {dist.index_url: True for dist in found.values()}
@@ -438,10 +463,11 @@ def _locked_result(
             # The URL is relative to another index than the returned one.
             # The resolved URL is needed, because a template is not a valid
             # base URL.
-            url = urllib.absolute_url(
-                resolve_url(_page_url(locked.index_url, pkg)),
-                url,
-            )
+            page_url = _page_url(locked.index_url, pkg)
+            resolved = resolve_url(page_url)
+            url = urllib.absolute_url(resolved, url)
+            if resolved != page_url:
+                url = _template_url(page_url, resolved, url)
 
         version = hashes[digest]
         dist = struct(

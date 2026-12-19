@@ -87,6 +87,29 @@ def _strip_empty_path_segments(url):
     else:
         return "{}{}{}".format(scheme, sep, stripped)
 
+def _remove_dot_segments(url):
+    """Remove the `.` and `..` path segments of an absolute URL.
+
+    Args:
+        url: {type}`str` the URL.
+
+    Returns:
+        {type}`str` the URL without the dot segments.
+    """
+    scheme, sep, rest = url.partition("://")
+    if not sep or "/." not in rest:
+        return url
+
+    host, slash, path = rest.partition("/")
+    segments = []
+    for segment in path.split("/"):
+        if segment == "..":
+            if segments:
+                segments.pop()
+        elif segment != ".":
+            segments.append(segment)
+    return scheme + sep + host + slash + "/".join(segments)
+
 def _resolved_absolute_url(
         index_url,
         candidate,
@@ -101,8 +124,10 @@ def _resolved_absolute_url(
         _with_envsubst(candidate, envsubst, getenv),
     )
 
-    # Ensure that we strip empty path segments when making an absolute URL
-    return _strip_empty_path_segments(url)
+    # Ensure that we strip empty path segments when making an absolute URL.
+    # The URLs of a template extra index have dot segments, see
+    # `simpleapi_download`.
+    return _strip_empty_path_segments(_remove_dot_segments(url))
 
 def _redact_userinfo(text):
     """Redact the user info, e.g. credentials, of the URLs in a string.

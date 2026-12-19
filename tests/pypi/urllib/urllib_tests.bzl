@@ -47,6 +47,15 @@ def _test_absolute_url(env):
             getenv = {"INDEX_URL": "https://example.com/simple"}.get,
         )).equals(want)
 
+    # The URLs of a template extra index are joined with the template, which
+    # resolves to a URL with dot segments.
+    env.expect.that_str(urllib.absolute_url(
+        "https://pypi.org/simple/foo/",
+        "${EXTRA}/foo/../../files/file.whl",
+        envsubst = ["EXTRA"],
+        getenv = {"EXTRA": "https://user:pass@example.com/simple"}.get,
+    )).equals("https://user:pass@example.com/files/file.whl")
+
 _tests.append(_test_absolute_url)
 
 def _test_strip_empty_path_segments(env):
