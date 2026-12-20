@@ -189,58 +189,15 @@ graph_harness = module_extension(
 
 def _bench_impl(module_ctx):
     _create_hubs(module_ctx)
-    return module_ctx.extension_metadata(reproducible = True)
 
-def _bench_extension():
-    return module_extension(_bench_impl, tag_classes = PIP_TAG_CLASSES)
+    # Not reproducible, so that the lockfile of the nested workspace of the
+    # benchmark lists the repositories that the extension creates.
+    return None
 
-# One extension for each benchmark, so that each is evaluated on its own, see
-# //tests/pypi/graph_harness/bench:README.md.
-bench_dev = _bench_extension()
-bench_examples_bzlmod = _bench_extension()
-bench_lerobot = _bench_extension()
-bench_litellm = _bench_extension()
-bench_pydantic_ai = _bench_extension()
-bench_sphinxdocs = _bench_extension()
-bench_synth = _bench_extension()
-bench_synth_forks = _bench_extension()
-
-def _bench_locks_impl(rctx):
-    build = []
-    for name, path in rctx.attr.files.items():
-        out = name + "/uv.lock"
-        rctx.symlink(rctx.workspace_root.get_child(path), out)
-        build.append(out)
-
-    python = rctx.which("python3")
-    if rctx.attr.synth and not python:
-        fail("The synthetic uv.lock files need python3 on the PATH")
-    script = rctx.path(rctx.attr._gen_synth_lock)
-    rctx.watch(script)
-    for name, args in rctx.attr.synth.items():
-        out = name + "/uv.lock"
-        result = rctx.execute([python, script] + args)
-        if result.return_code:
-            fail("Generating '{}' failed:\n{}".format(out, result.stderr))
-        rctx.file(out, result.stdout)
-        build.append(out)
-
-    rctx.file("BUILD.bazel", "exports_files({})\n".format(repr(sorted(build))))
-
-bench_locks = repository_rule(
-    implementation = _bench_locks_impl,
-    attrs = {
-        "files": attr.string_dict(
-            doc = "The names to the uv.lock files relative to the workspace.",
-        ),
-        "synth": attr.string_list_dict(
-            doc = "The names to the arguments of `gen_synth_lock.py`.",
-        ),
-        "_gen_synth_lock": attr.label(
-            default = "//tests/pypi/graph_harness/bench:gen_synth_lock.py",
-        ),
-    },
-    doc = """The uv.lock files of the benchmarks as `<name>/uv.lock`, see
+bench = module_extension(
+    _bench_impl,
+    tag_classes = PIP_TAG_CLASSES,
+    doc = """The hub of a benchmark with dummy whl repositories, see
 //tests/pypi/graph_harness/bench:README.md.
 """,
 )
