@@ -98,11 +98,21 @@ the versions of the package in the hub. The extras that a package provides are
 the `Provides-Extra` fields of the wheel `METADATA` and the extras that are used
 in the markers of its requirements, e.g. `extra == "socks"`.
 
+The dependencies between the packages follow the wheel `METADATA`: if `foo`
+requires `bar[socks]`, then `@pypi//foo` brings `@pypi//bar:[socks]`, and if it
+requires `bar`, then it brings `@pypi//bar` with the extras that the lock file
+requests for it. If such an extra is not in the lock file, then `@pypi//bar` is
+used and a warning lists the missing extras, e.g. `WARNING: @pypi: foo 1.0
+requires bar[socks], but these extras are not in the lock file; add them to the
+requirements or the lock file`. With `uv pip compile`, pass `--no-strip-extras`
+to keep the extras.
+
 When the `requirements.bzl` file is vendored, there is no hub repo and the
 labels returned by the `requirement` helper point to the repositories of the
 wheels. Their `pkg` targets include the extras from the lock file and they
 have the `[]` target and the `[<extra>]` targets for the extras used in the
-lock file and for all of the extras that the package provides.
+lock file and for all of the extras that the package provides. They depend on
+each other with the extras from the wheel `METADATA` in the same way.
 
 The `[<extra>]` targets depend on the package without extras and add the
 dependencies of the extra, so a package with two extras, e.g. `foo[a,b]`, is
@@ -128,7 +138,10 @@ The `[]` and `[<extra>]` targets and the support for extras in the
 :::
 
 :::{versionchanged} VERSION_NEXT_FEATURE
-A warning is printed for the extras that the package does not provide.
+A warning is printed for the extras that the package does not provide. The
+dependencies use the extras from the wheel `METADATA`, previously such extras
+were ignored, and a warning is printed for the ones that are not in the lock
+file.
 :::
 
 ## Consuming Wheel Dists Directly

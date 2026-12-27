@@ -1,3 +1,4 @@
+load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("//python:py_test.bzl", "py_test")
 load("//python/uv:lock.bzl", "lock")
 
@@ -23,6 +24,13 @@ py_test(
     main = "extras_test.py",
     # The package has the extras from the lock file.
     deps = ["@pypi_extras_e2e//requests"],
+)
+
+# The METADATA of `gdown` depends on `requests[socks]`, so its whl repository
+# depends on the target of the hub with the wheels of that extra.
+build_test(
+    name = "metadata_extra_whl_test",
+    targets = ["@pypi_extras_e2e//gdown:whl"],
 )
 
 py_test(

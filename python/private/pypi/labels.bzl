@@ -54,7 +54,8 @@ def whl_extra_label(extra):
     """Return the label name for the target with the wheels of an extra.
 
     The targets are used by the hub repositories to create the `whl` targets
-    and are not meant to be used directly.
+    and by the whl repositories that depend on the extra. They are not meant to
+    be used directly.
 
     Args:
         extra: {type}`str` the normalized name of the extra, an empty string

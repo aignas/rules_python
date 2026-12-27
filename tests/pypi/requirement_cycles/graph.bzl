@@ -396,6 +396,10 @@ def _whl_library(
         # `config.bzl` otherwise.
         extras = list(extras),
         hub_extras = graph.hub_extras,
+        # The dependencies use the extras in the `Requires-Dist` that are
+        # locked, which the hub or the config repository of `WORKSPACE`
+        # have.
+        deps_with_extras = True,
         include = all_locked.keys(),
         dep_template = dep_template,
         group_name = group_name,
@@ -818,9 +822,11 @@ def installed(graph, name, platform):
     """Return the packages that an installer installs for the package.
 
     The package is installed with the extras that are locked for it on the
-    platform. Like in the hub repository, the dependencies of a package are
-    the locked packages with their locked extras, the extras in the
-    `Requires-Dist` are not used.
+    platform. The dependencies of a package are the locked packages with the
+    extras that are written in the `Requires-Dist` and are locked. The
+    dependencies that are written without extras, or with the extras that
+    are not locked, are installed with all of their locked extras, like `pip`
+    does it with a requirements file.
 
     Args:
         graph: the value returned by `build_graph`.
@@ -833,23 +839,67 @@ def installed(graph, name, platform):
     locked = graph.locked[platform]
     env = PLATFORMS[platform].env
     name = normalize_name(name)
-    seen = {name: None}
-    queue = [name]
-    for _ in range(len(locked) + 1):
+
+    # The packages and the extras that they are installed with.
+    seen = {(name, locked[name].extras): None}
+    queue = list(seen)
+    steps = 1
+    for locked_pkg in locked.values():
+        steps += len(locked_pkg.extras) + 2
+    for _ in range(steps):
         next_queue = []
-        for node in queue:
+        for node, extras in queue:
             pkg = graph.versions[node][locked[node].version]
+
+            # The package may request its own extras, which the targets
+            # resolve, e.g. `a[x]; extra != "never"`.
+            extras = _self_extras(pkg, node, env, list(extras))
             for line in pkg.requires_dist:
                 req = requirement(line)
-                if req.name_ in seen or req.name_ not in locked:
+                if req.name_ == node or req.name_ not in locked:
                     continue
-                if req.marker and not _any_extra(req.marker, env, locked[node].extras):
+                if req.marker and not _any_extra(req.marker, env, extras):
                     continue
-                seen[req.name_] = None
-                next_queue.append(req.name_)
+                for dep in _installed_deps(graph, locked, req):
+                    if dep not in seen:
+                        seen[dep] = None
+                        next_queue.append(dep)
         queue = next_queue
 
-    return sorted(seen)
+    return sorted({node: None for node, _ in seen})
+
+def _installed_deps(graph, locked, req):
+    """Return the package and the extras that a requirement installs.
+
+    The extras that are locked on any platform are used like the hub does,
+    which installs the package without the extra on the platforms that do
+    not lock it.
+    """
+    deps = [
+        (req.name_, (extra,) if extra in locked[req.name_].extras else ())
+        for extra in req.extras
+        if extra in graph.hub_extras[req.name_]
+    ]
+    if deps:
+        return deps
+    return [(req.name_, locked[req.name_].extras)]
+
+def _self_extras(pkg, name, env, extras):
+    """Return the extras together with the extras that they request from the package."""
+    extras = {e: None for e in extras}
+    reqs = [requirement(line) for line in pkg.requires_dist]
+    for _ in range(len(reqs) + 1):
+        found = {}
+        for req in reqs:
+            if req.name_ != name:
+                continue
+            if req.marker and not _any_extra(req.marker, env, list(extras)):
+                continue
+            found.update({e: None for e in req.extras if e not in extras})
+        if not found:
+            break
+        extras.update(found)
+    return list(extras)
 
 def _any_extra(marker, env, extras):
     """Return whether the marker holds for any of the extras.

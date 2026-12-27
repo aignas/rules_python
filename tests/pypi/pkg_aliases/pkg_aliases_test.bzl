@@ -489,7 +489,6 @@ def _test_group_aliases(env):
         "_[]": ["//visibility:private"],
         "_pkg": ["//_groups:__subpackages__"],
         "_whl": ["//_groups:__subpackages__"],
-        "_whl[]": ["//visibility:private"],
         "_whl_member[]": ["//visibility:private"],
     })
 
@@ -854,14 +853,25 @@ def _test_no_whl_pkg_references(env):
 
 _tests.append(_test_no_whl_pkg_references)
 
-def _test_wheels_of_the_extras_are_private(env):
-    got = {}
+def _test_wheels_of_the_extras_visibility(env):
+    """The whl repositories depend on the wheels of the extras."""
 
-    def _record(*, name, visibility = None, **_):
-        if name.startswith("_whl"):
-            got[name] = visibility
+    # `None` is the default visibility of the package, which includes the whl
+    # repositories. There are no targets for the combinations of the extras.
+    extras = {"_whl[]": None, "_whl[a]": None, "_whl[b]": None}
+    for group_name, want in {
+        "": extras,
+        "group": extras | {
+            "_whl": ["//_groups:__subpackages__"],
+            "_whl_member[]": ["//visibility:private"],
+        },
+    }.items():
+        got = {}
 
-    for group_name in [None, "group"]:
+        def _record(*, name, visibility = None, **_):
+            if name.startswith("_whl"):
+                got[name] = visibility
+
         pkg_aliases(
             name = "foo",
             actual = _extras_actual({
@@ -873,22 +883,11 @@ def _test_wheels_of_the_extras_are_private(env):
             rules = struct(py_library = lambda **_: None),
             select = lambda value, no_match_error = None: value,
         )
+        env.expect.where(group_name = group_name).that_dict(
+            got,
+        ).contains_exactly(want)
 
-    # Only `whl` is the public target with the wheels, the group library is
-    # the only other user of the implementation target.
-    private = ["//visibility:private"]
-    env.expect.that_dict(got).contains_exactly({
-        name: ["//_groups:__subpackages__"] if name == "_whl" else private
-        for name in got
-    })
-    env.expect.that_collection(got.keys()).contains_at_least(
-        ["_whl[a]", "_whl[b]", "_whl[]"],
-    )
-
-    # There are no targets for the combinations of the extras.
-    env.expect.that_collection(got.keys()).contains_none_of(["_whl[a,b]"])
-
-_tests.append(_test_wheels_of_the_extras_are_private)
+_tests.append(_test_wheels_of_the_extras_visibility)
 
 def _test_extras_aliases_group(env):
     got = _group_targets(
