@@ -264,14 +264,13 @@ def _kinds(*, rules, native):
         struct(
             public = PY_LIBRARY_PUBLIC_LABEL,
             label = extra_label,
-            attrs = {},
             member_label = lambda extra: "_" + extra_label(extra),
             library = lambda name, deps, visibility: rules.py_library(
                 name = name,
                 deps = deps,
                 visibility = visibility,
             ),
-            combine = lambda name, deps, public = False: _py_library(
+            combine = lambda name, deps: _py_library(
                 rules,
                 name,
                 deps,
@@ -283,8 +282,9 @@ def _kinds(*, rules, native):
             member_label = lambda extra: (
                 WHEEL_FILE_IMPL_LABEL + "_member" + extra_label(extra)
             ),
-            # Only `whl` is public, the targets of the extras are internal.
-            attrs = {"visibility": ["//visibility:private"]},
+            # The targets of the extras are internal, but they have the default
+            # visibility, because the whl repositories depend on them.
+            #
             # The targets are also `data`, because a `filegroup` does not
             # forward the `data` runfiles of its `srcs` without
             # `--incompatible_filegroup_runfiles_for_data`.
@@ -294,11 +294,10 @@ def _kinds(*, rules, native):
                 data = deps,
                 visibility = visibility,
             ),
-            combine = lambda name, deps, public = False: native.filegroup(
+            combine = lambda name, deps: native.filegroup(
                 name = name,
                 srcs = deps,
                 data = deps,
-                **({} if public else {"visibility": ["//visibility:private"]})
             ),
         ),
     ]
@@ -402,7 +401,6 @@ def _pkg_targets(
                     s: _target(s, repo, extra)
                     for s, repo in actual.items()
                 }, select),
-                **kind.attrs
             )
 
     pkg_target = _group_target if group_extras else _target
@@ -447,12 +445,12 @@ def _requested_targets(*, name, targets, kind, native, select):
         if len(deps) == 1:
             native.alias(name = name, actual = deps[0])
         else:
-            kind.combine(name, deps, public = True)
+            kind.combine(name, deps)
         return
 
     for deps in targets.values():
         if len(deps) > 1:
-            kind.combine(name, select(targets), public = True)
+            kind.combine(name, select(targets))
             return
 
     native.alias(
